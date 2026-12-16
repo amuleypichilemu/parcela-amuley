@@ -1,0 +1,53 @@
+[
+  {
+    "numero_lote": "1",
+    "rol_sii": "1234-1",
+    "estado": "Disponible",
+    "precio_clp": 48500000,
+    "precio_uf": 1260,
+    "superficie_m2": 5000,
+    "orientacion": "Poniente · Vista al océano",
+    "topografia": "Loma suave con bosque nativo",
+    "cota_min_m": 142,
+    "cota_max_m": 148,
+    "pendiente_pct": 4.2,
+    "rol_propio": true,
+    "vista_360_url": "/src/assets/images/drone_panorama_pichilemu_1797440865592.jpg",
+    "notas": "Acceso directo por camino interior estabilizado, estacado certificado y factibilidad de empalme.",
+    "updated_at": "2026-12-16T17:06:47.243Z"
+  },
+  {
+    "numero_lote": "2",
+    "rol_sii": "1234-2",
+    "estado": "Reservado",
+    "precio_clp": 52000000,
+    "precio_uf": 1350,
+    "superficie_m2": 5050,
+    "orientacion": "Norponiente · Despejada",
+    "topografia": "Pendiente moderada hacia quebrada",
+    "cota_min_m": 146,
+    "cota_max_m": 155,
+    "pendiente_pct": 5.8,
+    "rol_propio": true,
+    "vista_360_url": "/src/assets/images/drone_panorama_pichilemu_1797440865592.jpg",
+    "notas": "Reserva vigente por 72 horas. Terreno despejado con vista amplia al valle costero.",
+    "updated_at": "2026-12-16T17:06:47.243Z"
+  },
+  {
+    "numero_lote": "3",
+    "rol_sii": "1234-3",
+    "estado": "Vendido",
+    "precio_clp": 45900000,
+    "precio_uf": 1190,
+    "superficie_m2": 5120,
+    "orientacion": "Surponiente · Bosque de pinos",
+    "topografia": "Terraza alta semiplana",
+    "cota_min_m": 138,
+    "cota_max_m": 143,
+    "pendiente_pct": 3.4,
+    "rol_propio": true,
+    "vista_360_url": "/src/assets/images/drone_panorama_pichilemu_1797440865592.jpg",
+    "notas": "Parcela escriturada e inscrita en el Conservador de Bienes Raíces de Pichilemu.",
+    "updated_at": "2026-12-16T17:06:47.243Z"
+  }
+]

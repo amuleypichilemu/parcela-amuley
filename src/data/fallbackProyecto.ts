@@ -1,0 +1,128 @@
+import type {
+  LoteRecord,
+  ParcelaFeatureCollection,
+  ProjectConfig,
+} from '../types/parcela';
+
+export const FALLBACK_CONFIG: ProjectConfig = {
+  brand_name: 'Parcelas Amuley',
+  brand_subtitle: 'Alto Ramírez, Pichilemu · Rol Propio',
+  brand_color: '#2D6A4F',
+  whatsapp_number: '56987654321',
+  project_desc:
+    'Selecciona cualquier parcela en el mapa satelital para ver su precio en tiempo real, topografía, recorrido 360°, trayectoria solar y costos llave en mano.',
+  project_legal: 'Rol propio individual, listas para escriturar.',
+  cost_escritura: 690000,
+  cost_agua: 3500000,
+  cost_fosa: 1800000,
+  cost_cerco: 3480000,
+};
+
+export const FALLBACK_LOTES: LoteRecord[] = [
+  {
+    numero_lote: '1',
+    rol_sii: '1234-1',
+    estado: 'Disponible',
+    precio_clp: 24900000,
+    precio_uf: 645,
+    superficie_m2: 5000,
+    orientacion: 'Norte · Vista al mar',
+    topografia: 'Planicie suave',
+    cota_min_m: 142,
+    cota_max_m: 148,
+    pendiente_pct: 4.2,
+    rol_propio: true,
+    vista_360_url: '/src/assets/images/drone_panorama_pichilemu_1797440865592.jpg',
+    notas:
+      'Acceso directo por camino interior estabilizado, estacado certificado y factibilidad de empalme.',
+    updated_at: '2026-12-16T00:00:00.000Z',
+  },
+  {
+    numero_lote: '2',
+    rol_sii: '1234-2',
+    estado: 'Reservado',
+    precio_clp: 27500000,
+    precio_uf: 712,
+    superficie_m2: 5050,
+    orientacion: 'Norponiente',
+    topografia: 'Loma suave con boldos',
+    cota_min_m: 146,
+    cota_max_m: 155,
+    pendiente_pct: 5.8,
+    rol_propio: true,
+    vista_360_url: '/src/assets/images/drone_panorama_pichilemu_1797440865592.jpg',
+    notas: 'Reserva vigente por 72 horas. Terreno despejado con vista amplia al valle costero.',
+    updated_at: '2026-12-16T00:00:00.000Z',
+  },
+  {
+    numero_lote: '3',
+    rol_sii: '1234-3',
+    estado: 'Vendido',
+    precio_clp: 23900000,
+    precio_uf: 619,
+    superficie_m2: 5120,
+    orientacion: 'Poniente',
+    topografia: 'Terraza alta semiplana',
+    cota_min_m: 138,
+    cota_max_m: 143,
+    pendiente_pct: 3.4,
+    rol_propio: true,
+    vista_360_url: '/src/assets/images/drone_panorama_pichilemu_1797440865592.jpg',
+    notas: 'Parcela escriturada e inscrita en el Conservador de Bienes Raíces de Pichilemu.',
+    updated_at: '2026-12-16T00:00:00.000Z',
+  },
+];
+
+export const FALLBACK_GEOJSON: ParcelaFeatureCollection = {
+  type: 'FeatureCollection',
+  features: [
+    {
+      type: 'Feature',
+      properties: { numero_lote: '1' },
+      geometry: {
+        type: 'Polygon',
+        coordinates: [
+          [
+            [-71.9865, -34.4145],
+            [-71.9855, -34.4145],
+            [-71.9855, -34.4152],
+            [-71.9865, -34.4152],
+            [-71.9865, -34.4145],
+          ],
+        ],
+      },
+    },
+    {
+      type: 'Feature',
+      properties: { numero_lote: '2' },
+      geometry: {
+        type: 'Polygon',
+        coordinates: [
+          [
+            [-71.9855, -34.4145],
+            [-71.9845, -34.4145],
+            [-71.9845, -34.4152],
+            [-71.9855, -34.4152],
+            [-71.9855, -34.4145],
+          ],
+        ],
+      },
+    },
+    {
+      type: 'Feature',
+      properties: { numero_lote: '3' },
+      geometry: {
+        type: 'Polygon',
+        coordinates: [
+          [
+            [-71.9865, -34.4152],
+            [-71.9855, -34.4152],
+            [-71.9855, -34.4159],
+            [-71.9865, -34.4159],
+            [-71.9865, -34.4152],
+          ],
+        ],
+      },
+    },
+  ],
+};

@@ -1,0 +1,12 @@
+name = "parcelas-amuley"
+pages_build_output_dir = "dist"
+compatibility_date = "2025-02-01"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "amuley-db"
+database_id = "REPLACE_WITH_D1_DATABASE_ID"
+
+[[r2_buckets]]
+binding = "MEDIA_BUCKET"
+bucket_name = "amuley-media"

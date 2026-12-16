@@ -1,0 +1,47 @@
+{
+  "type": "FeatureCollection",
+  "features": [
+    {
+      "type": "Feature",
+      "properties": { "numero_lote": "1" },
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [[
+          [-71.9865, -34.4145],
+          [-71.9855, -34.4145],
+          [-71.9855, -34.4152],
+          [-71.9865, -34.4152],
+          [-71.9865, -34.4145]
+        ]]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": { "numero_lote": "2" },
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [[
+          [-71.9855, -34.4145],
+          [-71.9845, -34.4145],
+          [-71.9845, -34.4152],
+          [-71.9855, -34.4152],
+          [-71.9855, -34.4145]
+        ]]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": { "numero_lote": "3" },
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [[
+          [-71.9865, -34.4152],
+          [-71.9855, -34.4152],
+          [-71.9855, -34.4159],
+          [-71.9865, -34.4159],
+          [-71.9865, -34.4152]
+        ]]
+      }
+    }
+  ]
+}
