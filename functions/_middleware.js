@@ -5,6 +5,11 @@ export async function onRequest(context) {
   const url = new URL(request.url);
   const pathname = url.pathname;
 
+  // Pasar archivos estáticos (/assets/*.css, JS, imágenes, GeoJSON, HTML) sin modificar
+  if (!pathname.startsWith('/api/')) {
+    return await next();
+  }
+
   data.db = env.DB || null;
   data.bucket = env.MEDIA_BUCKET || null;
   data.user = null;
