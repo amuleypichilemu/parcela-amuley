@@ -2,6 +2,17 @@ import { jsonResponse } from '../../_utils/auth.js';
 
 const VALID_ESTADOS = ['Disponible', 'Reservado', 'Vendido'];
 
+function isSafeImageUrl(url) {
+  if (!url) return true;
+  if (url.startsWith('/')) return true;
+  try {
+    const parsed = new URL(url);
+    return parsed.protocol === 'https:' || parsed.protocol === 'http:';
+  } catch {
+    return false;
+  }
+}
+
 export async function onRequestPost(context) {
   const { request, env, data } = context;
 
@@ -91,6 +102,9 @@ export async function onRequestPost(context) {
       typeof body?.vista_360_url === 'string'
         ? body.vista_360_url.trim().slice(0, 300)
         : String(current.vista_360_url || '');
+    if (!isSafeImageUrl(vista360)) {
+      return jsonResponse({ error: 'URL de vista 360 inválida.' }, 400);
+    }
     const notas =
       typeof body?.notas === 'string'
         ? body.notas.trim().slice(0, 500)
@@ -261,6 +275,12 @@ export async function onRequestPost(context) {
       const numeroLote =
         String(rawNumber).replace(/^Lote\s*/i, '').trim() || String(i + 1);
 
+      const superficieFromProps = Number(props.superficie_m2);
+      const superficieM2 =
+        Number.isFinite(superficieFromProps) && superficieFromProps > 0
+          ? Math.round(superficieFromProps)
+          : 5000;
+
       normalizedFeatures.push({
         type: 'Feature',
         properties: { ...props, numero_lote: numeroLote },
@@ -272,10 +292,18 @@ export async function onRequestPost(context) {
           proyecto_id, numero_lote, rol_sii, estado, precio_clp, precio_uf, superficie_m2,
           orientacion, topografia, cota_min_m, cota_max_m, pendiente_pct, rol_propio,
           vista_360_url, notas, updated_at
-        ) VALUES (1, ?, ?, 'Disponible', 25900000, 670, 5000, 'Norte', 'Planicie suave', 140, 148, 4.5, 1, '', 'Parcela sincronizada desde polígono GeoJSON.', ?)`
+        ) VALUES (1, ?, ?, 'Disponible', 25900000, 670, ?, 'Norte', 'Planicie suave', 140, 148, 4.5, 1, '', 'Parcela sincronizada desde plano georreferenciado.', ?)`
       )
-        .bind(numeroLote, `1234-${numeroLote}`, now)
+        .bind(numeroLote, `1234-${numeroLote}`, superficieM2, now)
         .run();
+
+      if (body?.sync_superficie === true && Number.isFinite(superficieFromProps) && superficieFromProps > 0) {
+        await env.DB.prepare(
+          `UPDATE parcelas SET superficie_m2 = ?, updated_at = ? WHERE proyecto_id = 1 AND numero_lote = ?`
+        )
+          .bind(superficieM2, now, numeroLote)
+          .run();
+      }
     }
 
     if (normalizedFeatures.length === 0) {
@@ -315,6 +343,111 @@ export async function onRequestPost(context) {
       lotes: (parcelasResult.results || []).map((r) => ({
         ...r,
         rol_propio: Boolean(r.rol_propio),
+      })),
+    });
+  }
+
+  if (tipo === 'avance_upload_media') {
+    const filename = String(body?.filename || 'avance.jpg').replace(/[^a-zA-Z0-9._-]/g, '_');
+    const contentType = String(body?.contentType || 'image/jpeg');
+    const base64Data = String(body?.base64Data || '');
+
+    if (!['image/jpeg', 'image/png', 'image/webp'].includes(contentType)) {
+      return jsonResponse({ error: 'Formato de imagen no soportado (usa JPG, PNG o WebP).' }, 400);
+    }
+    if (!base64Data || base64Data.length > 4_500_000) {
+      return jsonResponse({ error: 'Imagen vacía o demasiado pesada (máximo 3 MB).' }, 400);
+    }
+    if (!env.MEDIA_BUCKET) {
+      return jsonResponse({ error: 'Binding MEDIA_BUCKET R2 no configurado.' }, 503);
+    }
+
+    const binary = atob(base64Data);
+    const bytes = new Uint8Array(binary.length);
+    for (let i = 0; i < binary.length; i++) {
+      bytes[i] = binary.charCodeAt(i);
+    }
+
+    const key = `media/avances/${Date.now()}_${filename}`;
+    await env.MEDIA_BUCKET.put(key, bytes, {
+      httpMetadata: { contentType },
+    });
+
+    return jsonResponse({
+      ok: true,
+      url: `/api/proyecto?media=${encodeURIComponent(key)}`,
+    });
+  }
+
+  if (tipo === 'avance_upsert') {
+    const titulo = String(body?.titulo || '').trim().slice(0, 120);
+    const fecha = String(body?.fecha || '').trim().slice(0, 60);
+    const descripcion = String(body?.descripcion || '').trim().slice(0, 400);
+    const imagenUrl = String(body?.imagen_url || '').trim().slice(0, 400);
+    const orden = Number.isFinite(Number(body?.orden)) ? Math.max(1, Math.round(Number(body.orden))) : 1;
+
+    if (!titulo || !fecha) {
+      return jsonResponse({ error: 'El título y la fecha del hito son obligatorios.' }, 400);
+    }
+    if (!isSafeImageUrl(imagenUrl)) {
+      return jsonResponse({ error: 'URL de fotografía inválida.' }, 400);
+    }
+
+    const idParam = body?.id ? String(body.id).trim() : '';
+
+    if (idParam && /^\d+$/.test(idParam)) {
+      await env.DB.prepare(
+        `UPDATE avances_obra
+         SET titulo = ?, fecha = ?, descripcion = ?, imagen_url = ?, orden = ?, updated_at = ?
+         WHERE id = ? AND proyecto_id = 1`
+      )
+        .bind(titulo, fecha, descripcion, imagenUrl, orden, now, Number(idParam))
+        .run();
+    } else {
+      await env.DB.prepare(
+        `INSERT INTO avances_obra (proyecto_id, titulo, fecha, descripcion, imagen_url, orden, updated_at)
+         VALUES (1, ?, ?, ?, ?, ?, ?)`
+      )
+        .bind(titulo, fecha, descripcion, imagenUrl, orden, now)
+        .run();
+    }
+
+    const avancesRes = await env.DB.prepare(
+      `SELECT id, titulo, fecha, descripcion, imagen_url, orden, updated_at
+       FROM avances_obra WHERE proyecto_id = 1 ORDER BY orden ASC, id ASC`
+    ).all();
+
+    return jsonResponse({
+      ok: true,
+      avances: (avancesRes.results || []).map((r) => ({
+        ...r,
+        id: String(r.id),
+        orden: Number(r.orden ?? 1),
+      })),
+    });
+  }
+
+  if (tipo === 'avance_delete') {
+    const idParam = String(body?.id || '').trim();
+    if (!idParam || !/^\d+$/.test(idParam)) {
+      return jsonResponse({ error: 'ID de hito inválido.' }, 400);
+    }
+
+    await env.DB.prepare(`DELETE FROM avances_obra WHERE id = ? AND proyecto_id = 1`)
+      .bind(Number(idParam))
+      .run();
+
+    const avancesRes = await env.DB.prepare(
+      `SELECT id, titulo, fecha, descripcion, imagen_url, orden, updated_at
+       FROM avances_obra WHERE proyecto_id = 1 ORDER BY orden ASC, id ASC`
+    ).all();
+
+    return jsonResponse({
+      ok: true,
+      avances: (avancesRes.results || []).map((r) => ({
+        ...r,
+        id: String(r.id),
+        orden: Number(r.orden ?? 1),
       })),
     });
   }

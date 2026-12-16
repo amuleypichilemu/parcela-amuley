@@ -1,6 +1,18 @@
 import { useEffect, useRef, useState } from 'react';
-import { ArrowLeft, Check, Download, Lock, LogOut, Upload } from 'lucide-react';
+import {
+  ArrowLeft,
+  Check,
+  Download,
+  Lock,
+  LogOut,
+  Plus,
+  Trash2,
+  Upload,
+} from 'lucide-react';
+import { AmuleyLogo } from './AmuleyLogo';
+import { CadDxfImporterTab } from './CadDxfImporterTab';
 import type {
+  AvanceObraRecord,
   ConsultaRecord,
   EstadoLote,
   LoteRecord,
@@ -8,6 +20,7 @@ import type {
   ProjectConfig,
 } from '../types/parcela';
 import { formatCLP, formatSquareMeters } from '../utils/formatters';
+import { downloadAmuleyEps, downloadAmuleySvg } from '../utils/logoExport';
 
 interface AdminUser {
   email: string;
@@ -17,6 +30,7 @@ interface AdminUser {
 
 interface EquipoAdminViewProps {
   lotes: LoteRecord[];
+  avances: AvanceObraRecord[];
   geojson: ParcelaFeatureCollection | null;
   config: ProjectConfig;
   authToken: string | null;
@@ -26,13 +40,28 @@ interface EquipoAdminViewProps {
   onBackToMap: () => void;
   onSaveLote: (numeroLote: string, patch: Partial<LoteRecord>) => Promise<void>;
   onSaveConfig: (patch: Partial<ProjectConfig>) => Promise<void>;
-  onUploadGeoJson: (payload: ParcelaFeatureCollection) => Promise<number>;
+  onUploadGeoJson: (
+    payload: ParcelaFeatureCollection,
+    options?: { syncSuperficie?: boolean }
+  ) => Promise<number>;
+  onSaveAvance: (payload: {
+    id?: string;
+    titulo: string;
+    fecha: string;
+    descripcion: string;
+    imagen_url: string;
+    orden: number;
+  }) => Promise<void>;
+  onDeleteAvance: (id: string) => Promise<void>;
+  onUploadAvanceMedia: (file: File) => Promise<string>;
+  onOpenLogoModal?: () => void;
 }
 
 const ESTADOS: readonly EstadoLote[] = ['Disponible', 'Reservado', 'Vendido'];
 
 export function EquipoAdminView({
   lotes,
+  avances,
   geojson,
   config,
   authToken,
@@ -43,6 +72,10 @@ export function EquipoAdminView({
   onSaveLote,
   onSaveConfig,
   onUploadGeoJson,
+  onSaveAvance,
+  onDeleteAvance,
+  onUploadAvanceMedia,
+  onOpenLogoModal,
 }: EquipoAdminViewProps) {
   const [checkingAuth, setCheckingAuth] = useState(true);
   const [needsSetup, setNeedsSetup] = useState(false);
@@ -54,7 +87,9 @@ export function EquipoAdminView({
   const [authError, setAuthError] = useState<string | null>(null);
   const [authSubmitting, setAuthSubmitting] = useState(false);
 
-  const [activeTab, setActiveTab] = useState<'lotes' | 'geojson' | 'config' | 'consultas'>('lotes');
+  const [activeTab, setActiveTab] = useState<
+    'lotes' | 'avances' | 'dxf' | 'geojson' | 'config' | 'consultas'
+  >('lotes');
   const [selectedLote, setSelectedLote] = useState<string>(lotes[0]?.numero_lote ?? '1');
 
   // Lote form state
@@ -71,6 +106,20 @@ export function EquipoAdminView({
   const [notas, setNotas] = useState('');
   const [savingLote, setSavingLote] = useState(false);
   const [loteStatusMsg, setLoteStatusMsg] = useState<string | null>(null);
+
+  // Avance de Obra form state
+  const [editingAvanceId, setEditingAvanceId] = useState<string | null>(
+    avances[0]?.id ?? null
+  );
+  const [avanceTitulo, setAvanceTitulo] = useState('');
+  const [avanceFecha, setAvanceFecha] = useState('');
+  const [avanceDesc, setAvanceDesc] = useState('');
+  const [avanceImgUrl, setAvanceImgUrl] = useState('');
+  const [avanceOrden, setAvanceOrden] = useState('1');
+  const [savingAvance, setSavingAvance] = useState(false);
+  const [uploadingAvanceImg, setUploadingAvanceImg] = useState(false);
+  const [avanceMsg, setAvanceMsg] = useState<string | null>(null);
+  const avanceFileInputRef = useRef<HTMLInputElement | null>(null);
 
   // Project config form state
   const [brandName, setBrandName] = useState(config.brand_name);
@@ -137,6 +186,18 @@ export function EquipoAdminView({
     setPendiente(String(current.pendiente_pct));
     setNotas(current.notas);
   }, [selectedLote, lotes]);
+
+  useEffect(() => {
+    if (editingAvanceId === '__new__') return;
+    const item = avances.find((a) => a.id === editingAvanceId) ?? avances[0];
+    if (!item) return;
+    if (item.id !== editingAvanceId) setEditingAvanceId(item.id);
+    setAvanceTitulo(item.titulo);
+    setAvanceFecha(item.fecha);
+    setAvanceDesc(item.descripcion);
+    setAvanceImgUrl(item.imagen_url);
+    setAvanceOrden(String(item.orden));
+  }, [editingAvanceId, avances]);
 
   useEffect(() => {
     if (activeTab === 'consultas' && authToken) {
@@ -216,6 +277,68 @@ export function EquipoAdminView({
     }
   };
 
+  const handleStartNewAvance = () => {
+    setEditingAvanceId('__new__');
+    setAvanceTitulo('');
+    setAvanceFecha('Diciembre 2026');
+    setAvanceDesc('');
+    setAvanceImgUrl('');
+    setAvanceOrden(String(avances.length + 1));
+    setAvanceMsg(null);
+  };
+
+  const handleAvanceImageFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setUploadingAvanceImg(true);
+    setAvanceMsg(null);
+    try {
+      const uploadedUrl = await onUploadAvanceMedia(file);
+      setAvanceImgUrl(uploadedUrl);
+      setAvanceMsg('Fotografía subida a R2 / almacenamiento correctamente.');
+    } catch (err) {
+      setAvanceMsg(err instanceof Error ? err.message : 'No se pudo subir la imagen.');
+    } finally {
+      setUploadingAvanceImg(false);
+      if (avanceFileInputRef.current) avanceFileInputRef.current.value = '';
+    }
+  };
+
+  const handleSaveAvanceSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSavingAvance(true);
+    setAvanceMsg(null);
+    try {
+      await onSaveAvance({
+        id: editingAvanceId && editingAvanceId !== '__new__' ? editingAvanceId : undefined,
+        titulo: avanceTitulo,
+        fecha: avanceFecha,
+        descripcion: avanceDesc,
+        imagen_url: avanceImgUrl,
+        orden: Number(avanceOrden) || 1,
+      });
+      setAvanceMsg('Hito de avance guardado y publicado en la bitácora.');
+      if (editingAvanceId === '__new__') {
+        setEditingAvanceId(null);
+      }
+    } catch (err) {
+      setAvanceMsg(err instanceof Error ? err.message : 'No se pudo guardar el hito.');
+    } finally {
+      setSavingAvance(false);
+    }
+  };
+
+  const handleDeleteAvanceClick = async (id: string) => {
+    setAvanceMsg(null);
+    try {
+      await onDeleteAvance(id);
+      setEditingAvanceId(null);
+      setAvanceMsg('Hito eliminado de la bitácora.');
+    } catch (err) {
+      setAvanceMsg(err instanceof Error ? err.message : 'No se pudo eliminar el hito.');
+    }
+  };
+
   const handleSaveConfigSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setSavingConfig(true);
@@ -282,9 +405,12 @@ export function EquipoAdminView({
             <ArrowLeft className="w-3.5 h-3.5" aria-hidden="true" />
             <span>Volver al Plano Público</span>
           </button>
-          <span className="font-display font-semibold text-sm truncate">
-            Panel de Gestión Equipo · {config.brand_name}
-          </span>
+          <div className="inline-flex items-center gap-2.5 min-w-0">
+            <AmuleyLogo className="w-8 h-8 shrink-0" alt={config.brand_name} />
+            <span className="font-display font-semibold text-sm truncate">
+              Panel de Gestión Equipo · {config.brand_name}
+            </span>
+          </div>
         </div>
         {adminUser && (
           <div className="flex items-center gap-3 shrink-0">
@@ -306,6 +432,9 @@ export function EquipoAdminView({
       {!authToken || !adminUser ? (
         <div className="max-w-md mx-auto px-6 py-16">
           <div className="rounded-xl border border-zinc-200 bg-white p-7 space-y-5">
+            <div className="flex justify-center">
+              <AmuleyLogo className="w-16 h-16" alt={config.brand_name} />
+            </div>
             <div className="space-y-1.5">
               <div className="inline-flex items-center gap-2 text-xs font-semibold text-[#2D6A4F]">
                 <Lock className="w-4 h-4" aria-hidden="true" />
@@ -321,7 +450,7 @@ export function EquipoAdminView({
               <p className="text-xs text-zinc-600 leading-relaxed">
                 {needsSetup
                   ? 'Crea la primera cuenta administrativa en la tabla usuarios para proteger los cambios en D1 y R2.'
-                  : 'Ingresa tus credenciales para editar precios, estados, polígonos GeoJSON y revisar leads.'}
+                  : 'Ingresa tus credenciales para editar precios, hitos de avance, polígonos GeoJSON y revisar leads.'}
               </p>
             </div>
 
@@ -393,6 +522,8 @@ export function EquipoAdminView({
             {(
               [
                 ['lotes', 'Lotes y Precios'],
+                ['avances', 'Avance de Obra'],
+                ['dxf', 'Importar Plano CAD (.DXF)'],
                 ['geojson', 'Polígonos GeoJSON'],
                 ['config', 'Marca y Llave en Mano'],
                 ['consultas', 'Leads Recibidos'],
@@ -627,6 +758,173 @@ export function EquipoAdminView({
             </div>
           )}
 
+          {activeTab === 'avances' && (
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+              <div className="lg:col-span-5 rounded-xl border border-zinc-200 bg-white overflow-hidden">
+                <div className="px-4 py-3 border-b border-zinc-200 bg-zinc-50 flex items-center justify-between">
+                  <span className="text-xs font-semibold text-zinc-600">
+                    Hitos publicados ({avances.length})
+                  </span>
+                  <button
+                    type="button"
+                    onClick={handleStartNewAvance}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-semibold text-white bg-[#2D6A4F] hover:bg-[#1B4332] rounded-md cursor-pointer"
+                  >
+                    <Plus className="w-3.5 h-3.5" aria-hidden="true" />
+                    <span>Nuevo Hito</span>
+                  </button>
+                </div>
+                <div className="divide-y divide-zinc-200">
+                  {avances.map((a) => (
+                    <div
+                      key={a.id}
+                      onClick={() => {
+                        setEditingAvanceId(a.id);
+                        setAvanceMsg(null);
+                      }}
+                      className={`p-4 flex items-center justify-between gap-3 cursor-pointer transition-colors ${
+                        editingAvanceId === a.id ? 'bg-emerald-50' : 'hover:bg-zinc-50'
+                      }`}
+                    >
+                      <div className="min-w-0">
+                        <p className="text-[11px] font-medium text-[#2D6A4F]">{a.fecha}</p>
+                        <p className="font-display text-sm font-semibold text-zinc-900 truncate">
+                          {a.titulo}
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          handleDeleteAvanceClick(a.id);
+                        }}
+                        aria-label={`Eliminar hito ${a.titulo}`}
+                        className="p-1.5 text-zinc-400 hover:text-red-600 rounded-md cursor-pointer shrink-0"
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+              <form
+                onSubmit={handleSaveAvanceSubmit}
+                className="lg:col-span-7 rounded-xl border border-zinc-200 bg-white p-6 space-y-4"
+              >
+                <h2 className="font-display text-lg font-bold text-zinc-900 pb-3 border-b border-zinc-200">
+                  {editingAvanceId === '__new__'
+                    ? 'Agregar nuevo hito de avance'
+                    : 'Editar hito de avance'}
+                </h2>
+
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                  <div className="sm:col-span-2">
+                    <label className="block text-xs font-medium text-zinc-700 mb-1">
+                      Título del hito
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      value={avanceTitulo}
+                      onChange={(e) => setAvanceTitulo(e.target.value)}
+                      placeholder="Ej. Estacado topográfico de deslindes"
+                      className="w-full px-3 py-2 text-sm border border-zinc-300 rounded-lg"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-medium text-zinc-700 mb-1">
+                      Fecha visita terreno
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      value={avanceFecha}
+                      onChange={(e) => setAvanceFecha(e.target.value)}
+                      placeholder="Ej. Diciembre 2026"
+                      className="w-full px-3 py-2 text-sm border border-zinc-300 rounded-lg"
+                    />
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-4 gap-4">
+                  <div className="sm:col-span-3">
+                    <label className="block text-xs font-medium text-zinc-700 mb-1">
+                      URL de fotografía (R2 o enlace directo)
+                    </label>
+                    <input
+                      type="text"
+                      value={avanceImgUrl}
+                      onChange={(e) => setAvanceImgUrl(e.target.value)}
+                      placeholder="/api/proyecto?media=media/avances/foto.jpg"
+                      className="w-full px-3 py-2 text-sm font-mono-nums border border-zinc-300 rounded-lg"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-medium text-zinc-700 mb-1">Orden</label>
+                    <input
+                      type="number"
+                      min={1}
+                      value={avanceOrden}
+                      onChange={(e) => setAvanceOrden(e.target.value)}
+                      className="w-full px-3 py-2 text-sm font-mono-nums border border-zinc-300 rounded-lg"
+                    />
+                  </div>
+                </div>
+
+                <div>
+                  <input
+                    ref={avanceFileInputRef}
+                    type="file"
+                    accept="image/jpeg,image/png,image/webp"
+                    onChange={handleAvanceImageFile}
+                    className="hidden"
+                  />
+                  <button
+                    type="button"
+                    disabled={uploadingAvanceImg}
+                    onClick={() => avanceFileInputRef.current?.click()}
+                    className="inline-flex items-center gap-2 px-3.5 py-2 text-xs font-semibold text-zinc-800 bg-zinc-100 hover:bg-zinc-200 border border-zinc-200 rounded-lg cursor-pointer"
+                  >
+                    <Upload className="w-3.5 h-3.5" aria-hidden="true" />
+                    <span>
+                      {uploadingAvanceImg
+                        ? 'Subiendo fotografía...'
+                        : 'Subir foto desde dispositivo a R2'}
+                    </span>
+                  </button>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-medium text-zinc-700 mb-1">
+                    Descripción del avance
+                  </label>
+                  <textarea
+                    rows={3}
+                    value={avanceDesc}
+                    onChange={(e) => setAvanceDesc(e.target.value)}
+                    placeholder="Detalle técnico de los trabajos ejecutados en terreno..."
+                    className="w-full px-3 py-2 text-sm border border-zinc-300 rounded-lg"
+                  />
+                </div>
+
+                <div className="flex flex-wrap items-center justify-between gap-4">
+                  <button
+                    type="submit"
+                    disabled={savingAvance}
+                    className="inline-flex items-center gap-2 px-5 py-2.5 text-sm font-semibold text-white bg-[#2D6A4F] hover:bg-[#1B4332] disabled:opacity-60 rounded-lg cursor-pointer"
+                  >
+                    <Check className="w-4 h-4" aria-hidden="true" />
+                    <span>{savingAvance ? 'Guardando...' : 'Guardar Hito'}</span>
+                  </button>
+                  {avanceMsg && (
+                    <p className="text-xs font-medium text-emerald-800">{avanceMsg}</p>
+                  )}
+                </div>
+              </form>
+            </div>
+          )}
+
           {activeTab === 'geojson' && (
             <div className="rounded-xl border border-zinc-200 bg-white p-6 space-y-5 max-w-2xl">
               <div>
@@ -671,14 +969,58 @@ export function EquipoAdminView({
             </div>
           )}
 
+          {activeTab === 'dxf' && <CadDxfImporterTab onPublishGeoJson={onUploadGeoJson} />}
+
           {activeTab === 'config' && (
-            <form
-              onSubmit={handleSaveConfigSubmit}
-              className="rounded-xl border border-zinc-200 bg-white p-6 space-y-5 max-w-3xl"
-            >
-              <h2 className="font-display text-lg font-bold text-zinc-900">
-                Configuración Marca Blanca y Costos Llave en Mano
-              </h2>
+            <div className="space-y-6 max-w-3xl">
+              <div className="rounded-xl border border-zinc-200 bg-white p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                <div className="flex items-center gap-3.5">
+                  <AmuleyLogo className="w-14 h-14 shrink-0" alt={config.brand_name} />
+                  <div>
+                    <h2 className="font-display text-base font-bold text-zinc-900">
+                      Identidad de Marca Vectorial
+                    </h2>
+                    <p className="text-xs text-zinc-600 mt-0.5">
+                      Descarga el emblema oficial de {config.brand_name} para imprenta, señalética o web.
+                    </p>
+                  </div>
+                </div>
+                <div className="flex items-center gap-2 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => void downloadAmuleySvg()}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-white bg-[#2D6A4F] hover:bg-[#1B4332] rounded-lg cursor-pointer"
+                  >
+                    <Download className="w-3.5 h-3.5" aria-hidden="true" />
+                    <span>Descargar SVG</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={downloadAmuleyEps}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-zinc-800 border border-zinc-300 hover:bg-zinc-50 rounded-lg cursor-pointer"
+                  >
+                    <Download className="w-3.5 h-3.5" aria-hidden="true" />
+                    <span>Descargar EPS</span>
+                  </button>
+                  {onOpenLogoModal && (
+                    <button
+                      type="button"
+                      onClick={onOpenLogoModal}
+                      className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-zinc-700 hover:bg-zinc-100 rounded-lg cursor-pointer"
+                    >
+                      <span>Abrir / Copiar</span>
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              <form
+                onSubmit={handleSaveConfigSubmit}
+                className="rounded-xl border border-zinc-200 bg-white p-6 space-y-5"
+              >
+                <h2 className="font-display text-lg font-bold text-zinc-900">
+                  Configuración Marca Blanca y Costos Llave en Mano
+                </h2>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
                   <label className="block text-xs font-medium text-zinc-700 mb-1">
@@ -785,6 +1127,7 @@ export function EquipoAdminView({
                 {configMsg && <p className="text-xs font-medium text-emerald-800">{configMsg}</p>}
               </div>
             </form>
+            </div>
           )}
 
           {activeTab === 'consultas' && (
@@ -809,10 +1152,14 @@ export function EquipoAdminView({
                     >
                       <div>
                         <p className="font-semibold text-sm text-zinc-900">
-                          {c.nombre} · Parcela #{c.numero_lote}
+                          {c.nombre} · Parcela #{c.numero_lote} ·{' '}
+                          <span className="text-xs font-mono-nums text-[#2D6A4F]">
+                            {c.accion_origen || 'WEB'}
+                          </span>
                         </p>
                         <p className="text-xs text-zinc-600 mt-0.5">
-                          {c.email} · {c.telefono}
+                          {c.telefono}
+                          {c.email ? ` · ${c.email}` : ''}
                         </p>
                         {c.mensaje && <p className="text-xs text-zinc-700 mt-1.5">{c.mensaje}</p>}
                       </div>

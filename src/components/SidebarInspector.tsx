@@ -43,6 +43,7 @@ interface SidebarInspectorProps {
   onOpen360: () => void;
   onToggleGuideToLote: (numeroLote: string) => void;
   onSimulateFieldGps: () => void;
+  onOpenWhatsAppModal: () => void;
   onScrollToContactForm: (numeroLote: string) => void;
 }
 
@@ -60,6 +61,7 @@ export function SidebarInspector({
   onOpen360,
   onToggleGuideToLote,
   onSimulateFieldGps,
+  onOpenWhatsAppModal,
   onScrollToContactForm,
 }: SidebarInspectorProps) {
   const [activeTab, setActiveTab] = useState<'calc' | 'sol' | 'dem'>('calc');
@@ -84,12 +86,6 @@ export function SidebarInspector({
       (includeFosa ? config.cost_fosa : 0) +
       (includeCerco ? config.cost_cerco : 0)
     : 0;
-
-  const whatsappHref = selectedLote
-    ? `https://wa.me/${config.whatsapp_number}?text=${encodeURIComponent(
-        `Hola! Estoy viendo el plano de ${config.brand_name} y me interesa consultar por la Parcela #${selectedLote.numero_lote} (${formatCLP(selectedLote.precio_clp)}).`
-      )}`
-    : `https://wa.me/${config.whatsapp_number}`;
 
   return (
     <aside
@@ -454,15 +450,14 @@ export function SidebarInspector({
 
           {/* CTA WhatsApp & Form Inquiry */}
           <div className="pt-2 space-y-2">
-            <a
-              href={whatsappHref}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="w-full inline-flex items-center justify-center gap-2 py-2.5 px-4 text-sm font-semibold text-white bg-[#25D366] hover:bg-[#1ebe5d] rounded-lg transition-colors"
+            <button
+              type="button"
+              onClick={onOpenWhatsAppModal}
+              className="w-full inline-flex items-center justify-center gap-2 py-2.5 px-4 text-sm font-semibold text-white bg-[#25D366] hover:bg-[#1ebe5d] rounded-lg transition-colors cursor-pointer"
             >
               <MessageCircle className="w-4 h-4" aria-hidden="true" />
               <span>Consultar / Reservar por WhatsApp</span>
-            </a>
+            </button>
 
             <button
               type="button"

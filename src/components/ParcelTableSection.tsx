@@ -1,11 +1,14 @@
 import { useMemo, useState } from 'react';
 import { ArrowUpDown, Search } from 'lucide-react';
-import type { EstadoLote, LoteRecord } from '../types/parcela';
+import type { EstadoLote, LoteRecord, TipoParcelaFilter } from '../types/parcela';
 import { formatCLP, formatSquareMeters, formatUF, getEstadoColors } from '../utils/formatters';
+import { matchesTipoParcela } from '../utils/parcelFilters';
 
 interface ParcelTableSectionProps {
   lotes: LoteRecord[];
   selectedLoteNumber: string | null;
+  tipoFilter: TipoParcelaFilter;
+  onResetTipoFilter: () => void;
   onSelectLoteAndFocusMap: (numeroLote: string) => void;
 }
 
@@ -14,6 +17,8 @@ type SortKey = 'numero_lote' | 'superficie_m2' | 'precio_clp';
 export function ParcelTableSection({
   lotes,
   selectedLoteNumber,
+  tipoFilter,
+  onResetTipoFilter,
   onSelectLoteAndFocusMap,
 }: ParcelTableSectionProps) {
   const [query, setQuery] = useState('');
@@ -25,6 +30,7 @@ export function ParcelTableSection({
     const q = query.trim().toLowerCase();
     return lotes
       .filter((lote) => {
+        if (!matchesTipoParcela(lote, tipoFilter)) return false;
         if (estadoFilter !== 'Todos' && lote.estado !== estadoFilter) return false;
         if (!q) return true;
         return (
@@ -42,7 +48,7 @@ export function ParcelTableSection({
         }
         return sortAsc ? cmp : -cmp;
       });
-  }, [lotes, query, estadoFilter, sortKey, sortAsc]);
+  }, [lotes, query, estadoFilter, tipoFilter, sortKey, sortAsc]);
 
   const toggleSort = (key: SortKey) => {
     if (sortKey === key) {
@@ -67,6 +73,15 @@ export function ParcelTableSection({
           </div>
 
           <div className="flex flex-wrap items-center gap-3">
+            {tipoFilter !== 'Todas' && (
+              <button
+                type="button"
+                onClick={onResetTipoFilter}
+                className="px-3 py-2 text-xs font-semibold text-[#2D6A4F] bg-emerald-50 border border-emerald-200 hover:bg-emerald-100 rounded-lg transition-colors whitespace-nowrap cursor-pointer"
+              >
+                Entorno: {tipoFilter} · Quitar filtro
+              </button>
+            )}
             <div className="relative">
               <Search
                 className="w-4 h-4 text-zinc-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"

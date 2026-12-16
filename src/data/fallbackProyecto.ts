@@ -1,4 +1,5 @@
 import type {
+  AvanceObraRecord,
   LoteRecord,
   ParcelaFeatureCollection,
   ProjectConfig,
@@ -61,7 +62,7 @@ export const FALLBACK_LOTES: LoteRecord[] = [
     precio_clp: 23900000,
     precio_uf: 619,
     superficie_m2: 5120,
-    orientacion: 'Poniente',
+    orientacion: 'Poniente · Bosque nativo',
     topografia: 'Terraza alta semiplana',
     cota_min_m: 138,
     cota_max_m: 143,
@@ -70,6 +71,39 @@ export const FALLBACK_LOTES: LoteRecord[] = [
     vista_360_url: '/src/assets/images/drone_panorama_pichilemu_1797440865592.jpg',
     notas: 'Parcela escriturada e inscrita en el Conservador de Bienes Raíces de Pichilemu.',
     updated_at: '2026-12-16T00:00:00.000Z',
+  },
+];
+
+export const FALLBACK_AVANCES: AvanceObraRecord[] = [
+  {
+    id: 'av_1',
+    titulo: 'Estacado topográfico de deslindes',
+    fecha: 'Diciembre 2026',
+    descripcion:
+      'Marcación perimetral georreferenciada con estacas visibles en vértices de las primeras etapas.',
+    imagen_url: '/src/assets/images/avance_estacado_topografico_1797446044111.jpg',
+    orden: 1,
+    updated_at: '2026-12-16T00:00:00.000Z',
+  },
+  {
+    id: 'av_2',
+    titulo: 'Compactación de servidumbre interior de 10 m',
+    fecha: 'Noviembre 2026',
+    descripcion:
+      'Perfilado, estabilización con maicillo compactado y cunetas de evacuación pluvial en ruta central.',
+    imagen_url: '/src/assets/images/avance_camino_servidumbre_1797446043159.jpg',
+    orden: 2,
+    updated_at: '2026-11-20T00:00:00.000Z',
+  },
+  {
+    id: 'av_3',
+    titulo: 'Portón de acceso',
+    fecha: 'Octubre 2026',
+    descripcion:
+      'Instalación de pilares de piedra, portón metálico y madera para acceso controlado de propietarios.',
+    imagen_url: '/src/assets/images/avance_porton_acceso_1797446043227.jpg',
+    orden: 3,
+    updated_at: '2026-10-15T00:00:00.000Z',
   },
 ];
 

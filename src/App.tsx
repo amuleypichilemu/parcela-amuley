@@ -1,20 +1,36 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Crosshair, Layers, LocateFixed } from 'lucide-react';
+import { AdminAuthModal, type AdminUser } from './components/AdminAuthModal';
+import { AmuleyLogo } from './components/AmuleyLogo';
+import { AvancesObraSection } from './components/AvancesObraSection';
+import { ConfianzaPagoSection } from './components/ConfianzaPagoSection';
 import { ContactSection } from './components/ContactSection';
+import { EntornoFilterStrip } from './components/EntornoFilterStrip';
 import { EquipoAdminView } from './components/EquipoAdminView';
 import { LeafletMap, type BaseLayerMode, type UserGpsPosition } from './components/LeafletMap';
 import { LocationSection } from './components/LocationSection';
+import { LogoDownloadModal } from './components/LogoDownloadModal';
 import { ParcelTableSection } from './components/ParcelTableSection';
 import { SidebarInspector } from './components/SidebarInspector';
 import { Visor360Modal } from './components/Visor360Modal';
-import { FALLBACK_CONFIG, FALLBACK_GEOJSON, FALLBACK_LOTES } from './data/fallbackProyecto';
+import { WhatsAppLeadModal } from './components/WhatsAppLeadModal';
+import {
+  FALLBACK_AVANCES,
+  FALLBACK_CONFIG,
+  FALLBACK_GEOJSON,
+  FALLBACK_LOTES,
+} from './data/fallbackProyecto';
 import type {
+  AvanceObraRecord,
   EstadoLote,
   LoteRecord,
   ParcelaFeatureCollection,
   ProjectConfig,
+  TipoParcelaFilter,
 } from './types/parcela';
 import { evaluarPosicionEnLoteo } from './utils/herramientas';
+import { downloadAmuleyEps, downloadAmuleySvg } from './utils/logoExport';
+import { matchesTipoParcela } from './utils/parcelFilters';
 
 const FILTER_OPTIONS: readonly ('Todos' | EstadoLote)[] = [
   'Todos',
@@ -23,20 +39,16 @@ const FILTER_OPTIONS: readonly ('Todos' | EstadoLote)[] = [
   'Vendido',
 ];
 
-interface AdminUser {
-  email: string;
-  nombre: string;
-  rol: string;
-}
-
 export default function App() {
   const [viewMode, setViewMode] = useState<'public' | 'admin'>('public');
   const [geojson, setGeojson] = useState<ParcelaFeatureCollection | null>(null);
   const [lotes, setLotes] = useState<LoteRecord[]>([]);
+  const [avances, setAvances] = useState<AvanceObraRecord[]>(FALLBACK_AVANCES);
   const [config, setConfig] = useState<ProjectConfig>(FALLBACK_CONFIG);
   const [selectedLoteNumber, setSelectedLoteNumber] = useState<string | null>('1');
   const [preselectedInquiryLote, setPreselectedInquiryLote] = useState<string | null>('1');
   const [statusFilter, setStatusFilter] = useState<'Todos' | EstadoLote>('Todos');
+  const [tipoFilter, setTipoFilter] = useState<TipoParcelaFilter>('Todas');
   const [baseLayer, setBaseLayer] = useState<BaseLayerMode>('satellite');
   const [fitTrigger, setFitTrigger] = useState(0);
   const [loading, setLoading] = useState(true);
@@ -53,8 +65,12 @@ export default function App() {
   const [guidedLoteNumber, setGuidedLoteNumber] = useState<string | null>(null);
   const watchIdRef = useRef<number | null>(null);
 
-  // 360 modal state
+  // Modals state
   const [modal360Open, setModal360Open] = useState(false);
+  const [whatsappModalOpen, setWhatsappModalOpen] = useState(false);
+  const [logoModalOpen, setLogoModalOpen] = useState(false);
+  const [adminAuthModalOpen, setAdminAuthModalOpen] = useState(false);
+  const logoClicksRef = useRef<number[]>([]);
 
   const loadFallbackData = useCallback(async () => {
     let geo: ParcelaFeatureCollection = FALLBACK_GEOJSON;
@@ -68,6 +84,7 @@ export default function App() {
     }
     setConfig(FALLBACK_CONFIG);
     setLotes(FALLBACK_LOTES);
+    setAvances(FALLBACK_AVANCES);
     setGeojson(geo);
     setSelectedLoteNumber(FALLBACK_LOTES[0]?.numero_lote ?? '1');
     document.title = `${FALLBACK_CONFIG.brand_name} | Plano Interactivo`;
@@ -85,11 +102,14 @@ export default function App() {
       const data = (await res.json()) as {
         config?: ProjectConfig;
         lotes?: LoteRecord[];
+        avances?: AvanceObraRecord[];
         geojson?: ParcelaFeatureCollection | null;
       };
 
       const nextConfig = data.config ?? FALLBACK_CONFIG;
       const nextLotes = data.lotes && data.lotes.length > 0 ? data.lotes : FALLBACK_LOTES;
+      const nextAvances =
+        data.avances && data.avances.length > 0 ? data.avances : FALLBACK_AVANCES;
       let nextGeo = data.geojson ?? null;
 
       if (!nextGeo) {
@@ -107,6 +127,7 @@ export default function App() {
 
       setConfig(nextConfig);
       setLotes(nextLotes);
+      setAvances(nextAvances);
       setGeojson(nextGeo ?? FALLBACK_GEOJSON);
       document.title = `${nextConfig.brand_name} | Plano Interactivo`;
 
@@ -204,6 +225,15 @@ export default function App() {
     }
   };
 
+  const handleSelectTipoFilter = (tipo: TipoParcelaFilter) => {
+    setTipoFilter(tipo);
+    const firstMatch = lotes.find((l) => matchesTipoParcela(l, tipo));
+    if (firstMatch && !matchesTipoParcela(lotesMap.get(selectedLoteNumber ?? ''), tipo)) {
+      setSelectedLoteNumber(firstMatch.numero_lote);
+    }
+    setFitTrigger((c) => c + 1);
+  };
+
   const lotesMap = useMemo(
     () => new Map<string, LoteRecord>(lotes.map((l) => [l.numero_lote, l])),
     [lotes]
@@ -268,7 +298,10 @@ export default function App() {
     setConfig(data.config);
   };
 
-  const handleUploadGeoJson = async (payload: ParcelaFeatureCollection): Promise<number> => {
+  const handleUploadGeoJson = async (
+    payload: ParcelaFeatureCollection,
+    options?: { syncSuperficie?: boolean }
+  ): Promise<number> => {
     const res = await fetch('/api/admin/actualizar', {
       method: 'POST',
       headers: {
@@ -278,6 +311,7 @@ export default function App() {
       body: JSON.stringify({
         tipo: 'geojson',
         geojson: payload,
+        sync_superficie: Boolean(options?.syncSuperficie),
       }),
     });
     const data = (await res.json()) as {
@@ -299,42 +333,150 @@ export default function App() {
     return data.count ?? data.geojson.features.length;
   };
 
+  const handleSaveAvance = async (payload: {
+    id?: string;
+    titulo: string;
+    fecha: string;
+    descripcion: string;
+    imagen_url: string;
+    orden: number;
+  }) => {
+    const res = await fetch('/api/admin/actualizar', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        ...(authToken ? { Authorization: `Bearer ${authToken}` } : {}),
+      },
+      body: JSON.stringify({
+        tipo: 'avance_upsert',
+        ...payload,
+      }),
+    });
+    const data = (await res.json()) as { avances?: AvanceObraRecord[]; error?: string };
+    if (!res.ok || !data.avances) {
+      throw new Error(data.error || 'Error al guardar el hito.');
+    }
+    setAvances(data.avances);
+  };
+
+  const handleDeleteAvance = async (id: string) => {
+    const res = await fetch('/api/admin/actualizar', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        ...(authToken ? { Authorization: `Bearer ${authToken}` } : {}),
+      },
+      body: JSON.stringify({
+        tipo: 'avance_delete',
+        id,
+      }),
+    });
+    const data = (await res.json()) as { avances?: AvanceObraRecord[]; error?: string };
+    if (!res.ok || !data.avances) {
+      throw new Error(data.error || 'Error al eliminar el hito.');
+    }
+    setAvances(data.avances);
+  };
+
+  const handleUploadAvanceMedia = async (file: File): Promise<string> => {
+    const buffer = await file.arrayBuffer();
+    const bytes = new Uint8Array(buffer);
+    let binary = '';
+    for (let i = 0; i < bytes.length; i++) {
+      binary += String.fromCharCode(bytes[i]);
+    }
+    const base64Data = btoa(binary);
+
+    const res = await fetch('/api/admin/actualizar', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        ...(authToken ? { Authorization: `Bearer ${authToken}` } : {}),
+      },
+      body: JSON.stringify({
+        tipo: 'avance_upload_media',
+        filename: file.name,
+        contentType: file.type || 'image/jpeg',
+        base64Data,
+      }),
+    });
+    const data = (await res.json()) as { url?: string; error?: string };
+    if (!res.ok || !data.url) {
+      throw new Error(data.error || 'Error al subir la fotografía.');
+    }
+    return data.url;
+  };
+
   const handleLogout = useCallback(() => {
     setAuthToken(null);
     setAdminUser(null);
+    setViewMode('public');
   }, []);
+
+  const handleLogoTripleClick = (e: React.MouseEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+    const now = Date.now();
+    const recent = logoClicksRef.current.filter((ts) => now - ts < 1000);
+    recent.push(now);
+    logoClicksRef.current = recent;
+    if (recent.length >= 3) {
+      logoClicksRef.current = [];
+      if (authToken && adminUser) {
+        setViewMode('admin');
+      } else {
+        setAdminAuthModalOpen(true);
+      }
+    }
+  };
 
   if (viewMode === 'admin') {
     return (
-      <EquipoAdminView
-        lotes={lotes}
-        geojson={geojson}
-        config={config}
-        authToken={authToken}
-        adminUser={adminUser}
-        onAuthSuccess={(token, user) => {
-          setAuthToken(token);
-          setAdminUser(user);
-        }}
-        onLogout={handleLogout}
-        onBackToMap={() => setViewMode('public')}
-        onSaveLote={handleSaveLote}
-        onSaveConfig={handleSaveConfig}
-        onUploadGeoJson={handleUploadGeoJson}
-      />
+      <>
+        <EquipoAdminView
+          lotes={lotes}
+          avances={avances}
+          geojson={geojson}
+          config={config}
+          authToken={authToken}
+          adminUser={adminUser}
+          onAuthSuccess={(token, user) => {
+            setAuthToken(token);
+            setAdminUser(user);
+          }}
+          onLogout={handleLogout}
+          onBackToMap={() => setViewMode('public')}
+          onSaveLote={handleSaveLote}
+          onSaveConfig={handleSaveConfig}
+          onUploadGeoJson={handleUploadGeoJson}
+          onSaveAvance={handleSaveAvance}
+          onDeleteAvance={handleDeleteAvance}
+          onUploadAvanceMedia={handleUploadAvanceMedia}
+          onOpenLogoModal={() => setLogoModalOpen(true)}
+        />
+        <LogoDownloadModal open={logoModalOpen} onClose={() => setLogoModalOpen(false)} />
+      </>
     );
   }
 
   return (
     <div className="min-h-screen flex flex-col bg-[#F8F9FA] text-zinc-900">
       <header className="sticky top-0 z-[1000] bg-[#2D6A4F] text-white border-b border-[#1B4332]">
-        <div className="max-w-full mx-auto px-5 h-14 flex items-center justify-between gap-8">
-          <a
-            href="#plano"
-            className="font-display text-base sm:text-lg font-bold tracking-tight text-white whitespace-nowrap shrink-0"
-          >
-            {config.brand_name}
-          </a>
+        <div className="max-w-full mx-auto px-5 h-16 flex items-center justify-between gap-8">
+          <div className="inline-flex items-center gap-3 shrink-0">
+            <span
+              onClick={handleLogoTripleClick}
+              className="inline-flex items-center justify-center shrink-0 select-none cursor-default"
+            >
+              <AmuleyLogo className="w-[46px] h-[46px] shrink-0" alt={config.brand_name} />
+            </span>
+            <a
+              href="#plano"
+              className="font-display text-base sm:text-lg font-bold tracking-tight text-white whitespace-nowrap shrink-0"
+            >
+              {config.brand_name}
+            </a>
+          </div>
 
           <nav
             aria-label="Navegación principal"
@@ -353,18 +495,17 @@ export default function App() {
               Valores
             </a>
             <a
-              href="#entorno"
+              href="#avances"
               className="hover:text-white hover:underline underline-offset-4 whitespace-nowrap shrink-0"
             >
-              Entorno
+              Avances
             </a>
-            <button
-              type="button"
-              onClick={() => setViewMode('admin')}
-              className="hover:text-white hover:underline underline-offset-4 whitespace-nowrap shrink-0 cursor-pointer"
+            <a
+              href="#confianza"
+              className="hover:text-white hover:underline underline-offset-4 whitespace-nowrap shrink-0"
             >
-              Acceso Equipo
-            </button>
+              Respaldo
+            </a>
           </nav>
 
           <div className="flex items-center gap-2 shrink-0">
@@ -387,7 +528,7 @@ export default function App() {
       <main className="flex-1">
         <section
           id="plano"
-          className="grid grid-cols-1 lg:grid-cols-[1fr_410px] lg:h-[calc(100vh-56px)] border-b border-zinc-200"
+          className="grid grid-cols-1 lg:grid-cols-[1fr_410px] lg:h-[calc(100vh-64px)] border-b border-zinc-200"
         >
           <div className="relative h-[54vh] lg:h-full w-full bg-zinc-200">
             {loading && !geojson ? (
@@ -400,6 +541,7 @@ export default function App() {
                 lotesMap={lotesMap}
                 selectedLoteNumber={selectedLoteNumber}
                 statusFilter={statusFilter}
+                tipoFilter={tipoFilter}
                 baseLayer={baseLayer}
                 fitTrigger={fitTrigger}
                 userPosition={userPosition}
@@ -483,6 +625,7 @@ export default function App() {
             onOpen360={() => setModal360Open(true)}
             onToggleGuideToLote={handleToggleGuideToLote}
             onSimulateFieldGps={handleSimulateFieldGps}
+            onOpenWhatsAppModal={() => setWhatsappModalOpen(true)}
             onScrollToContactForm={(num) => {
               setPreselectedInquiryLote(num);
               scrollToSection('visita');
@@ -490,39 +633,80 @@ export default function App() {
           />
         </section>
 
+        {/* 1. Filtros rápidos por Tipo de Parcela ("Elige tu entorno") */}
+        <EntornoFilterStrip
+          lotes={lotes}
+          selectedTipo={tipoFilter}
+          onSelectTipo={handleSelectTipoFilter}
+        />
+
+        {/* Tabla de Inventario sincronizada con filtro */}
         <ParcelTableSection
           lotes={lotes}
           selectedLoteNumber={selectedLoteNumber}
+          tipoFilter={tipoFilter}
+          onResetTipoFilter={() => handleSelectTipoFilter('Todas')}
           onSelectLoteAndFocusMap={(num) => {
             setSelectedLoteNumber(num);
             scrollToSection('plano');
           }}
         />
 
+        {/* 2. Bitácora Visual "Avance de Obra y Urbanización" */}
+        <AvancesObraSection avances={avances} />
+
+        {/* 3. Bloque de Confianza y Formas de Pago ("Compra con tranquilidad") */}
+        <ConfianzaPagoSection onScheduleVisit={() => scrollToSection('visita')} />
+
+        {/* Entorno Costero Pichilemu */}
         <LocationSection />
 
+        {/* Formulario de Contacto y Visita */}
         <ContactSection lotes={lotes} preselectedLote={preselectedInquiryLote} />
       </main>
 
       <footer className="border-t border-zinc-200 bg-[#F8F9FA] py-8">
         <div className="max-w-7xl mx-auto px-6 flex flex-col sm:flex-row items-center justify-between gap-4 text-xs text-zinc-500">
-          <p>
-            {config.brand_name} · {config.brand_subtitle}
-          </p>
-          <div className="flex items-center gap-6">
+          <div className="inline-flex items-center gap-2.5">
+            <AmuleyLogo className="w-8 h-8 shrink-0" alt={config.brand_name} />
+            <p>
+              {config.brand_name} · {config.brand_subtitle}
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-6">
             <a href="#plano" className="hover:text-zinc-900 transition-colors">
               Plano Satelital
             </a>
-            <a href="#parcelas" className="hover:text-zinc-900 transition-colors">
-              Valores
+            <a href="#avances" className="hover:text-zinc-900 transition-colors">
+              Avance de Obra
             </a>
-            <button
-              type="button"
-              onClick={() => setViewMode('admin')}
-              className="hover:text-zinc-900 transition-colors cursor-pointer"
-            >
-              Acceso Equipo
-            </button>
+            <a href="#confianza" className="hover:text-zinc-900 transition-colors">
+              Formas de Pago
+            </a>
+            <span className="inline-flex items-center gap-2 text-zinc-500">
+              <button
+                type="button"
+                onClick={() => setLogoModalOpen(true)}
+                className="hover:text-zinc-900 underline-offset-4 hover:underline cursor-pointer"
+              >
+                Logo:
+              </button>
+              <button
+                type="button"
+                onClick={() => void downloadAmuleySvg()}
+                className="font-medium text-[#2D6A4F] hover:underline cursor-pointer"
+              >
+                SVG
+              </button>
+              <span aria-hidden="true">·</span>
+              <button
+                type="button"
+                onClick={downloadAmuleyEps}
+                className="font-medium text-[#2D6A4F] hover:underline cursor-pointer"
+              >
+                EPS
+              </button>
+            </span>
           </div>
         </div>
       </footer>
@@ -535,6 +719,28 @@ export default function App() {
           '/src/assets/images/drone_panorama_pichilemu_1797440865592.jpg'
         }
         onClose={() => setModal360Open(false)}
+      />
+
+      {/* 4. Modal Inteligente de Captura Previa a WhatsApp */}
+      <WhatsAppLeadModal
+        open={whatsappModalOpen}
+        lote={selectedLote}
+        config={config}
+        onClose={() => setWhatsappModalOpen(false)}
+      />
+
+      <LogoDownloadModal open={logoModalOpen} onClose={() => setLogoModalOpen(false)} />
+
+      <AdminAuthModal
+        open={adminAuthModalOpen}
+        brandName={config.brand_name}
+        onClose={() => setAdminAuthModalOpen(false)}
+        onAuthSuccess={(token, user) => {
+          setAuthToken(token);
+          setAdminUser(user);
+          setAdminAuthModalOpen(false);
+          setViewMode('admin');
+        }}
       />
     </div>
   );

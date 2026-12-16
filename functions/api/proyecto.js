@@ -61,6 +61,25 @@ export async function onRequestGet(context) {
     rol_propio: Boolean(row.rol_propio),
   }));
 
+  let avances = [];
+  try {
+    const avancesResult = await env.DB.prepare(
+      `SELECT id, titulo, fecha, descripcion, imagen_url, orden, updated_at
+       FROM avances_obra
+       WHERE proyecto_id = ?
+       ORDER BY orden ASC, id ASC`
+    )
+      .bind(proyectoRow.id)
+      .all();
+    avances = (avancesResult.results || []).map((row) => ({
+      ...row,
+      id: String(row.id),
+      orden: Number(row.orden ?? 1),
+    }));
+  } catch {
+    avances = [];
+  }
+
   // Intentar cargar GeoJSON actualizado desde R2 MEDIA_BUCKET; si no existe, usar asset estático
   let geojson = null;
   const geojsonKey = String(proyectoRow.geojson_key || 'data/amuley_parcelas.geojson');
@@ -98,6 +117,7 @@ export async function onRequestGet(context) {
       cost_cerco: Number(proyectoRow.cost_cerco),
     },
     lotes,
+    avances,
     geojson,
     source: 'cloudflare-d1',
   });

@@ -1,7 +1,13 @@
 import { useEffect, useRef } from 'react';
 import L from 'leaflet';
-import type { EstadoLote, LoteRecord, ParcelaFeatureCollection } from '../types/parcela';
+import type {
+  EstadoLote,
+  LoteRecord,
+  ParcelaFeatureCollection,
+  TipoParcelaFilter,
+} from '../types/parcela';
 import { computeFeatureCentroid, formatCLP, getEstadoColors } from '../utils/formatters';
+import { matchesTipoParcela } from '../utils/parcelFilters';
 
 export type BaseLayerMode = 'satellite' | 'street';
 
@@ -17,6 +23,7 @@ interface LeafletMapProps {
   lotesMap: Map<string, LoteRecord>;
   selectedLoteNumber: string | null;
   statusFilter: 'Todos' | EstadoLote;
+  tipoFilter: TipoParcelaFilter;
   baseLayer: BaseLayerMode;
   fitTrigger: number;
   userPosition: UserGpsPosition | null;
@@ -29,6 +36,7 @@ export function LeafletMap({
   lotesMap,
   selectedLoteNumber,
   statusFilter,
+  tipoFilter,
   baseLayer,
   fitTrigger,
   userPosition,
@@ -108,10 +116,12 @@ export function LeafletMap({
     if (!geojson || geojson.features.length === 0) return;
 
     const filteredFeatures = geojson.features.filter((feature) => {
-      if (statusFilter === 'Todos') return true;
       const num = String(feature.properties?.numero_lote ?? '').trim();
       const lote = lotesMap.get(num);
-      return (lote?.estado ?? 'Disponible') === statusFilter;
+      const matchesStatus =
+        statusFilter === 'Todos' || (lote?.estado ?? 'Disponible') === statusFilter;
+      const matchesTipo = matchesTipoParcela(lote, tipoFilter);
+      return matchesStatus && matchesTipo;
     });
 
     const filteredCollection: GeoJSON.FeatureCollection = {
@@ -190,7 +200,7 @@ export function LeafletMap({
         hasFittedInitialRef.current = true;
       }
     }
-  }, [geojson, lotesMap, selectedLoteNumber, statusFilter]);
+  }, [geojson, lotesMap, selectedLoteNumber, statusFilter, tipoFilter]);
 
   // Render live GPS position marker and guidance line to selected parcel
   useEffect(() => {

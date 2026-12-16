@@ -39,6 +39,18 @@ CREATE TABLE IF NOT EXISTS parcelas (
   FOREIGN KEY (proyecto_id) REFERENCES proyectos(id)
 );
 
+CREATE TABLE IF NOT EXISTS avances_obra (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  proyecto_id INTEGER NOT NULL DEFAULT 1,
+  titulo TEXT NOT NULL,
+  fecha TEXT NOT NULL,
+  descripcion TEXT NOT NULL DEFAULT '',
+  imagen_url TEXT NOT NULL DEFAULT '',
+  orden INTEGER NOT NULL DEFAULT 1,
+  updated_at TEXT NOT NULL,
+  FOREIGN KEY (proyecto_id) REFERENCES proyectos(id)
+);
+
 CREATE TABLE IF NOT EXISTS usuarios (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   email TEXT NOT NULL UNIQUE,
@@ -52,16 +64,17 @@ CREATE TABLE IF NOT EXISTS leads (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   proyecto_id INTEGER NOT NULL DEFAULT 1,
   nombre TEXT NOT NULL,
-  email TEXT NOT NULL,
+  email TEXT NOT NULL DEFAULT '',
   telefono TEXT NOT NULL,
   numero_lote TEXT NOT NULL DEFAULT 'General',
   mensaje TEXT NOT NULL DEFAULT '',
   origen TEXT NOT NULL DEFAULT 'web',
+  accion_origen TEXT NOT NULL DEFAULT 'WEB',
   created_at TEXT NOT NULL,
   FOREIGN KEY (proyecto_id) REFERENCES proyectos(id)
 );
 
--- Semilla inicial del proyecto y parcelas de muestra
+-- Semilla inicial del proyecto, parcelas e hitos de avance
 INSERT OR IGNORE INTO proyectos (
   id, slug, brand_name, brand_subtitle, brand_color, whatsapp_number,
   project_desc, project_legal, cost_escritura, cost_agua, cost_fosa, cost_cerco,
@@ -90,4 +103,11 @@ INSERT OR IGNORE INTO parcelas (
 ) VALUES
   (1, '1', '1234-1', 'Disponible', 24900000, 645, 5000, 'Norte · Vista al mar', 'Planicie suave', 142, 148, 4.2, 1, '', 'Acceso directo por camino interior estabilizado, estacado certificado y factibilidad de empalme.', datetime('now')),
   (1, '2', '1234-2', 'Reservado', 27500000, 712, 5050, 'Norponiente', 'Loma suave con boldos', 146, 155, 5.8, 1, '', 'Reserva vigente por 72 horas. Terreno despejado con vista amplia al valle costero.', datetime('now')),
-  (1, '3', '1234-3', 'Vendido', 23900000, 619, 5120, 'Poniente', 'Terraza alta semiplana', 138, 143, 3.4, 1, '', 'Parcela escriturada e inscrita en el Conservador de Bienes Raíces de Pichilemu.', datetime('now'));
+  (1, '3', '1234-3', 'Vendido', 23900000, 619, 5120, 'Poniente · Bosque nativo', 'Terraza alta semiplana', 138, 143, 3.4, 1, '', 'Parcela escriturada e inscrita en el Conservador de Bienes Raíces de Pichilemu.', datetime('now'));
+
+INSERT OR IGNORE INTO avances_obra (
+  id, proyecto_id, titulo, fecha, descripcion, imagen_url, orden, updated_at
+) VALUES
+  (1, 1, 'Estacado topográfico de deslindes', 'Diciembre 2026', 'Marcación perimetral georreferenciada con estacas visibles en vértices de las primeras etapas.', '/src/assets/images/avance_estacado_topografico_1797446044111.jpg', 1, datetime('now')),
+  (2, 1, 'Compactación de servidumbre interior de 10 m', 'Noviembre 2026', 'Perfilado, estabilización con maicillo compactado y cunetas de evacuación pluvial en ruta central.', '/src/assets/images/avance_camino_servidumbre_1797446043159.jpg', 2, datetime('now')),
+  (3, 1, 'Portón de acceso', 'Octubre 2026', 'Instalación de pilares de piedra, portón metálico y madera para acceso controlado de propietarios.', '/src/assets/images/avance_porton_acceso_1797446043227.jpg', 3, datetime('now'));

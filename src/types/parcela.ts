@@ -1,5 +1,11 @@
 export type EstadoLote = 'Disponible' | 'Reservado' | 'Vendido';
 
+export type TipoParcelaFilter =
+  | 'Todas'
+  | 'Vista al mar'
+  | 'Loma suave'
+  | 'Bosque / Quebrada nativa';
+
 export interface LoteRecord {
   numero_lote: string;
   rol_sii: string;
@@ -15,6 +21,16 @@ export interface LoteRecord {
   rol_propio: boolean;
   vista_360_url: string;
   notas: string;
+  updated_at: string;
+}
+
+export interface AvanceObraRecord {
+  id: string;
+  titulo: string;
+  fecha: string;
+  descripcion: string;
+  imagen_url: string;
+  orden: number;
   updated_at: string;
 }
 
@@ -59,5 +75,6 @@ export interface ConsultaRecord {
   telefono: string;
   numero_lote: string;
   mensaje: string;
+  accion_origen?: string;
   created_at: string;
 }

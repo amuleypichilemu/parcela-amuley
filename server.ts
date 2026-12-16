@@ -3,6 +3,7 @@ import express from 'express';
 import fs from 'fs';
 import path from 'path';
 import type {
+  AvanceObraRecord,
   ConsultaRecord,
   EstadoLote,
   LoteRecord,
@@ -14,12 +15,14 @@ import type {
 const PORT = Number(process.env.PORT) || 3000;
 const ROOT_DIR = process.cwd();
 const PUBLIC_DIR = path.join(ROOT_DIR, 'public');
+const UPLOADS_DIR = path.join(PUBLIC_DIR, 'uploads', 'avances');
 const GEOJSON_PATH = path.join(PUBLIC_DIR, 'data', 'amuley_parcelas.geojson');
 const DATA_DIR = path.join(ROOT_DIR, 'data');
 const LOTES_DB_PATH = path.join(DATA_DIR, 'lotes.json');
 const CONFIG_DB_PATH = path.join(DATA_DIR, 'config.json');
 const LEADS_DB_PATH = path.join(DATA_DIR, 'leads.json');
 const USUARIOS_DB_PATH = path.join(DATA_DIR, 'usuarios.json');
+const AVANCES_DB_PATH = path.join(DATA_DIR, 'avances.json');
 
 const VALID_ESTADOS: readonly EstadoLote[] = ['Disponible', 'Reservado', 'Vendido'];
 const DEFAULT_360_IMAGE = '/src/assets/images/drone_panorama_pichilemu_1797440865592.jpg';
@@ -105,6 +108,39 @@ const DEFAULT_LOTES: Record<string, Omit<LoteRecord, 'numero_lote' | 'updated_at
   },
 };
 
+const DEFAULT_AVANCES: AvanceObraRecord[] = [
+  {
+    id: '1',
+    titulo: 'Estacado topográfico de deslindes',
+    fecha: 'Diciembre 2026',
+    descripcion:
+      'Marcación perimetral georreferenciada con estacas visibles en vértices de las primeras etapas.',
+    imagen_url: '/src/assets/images/avance_estacado_topografico_1797446044111.jpg',
+    orden: 1,
+    updated_at: '2026-12-16T00:00:00.000Z',
+  },
+  {
+    id: '2',
+    titulo: 'Compactación de servidumbre interior de 10 m',
+    fecha: 'Noviembre 2026',
+    descripcion:
+      'Perfilado, estabilización con maicillo compactado y cunetas de evacuación pluvial en ruta central.',
+    imagen_url: '/src/assets/images/avance_camino_servidumbre_1797446043159.jpg',
+    orden: 2,
+    updated_at: '2026-11-20T00:00:00.000Z',
+  },
+  {
+    id: '3',
+    titulo: 'Portón de acceso',
+    fecha: 'Octubre 2026',
+    descripcion:
+      'Instalación de pilares de piedra, portón metálico y madera para acceso controlado de propietarios.',
+    imagen_url: '/src/assets/images/avance_porton_acceso_1797446043227.jpg',
+    orden: 3,
+    updated_at: '2026-10-15T00:00:00.000Z',
+  },
+];
+
 function ensureStorage(): void {
   if (!fs.existsSync(DATA_DIR)) {
     fs.mkdirSync(DATA_DIR, { recursive: true });
@@ -131,6 +167,9 @@ function ensureStorage(): void {
   }
   if (!fs.existsSync(USUARIOS_DB_PATH)) {
     fs.writeFileSync(USUARIOS_DB_PATH, JSON.stringify([], null, 2), 'utf-8');
+  }
+  if (!fs.existsSync(AVANCES_DB_PATH)) {
+    fs.writeFileSync(AVANCES_DB_PATH, JSON.stringify(DEFAULT_AVANCES, null, 2), 'utf-8');
   }
 }
 
@@ -315,6 +354,17 @@ function writeUsers(users: StoredUser[]): void {
   fs.writeFileSync(USUARIOS_DB_PATH, JSON.stringify(users, null, 2), 'utf-8');
 }
 
+function readAvances(): AvanceObraRecord[] {
+  ensureStorage();
+  const list = JSON.parse(fs.readFileSync(AVANCES_DB_PATH, 'utf-8')) as AvanceObraRecord[];
+  return list.sort((a, b) => a.orden - b.orden);
+}
+
+function writeAvances(avances: AvanceObraRecord[]): void {
+  ensureStorage();
+  fs.writeFileSync(AVANCES_DB_PATH, JSON.stringify(avances, null, 2), 'utf-8');
+}
+
 async function startServer() {
   ensureStorage();
   const app = express();
@@ -327,6 +377,7 @@ async function startServer() {
       res.json({
         config: readConfig(),
         lotes: readLotes(),
+        avances: readAvances(),
         geojson: readGeoJson(),
         source: 'local-express',
       });
@@ -348,23 +399,31 @@ async function startServer() {
 
   app.post('/api/leads', (req, res) => {
     try {
-      const body = req.body as Partial<ConsultaRecord>;
+      const body = req.body as Partial<ConsultaRecord> & { origen?: string };
       const nombre = String(body.nombre || '').trim();
       const email = String(body.email || '').trim();
       const telefono = String(body.telefono || '').trim();
       const numero_lote = String(body.numero_lote || 'General').trim() || 'General';
       const mensaje = String(body.mensaje || '').trim();
+      const accion_origen =
+        String(body.accion_origen || body.origen || 'WEB').trim().toUpperCase().slice(0, 40) ||
+        'WEB';
 
       if (!nombre || nombre.length < 2) {
         res.status(400).json({ error: 'Por favor ingresa tu nombre completo.' });
         return;
       }
-      if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
-        res.status(400).json({ error: 'Ingresa un correo electrónico válido.' });
-        return;
-      }
       if (!telefono || telefono.length < 7) {
         res.status(400).json({ error: 'Ingresa un número de teléfono o WhatsApp válido.' });
+        return;
+      }
+      if (accion_origen !== 'WHATSAPP') {
+        if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+          res.status(400).json({ error: 'Ingresa un correo electrónico válido.' });
+          return;
+        }
+      } else if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+        res.status(400).json({ error: 'Ingresa un correo electrónico válido.' });
         return;
       }
 
@@ -375,6 +434,7 @@ async function startServer() {
         telefono: telefono.slice(0, 40),
         numero_lote: numero_lote.slice(0, 20),
         mensaje: mensaje.slice(0, 600),
+        accion_origen,
         created_at: new Date().toISOString(),
       };
 
@@ -644,6 +704,11 @@ async function startServer() {
           return;
         }
 
+        const syncSuperficie = body.sync_superficie === true;
+        const lotes = readLotes();
+        const lotesByNum = new Map<string, LoteRecord>(lotes.map((l) => [l.numero_lote, l]));
+        const now = new Date().toISOString();
+
         const normalizedFeatures: ParcelaFeature[] = [];
         for (let i = 0; i < payload.features.length; i++) {
           const feat = payload.features[i];
@@ -670,6 +735,31 @@ async function startServer() {
             properties: { ...props, numero_lote: numeroLote },
             geometry: feat.geometry,
           });
+
+          const superficieFromProps = Number(props.superficie_m2);
+          const validSuperficie =
+            Number.isFinite(superficieFromProps) && superficieFromProps > 0
+              ? Math.round(superficieFromProps)
+              : null;
+
+          const existing = lotesByNum.get(numeroLote);
+          if (!existing) {
+            lotesByNum.set(
+              numeroLote,
+              normalizeLote({
+                numero_lote: numeroLote,
+                superficie_m2: validSuperficie ?? 5000,
+                notas: 'Parcela sincronizada desde plano georreferenciado.',
+                updated_at: now,
+              }).lote
+            );
+          } else if (syncSuperficie && validSuperficie !== null) {
+            lotesByNum.set(numeroLote, {
+              ...existing,
+              superficie_m2: validSuperficie,
+              updated_at: now,
+            });
+          }
         }
 
         if (normalizedFeatures.length === 0) {
@@ -687,14 +777,121 @@ async function startServer() {
           fs.mkdirSync(geoDir, { recursive: true });
         }
         fs.writeFileSync(GEOJSON_PATH, JSON.stringify(cleanGeoJson, null, 2), 'utf-8');
-        const lotes = readLotes();
+
+        const updatedLotes = Array.from(lotesByNum.values()).sort((a, b) =>
+          a.numero_lote.localeCompare(b.numero_lote, 'es', { numeric: true })
+        );
+        writeLotes(updatedLotes);
 
         res.json({
           ok: true,
           count: normalizedFeatures.length,
           geojson: cleanGeoJson,
-          lotes,
+          lotes: updatedLotes,
         });
+        return;
+      }
+
+      if (tipo === 'avance_upload_media') {
+        const rawName = String(body.filename || 'avance.jpg').replace(/[^a-zA-Z0-9._-]/g, '_');
+        const contentType = String(body.contentType || 'image/jpeg');
+        const base64Data = String(body.base64Data || '');
+
+        if (!['image/jpeg', 'image/png', 'image/webp'].includes(contentType)) {
+          res.status(400).json({ error: 'Formato de imagen no soportado (JPG, PNG o WebP).' });
+          return;
+        }
+        if (!base64Data || base64Data.length > 4_500_000) {
+          res.status(400).json({ error: 'Imagen vacía o demasiado pesada (máximo 3 MB).' });
+          return;
+        }
+
+        if (!fs.existsSync(UPLOADS_DIR)) {
+          fs.mkdirSync(UPLOADS_DIR, { recursive: true });
+        }
+        const safeFilename = `${Date.now()}_${rawName}`;
+        const resolved = path.resolve(UPLOADS_DIR, safeFilename);
+        if (!resolved.startsWith(UPLOADS_DIR + path.sep)) {
+          res.status(400).json({ error: 'Nombre de archivo inválido.' });
+          return;
+        }
+        fs.writeFileSync(resolved, Buffer.from(base64Data, 'base64'));
+        res.json({ ok: true, url: `/uploads/avances/${safeFilename}` });
+        return;
+      }
+
+      if (tipo === 'avance_upsert') {
+        const titulo = String(body.titulo || '').trim().slice(0, 120);
+        const fecha = String(body.fecha || '').trim().slice(0, 60);
+        const descripcion = String(body.descripcion || '').trim().slice(0, 400);
+        const imagenUrl = String(body.imagen_url || '').trim().slice(0, 400);
+        const orden = Number.isFinite(Number(body.orden))
+          ? Math.max(1, Math.round(Number(body.orden)))
+          : 1;
+
+        if (!titulo || !fecha) {
+          res.status(400).json({ error: 'El título y la fecha del hito son obligatorios.' });
+          return;
+        }
+        if (
+          imagenUrl &&
+          !imagenUrl.startsWith('/') &&
+          !imagenUrl.startsWith('https://') &&
+          !imagenUrl.startsWith('http://')
+        ) {
+          res.status(400).json({ error: 'URL de fotografía inválida.' });
+          return;
+        }
+
+        const avances = readAvances();
+        const idParam = body.id ? String(body.id).trim() : '';
+        const now = new Date().toISOString();
+
+        if (idParam) {
+          const idx = avances.findIndex((a) => a.id === idParam);
+          if (idx !== -1) {
+            avances[idx] = {
+              ...avances[idx],
+              titulo,
+              fecha,
+              descripcion,
+              imagen_url: imagenUrl,
+              orden,
+              updated_at: now,
+            };
+          } else {
+            avances.push({
+              id: idParam,
+              titulo,
+              fecha,
+              descripcion,
+              imagen_url: imagenUrl,
+              orden,
+              updated_at: now,
+            });
+          }
+        } else {
+          avances.push({
+            id: String(Date.now()),
+            titulo,
+            fecha,
+            descripcion,
+            imagen_url: imagenUrl,
+            orden,
+            updated_at: now,
+          });
+        }
+
+        writeAvances(avances);
+        res.json({ ok: true, avances: readAvances() });
+        return;
+      }
+
+      if (tipo === 'avance_delete') {
+        const idParam = String(body.id || '').trim();
+        const avances = readAvances().filter((a) => a.id !== idParam);
+        writeAvances(avances);
+        res.json({ ok: true, avances: readAvances() });
         return;
       }
 
