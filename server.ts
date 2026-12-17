@@ -5,17 +5,21 @@ import path from 'path';
 import type {
   AvanceObraRecord,
   ConsultaRecord,
+  DocumentoLegalRecord,
   EstadoLote,
+  LegalDocSlotId,
   LoteRecord,
   ParcelaFeature,
   ParcelaFeatureCollection,
   ProjectConfig,
+  PuntoInteresRecord,
 } from './src/types/parcela.ts';
 
 const PORT = Number(process.env.PORT) || 3000;
 const ROOT_DIR = process.cwd();
 const PUBLIC_DIR = path.join(ROOT_DIR, 'public');
 const UPLOADS_DIR = path.join(PUBLIC_DIR, 'uploads', 'avances');
+const LEGAL_UPLOADS_DIR = path.join(PUBLIC_DIR, 'uploads', 'legal');
 const GEOJSON_PATH = path.join(PUBLIC_DIR, 'data', 'amuley_parcelas.geojson');
 const DATA_DIR = path.join(ROOT_DIR, 'data');
 const LOTES_DB_PATH = path.join(DATA_DIR, 'lotes.json');
@@ -23,6 +27,7 @@ const CONFIG_DB_PATH = path.join(DATA_DIR, 'config.json');
 const LEADS_DB_PATH = path.join(DATA_DIR, 'leads.json');
 const USUARIOS_DB_PATH = path.join(DATA_DIR, 'usuarios.json');
 const AVANCES_DB_PATH = path.join(DATA_DIR, 'avances.json');
+const LEGAL_DOCS_DB_PATH = path.join(DATA_DIR, 'documentos_legales.json');
 
 const VALID_ESTADOS: readonly EstadoLote[] = ['Disponible', 'Reservado', 'Vendido'];
 const DEFAULT_360_IMAGE = '/src/assets/images/drone_panorama_pichilemu_1797440865592.jpg';
@@ -46,6 +51,30 @@ interface SessionUser {
   exp: number;
 }
 
+const DEFAULT_PUNTOS_INTERES: PuntoInteresRecord[] = [
+  {
+    id: 'poi_1',
+    nombre: 'Centro de Pichilemu y servicios',
+    distancia_km: 14.5,
+    tiempo_min: 18,
+    descripcion: 'Supermercados, comercio local y playa principal La Puntilla.',
+  },
+  {
+    id: 'poi_2',
+    nombre: 'Punta de Lobos',
+    distancia_km: 17.2,
+    tiempo_min: 22,
+    descripcion: 'Santuario costero, miradores de acantilado y zona de surf.',
+  },
+  {
+    id: 'poi_3',
+    nombre: 'Laguna de Cáhuil y Barrancas',
+    distancia_km: 15.8,
+    tiempo_min: 20,
+    descripcion: 'Salinas artesanales, estero navegable y ruta costera hacia Bucalemu.',
+  },
+];
+
 const DEFAULT_CONFIG: ProjectConfig = {
   brand_name: 'Parcelas Amuley',
   brand_subtitle: 'Alto Ramírez, Pichilemu · Rol Propio',
@@ -61,6 +90,11 @@ const DEFAULT_CONFIG: ProjectConfig = {
   cost_agua: 3500000,
   cost_fosa: 1800000,
   cost_cerco: 3480000,
+  pozo_profundidad_base_m: 25,
+  pozo_factor_gradiente: 0.75,
+  pozo_costo_metro_clp: 120000,
+  cierre_costo_metro_clp: 12000,
+  puntos_interes: DEFAULT_PUNTOS_INTERES,
 };
 
 const DEFAULT_LOTES: Record<string, Omit<LoteRecord, 'numero_lote' | 'updated_at'>> = {
@@ -180,6 +214,9 @@ function ensureStorage(): void {
   if (!fs.existsSync(AVANCES_DB_PATH)) {
     fs.writeFileSync(AVANCES_DB_PATH, JSON.stringify(DEFAULT_AVANCES, null, 2), 'utf-8');
   }
+  if (!fs.existsSync(LEGAL_DOCS_DB_PATH)) {
+    fs.writeFileSync(LEGAL_DOCS_DB_PATH, JSON.stringify([], null, 2), 'utf-8');
+  }
 }
 
 function hashPasswordNode(password: string): string {
@@ -275,13 +312,79 @@ function parseSurfaceDecimal(raw: unknown): number {
   return Number.isFinite(parsed) ? round2(parsed) : NaN;
 }
 
+function normalizeEstadoLote(raw: unknown): EstadoLote {
+  const s = String(raw ?? '').trim().toLowerCase();
+  if (s.startsWith('reserv')) return 'Reservado';
+  if (s.startsWith('vend')) return 'Vendido';
+  return 'Disponible';
+}
+
+function normalizeNumeroLote(raw: unknown): string {
+  const stripped = String(raw ?? '')
+    .replace(/^(?:lote|lotes|parcela|parcelas|hijuela|sitio|unidad|nro\.?|n[°ºo.]?|#)\s*/i, '')
+    .trim();
+  if (!stripped) return '';
+  if (/^0+\d+$/.test(stripped)) {
+    return String(parseInt(stripped, 10));
+  }
+  return stripped.slice(0, 32);
+}
+
+function computeGeoJsonCentroid(geojson: ParcelaFeatureCollection): {
+  centroLat: number;
+  centroLng: number;
+} {
+  let minLng = Infinity;
+  let minLat = Infinity;
+  let maxLng = -Infinity;
+  let maxLat = -Infinity;
+
+  const visit = (coords: unknown) => {
+    if (!Array.isArray(coords) || coords.length === 0) return;
+    if (typeof coords[0] === 'number' && typeof coords[1] === 'number') {
+      const lng = coords[0];
+      const lat = coords[1];
+      if (Number.isFinite(lng) && Number.isFinite(lat)) {
+        if (lng < minLng) minLng = lng;
+        if (lng > maxLng) maxLng = lng;
+        if (lat < minLat) minLat = lat;
+        if (lat > maxLat) maxLat = lat;
+      }
+      return;
+    }
+    for (const item of coords) {
+      visit(item);
+    }
+  };
+
+  for (const feat of geojson.features || []) {
+    if (feat.geometry?.coordinates) {
+      visit(feat.geometry.coordinates);
+    }
+  }
+
+  if (
+    !Number.isFinite(minLng) ||
+    !Number.isFinite(maxLng) ||
+    !Number.isFinite(minLat) ||
+    !Number.isFinite(maxLat)
+  ) {
+    return { centroLat: -34.415, centroLng: -71.9857 };
+  }
+
+  return {
+    centroLat: Math.round(((minLat + maxLat) / 2) * 1e6) / 1e6,
+    centroLng: Math.round(((minLng + maxLng) / 2) * 1e6) / 1e6,
+  };
+}
+
 function normalizeLote(raw: Partial<LoteRecord> & { numero_lote: string }): {
   lote: LoteRecord;
   changed: boolean;
 } {
-  const num = raw.numero_lote;
+  const num = normalizeNumeroLote(raw.numero_lote) || String(raw.numero_lote ?? '').trim();
   const fallback = DEFAULT_LOTES[num];
-  let changed = false;
+  let changed = num !== raw.numero_lote;
 
   const ensureField = <K extends keyof LoteRecord>(
     key: K,
@@ -316,7 +419,7 @@ function normalizeLote(raw: Partial<LoteRecord> & { numero_lote: string }): {
   const lote: LoteRecord = {
     numero_lote: num,
     rol_sii: ensureField('rol_sii', fallback?.rol_sii ?? `1234-${num}`),
-    estado: ensureField('estado', fallback?.estado ?? 'Disponible'),
+    estado: normalizeEstadoLote(ensureField('estado', fallback?.estado ?? 'Disponible')),
     precio_clp: ensureField('precio_clp', fallback?.precio_clp ?? 25900000),
     precio_uf: ensureField('precio_uf', fallback?.precio_uf ?? 670),
     superficie_m2: totalSuperficie,
@@ -432,10 +535,24 @@ function writeAvances(avances: AvanceObraRecord[]): void {
   fs.writeFileSync(AVANCES_DB_PATH, JSON.stringify(avances, null, 2), 'utf-8');
 }
 
+function readLegalDocs(): DocumentoLegalRecord[] {
+  ensureStorage();
+  try {
+    return JSON.parse(fs.readFileSync(LEGAL_DOCS_DB_PATH, 'utf-8')) as DocumentoLegalRecord[];
+  } catch {
+    return [];
+  }
+}
+
+function writeLegalDocs(docs: DocumentoLegalRecord[]): void {
+  ensureStorage();
+  fs.writeFileSync(LEGAL_DOCS_DB_PATH, JSON.stringify(docs, null, 2), 'utf-8');
+}
+
 async function startServer() {
   ensureStorage();
   const app = express();
-  app.use(express.json({ limit: '5mb' }));
+  app.use(express.json({ limit: '16mb' }));
 
   // Endpoint principal compatible con Cloudflare Pages Functions (/api/proyecto)
   app.get('/api/proyecto', (req, res) => {
@@ -468,6 +585,7 @@ async function startServer() {
         config: readConfig(),
         lotes,
         avances: readAvances(),
+        documentos_legales: readLegalDocs(),
         geojson: readGeoJson(),
         source: 'local-express',
       });
@@ -545,35 +663,125 @@ async function startServer() {
     }
   });
 
-  let cachedIndicatorsNode: any = null;
-  let lastCacheNodeTime = 0;
-  app.get('/api/indicadores', async (req, res) => {
-    const now = Date.now();
-    if (cachedIndicatorsNode && now - lastCacheNodeTime < 6 * 60 * 60 * 1000) {
-      res.json({ ok: true, ...cachedIndicatorsNode, cached: true });
-      return;
-    }
+  app.get('/api/indicadores', async (_req, res) => {
+    const DEFAULT_UF = 39850;
+    const DEFAULT_DOLAR = 965;
+    const headers = {
+      Accept: 'application/json',
+      'User-Agent': 'Mozilla/5.0 (compatible; ParcelasAmuley/1.0)',
+    };
+    const isFresh = (fechaRaw?: string) => {
+      if (!fechaRaw) return false;
+      const ts = Date.parse(fechaRaw);
+      if (!Number.isFinite(ts)) return false;
+      const ageDays = (Date.now() - ts) / 86_400_000;
+      return ageDays <= 4 && ageDays >= -2;
+    };
+
+    let uf: { valor: number; fecha: string; stale?: boolean } | null = null;
+    let dolar: { valor: number; fecha: string; stale?: boolean } | null = null;
+    const sources: string[] = [];
+
     try {
-      const response = await fetch('https://mindicador.cl/api', {
-        headers: { Accept: 'application/json' },
-      });
-      if (!response.ok) throw new Error('mindicador error');
-      const data = await response.json() as any;
-      const ufValor = Number(data?.uf?.valor) || 38500;
-      const dolarValor = Number(data?.dolar?.valor) || 950;
-      cachedIndicatorsNode = {
-        uf: { valor: ufValor, fecha: data?.uf?.fecha || new Date().toISOString() },
-        dolar: { valor: dolarValor, fecha: data?.dolar?.fecha || new Date().toISOString() },
-      };
-      lastCacheNodeTime = now;
-      res.json({ ok: true, ...cachedIndicatorsNode, cached: false });
-    } catch (err) {
-      const fallback = cachedIndicatorsNode || {
-        uf: { valor: 38500, fecha: new Date().toISOString() },
-        dolar: { valor: 950, fecha: new Date().toISOString() },
-      };
-      res.json({ ok: true, ...fallback, fallback: true });
+      const response = await fetch('https://mindicador.cl/api', { headers, cache: 'no-store' });
+      if (response.ok) {
+        const data = (await response.json()) as {
+          uf?: { valor?: number; fecha?: string };
+          dolar?: { valor?: number; fecha?: string };
+        };
+        const ufVal = Number(data?.uf?.valor);
+        const ufFecha = data?.uf?.fecha ? String(data.uf.fecha) : '';
+        if (Number.isFinite(ufVal) && ufVal > 100) {
+          uf = { valor: ufVal, fecha: ufFecha || new Date().toISOString(), stale: !isFresh(ufFecha) };
+          if (!uf.stale) sources.push('mindicador.cl');
+        }
+        const dolVal = Number(data?.dolar?.valor);
+        const dolFecha = data?.dolar?.fecha ? String(data.dolar.fecha) : '';
+        if (Number.isFinite(dolVal) && dolVal > 100) {
+          dolar = {
+            valor: dolVal,
+            fecha: dolFecha || new Date().toISOString(),
+            stale: !isFresh(dolFecha),
+          };
+          if (!dolar.stale && !sources.includes('mindicador.cl')) sources.push('mindicador.cl');
+        }
+      }
+    } catch {
+      // Continuar con respaldos
     }
+
+    if (!uf || uf.stale || !dolar || dolar.stale) {
+      try {
+        const bRes = await fetch('https://api.boostr.cl/economy/indicators.json', {
+          headers,
+          cache: 'no-store',
+        });
+        if (bRes.ok) {
+          const json = (await bRes.json()) as {
+            data?: {
+              uf?: { value?: number; valor?: number; date?: string; fecha?: string };
+              dolar?: { value?: number; valor?: number; date?: string; fecha?: string };
+            };
+          };
+          const root = json?.data ?? (json as Record<string, any>);
+          const bUfVal = Number(root?.uf?.value ?? root?.uf?.valor);
+          const bUfFecha = String(root?.uf?.date ?? root?.uf?.fecha ?? new Date().toISOString());
+          if ((!uf || uf.stale) && Number.isFinite(bUfVal) && bUfVal > 100) {
+            uf = { valor: bUfVal, fecha: bUfFecha };
+            sources.push('boostr.cl');
+          }
+          const bDolVal = Number(root?.dolar?.value ?? root?.dolar?.valor);
+          const bDolFecha = String(
+            root?.dolar?.date ?? root?.dolar?.fecha ?? new Date().toISOString()
+          );
+          if ((!dolar || dolar.stale) && Number.isFinite(bDolVal) && bDolVal > 100) {
+            dolar = { valor: bDolVal, fecha: bDolFecha };
+            if (!sources.includes('boostr.cl')) sources.push('boostr.cl');
+          }
+        }
+      } catch {
+        // Continuar
+      }
+    }
+
+    if (!dolar || dolar.stale) {
+      try {
+        const erRes = await fetch('https://open.er-api.com/v6/latest/USD', {
+          headers,
+          cache: 'no-store',
+        });
+        if (erRes.ok) {
+          const erData = (await erRes.json()) as {
+            rates?: { CLP?: number };
+            time_last_update_utc?: string;
+          };
+          const clp = Number(erData?.rates?.CLP);
+          if (Number.isFinite(clp) && clp > 100) {
+            dolar = {
+              valor: Math.round(clp * 100) / 100,
+              fecha: erData.time_last_update_utc
+                ? new Date(erData.time_last_update_utc).toISOString()
+                : new Date().toISOString(),
+            };
+            sources.push('open.er-api.com');
+          }
+        }
+      } catch {
+        // Continuar
+      }
+    }
+
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
+    res.json({
+      ok: true,
+      uf: uf ? { valor: uf.valor, fecha: uf.fecha } : { valor: DEFAULT_UF, fecha: new Date().toISOString() },
+      dolar: dolar
+        ? { valor: dolar.valor, fecha: dolar.fecha }
+        : { valor: DEFAULT_DOLAR, fecha: new Date().toISOString() },
+      cached: false,
+      fallback: !uf || !dolar,
+      fuente: sources.length > 0 ? sources.join(' + ') : 'respaldo-local',
+    });
   });
 
   // Autenticación equipo (/api/admin/me)
@@ -954,6 +1162,58 @@ async function startServer() {
             touched = true;
           }
 
+          if (patch.cota_min_m !== undefined) {
+            const val = Number(patch.cota_min_m);
+            if (!Number.isFinite(val)) {
+              res.status(400).json({
+                error: `Cota mínima inválida para Parcela #${cur.numero_lote}.`,
+              });
+              return;
+            }
+            next.cota_min_m = Math.round(val);
+            touched = true;
+          }
+
+          if (patch.cota_max_m !== undefined) {
+            const val = Number(patch.cota_max_m);
+            if (!Number.isFinite(val)) {
+              res.status(400).json({
+                error: `Cota máxima inválida para Parcela #${cur.numero_lote}.`,
+              });
+              return;
+            }
+            next.cota_max_m = Math.round(val);
+            touched = true;
+          }
+
+          if (patch.pendiente_pct !== undefined) {
+            const val = Number(patch.pendiente_pct);
+            if (!Number.isFinite(val) || val < 0) {
+              res.status(400).json({
+                error: `Pendiente inválida para Parcela #${cur.numero_lote}.`,
+              });
+              return;
+            }
+            next.pendiente_pct = Math.round(val * 10) / 10;
+            touched = true;
+          }
+
+          if (patch.topografia !== undefined) {
+            const nextTopo = String(patch.topografia).trim().slice(0, 120);
+            if (nextTopo) {
+              next.topografia = nextTopo;
+              touched = true;
+            }
+          }
+
+          if (patch.orientacion !== undefined) {
+            const nextOrient = String(patch.orientacion).trim().slice(0, 120);
+            if (nextOrient) {
+              next.orientacion = nextOrient;
+              touched = true;
+            }
+          }
+
           if (touched) {
             next.updated_at = now;
             lotes[idx] = next;
@@ -1032,6 +1292,42 @@ async function startServer() {
             body.cost_cerco !== undefined && Number.isFinite(Number(body.cost_cerco))
               ? Math.max(0, Math.round(Number(body.cost_cerco)))
               : current.cost_cerco,
+          pozo_profundidad_base_m:
+            body.pozo_profundidad_base_m !== undefined &&
+            Number.isFinite(Number(body.pozo_profundidad_base_m))
+              ? Math.max(1, round2(Number(body.pozo_profundidad_base_m)))
+              : current.pozo_profundidad_base_m ?? 25,
+          pozo_factor_gradiente:
+            body.pozo_factor_gradiente !== undefined &&
+            Number.isFinite(Number(body.pozo_factor_gradiente))
+              ? Math.max(0, round2(Number(body.pozo_factor_gradiente)))
+              : current.pozo_factor_gradiente ?? 0.75,
+          pozo_costo_metro_clp:
+            body.pozo_costo_metro_clp !== undefined &&
+            Number.isFinite(Number(body.pozo_costo_metro_clp))
+              ? Math.max(0, Math.round(Number(body.pozo_costo_metro_clp)))
+              : current.pozo_costo_metro_clp ?? 120000,
+          cierre_costo_metro_clp:
+            body.cierre_costo_metro_clp !== undefined &&
+            Number.isFinite(Number(body.cierre_costo_metro_clp))
+              ? Math.max(0, Math.round(Number(body.cierre_costo_metro_clp)))
+              : current.cierre_costo_metro_clp ?? 12000,
+          puntos_interes: Array.isArray(body.puntos_interes)
+            ? (body.puntos_interes as Array<Record<string, unknown>>)
+                .slice(0, 12)
+                .map((item, idx) => ({
+                  id: String(item?.id || `poi_${idx + 1}`).slice(0, 40),
+                  nombre: String(item?.nombre || '').trim().slice(0, 120),
+                  distancia_km: Number.isFinite(Number(item?.distancia_km))
+                    ? Math.max(0, round2(Number(item.distancia_km)))
+                    : 0,
+                  tiempo_min: Number.isFinite(Number(item?.tiempo_min))
+                    ? Math.max(0, Math.round(Number(item.tiempo_min)))
+                    : 0,
+                  descripcion: String(item?.descripcion || '').trim().slice(0, 220),
+                }))
+                .filter((item) => item.nombre.length > 0)
+            : current.puntos_interes ?? DEFAULT_PUNTOS_INTERES,
         };
         writeConfig(updated);
         res.json({ ok: true, config: updated });
@@ -1086,10 +1382,7 @@ async function startServer() {
             props.name ??
             props.lote ??
             String(groupedByLot.size + 1);
-          const numeroLote =
-            String(rawNumber)
-              .replace(/^(?:Lote|Parcela)\s*/i, '')
-              .trim() || String(i + 1);
+          const numeroLote = normalizeNumeroLote(rawNumber) || String(i + 1);
           const lotKey = numeroLote.toLowerCase();
 
           const polyParts: number[][][][] =
@@ -1212,12 +1505,20 @@ async function startServer() {
           type: 'FeatureCollection',
           features: normalizedFeatures,
         };
+        const { centroLat, centroLng } = computeGeoJsonCentroid(cleanGeoJson);
 
         const geoDir = path.dirname(GEOJSON_PATH);
         if (!fs.existsSync(geoDir)) {
           fs.mkdirSync(geoDir, { recursive: true });
         }
         fs.writeFileSync(GEOJSON_PATH, JSON.stringify(cleanGeoJson, null, 2), 'utf-8');
+
+        const currentCfg = readConfig();
+        writeConfig({
+          ...currentCfg,
+          centro_lat: centroLat,
+          centro_lng: centroLng,
+        });
 
         const updatedLotes = Array.from(lotesByNum.values())
           .filter((l) => !pruneMissing || activeLotNumbers.has(l.numero_lote))
@@ -1229,6 +1530,8 @@ async function startServer() {
         res.json({
           ok: true,
           count: normalizedFeatures.length,
+          centro_lat: centroLat,
+          centro_lng: centroLng,
           geojson: cleanGeoJson,
           lotes: updatedLotes,
         });
@@ -1335,6 +1638,118 @@ async function startServer() {
         const avances = readAvances().filter((a) => a.id !== idParam);
         writeAvances(avances);
         res.json({ ok: true, avances: readAvances() });
+        return;
+      }
+
+      if (tipo === 'legal_doc_upload' || tipo === 'legal_doc_delete') {
+        const VALID_LEGAL_SLOTS: Record<
+          LegalDocSlotId,
+          { titulo: string; vigencia_dias: number | null }
+        > = {
+          dominio_vigente: {
+            titulo: 'Certificado de Dominio Vigente (CBR)',
+            vigencia_dias: 90,
+          },
+          hipotecas_gravamenes: {
+            titulo: 'Certificado de Hipotecas, Gravámenes y Prohibiciones (CBR)',
+            vigencia_dias: 90,
+          },
+          plano_sag_cbr: {
+            titulo: 'Plano de Subdivisión Timbrado SAG y Agregado en CBR',
+            vigencia_dias: null,
+          },
+          roles_sii: {
+            titulo: 'Certificado de Asignación de Roles Individuales (SII)',
+            vigencia_dias: null,
+          },
+          contribuciones_tgr: {
+            titulo: 'Certificado de Deuda de Contribuciones (TGR)',
+            vigencia_dias: null,
+          },
+          no_expropiacion: {
+            titulo: 'Certificado de No Expropiación (Municipal / SERVIU)',
+            vigencia_dias: null,
+          },
+          escritura_servidumbre: {
+            titulo: 'Escritura de Constitución de Servidumbres de Tránsito',
+            vigencia_dias: null,
+          },
+        };
+
+        const tipoDoc = String(body.tipo_doc || '').trim() as LegalDocSlotId;
+        const slotMeta = VALID_LEGAL_SLOTS[tipoDoc];
+        if (!slotMeta) {
+          res.status(400).json({ error: 'Tipo de documento legal no válido.' });
+          return;
+        }
+
+        const currentDocs = readLegalDocs();
+
+        if (tipo === 'legal_doc_delete') {
+          const filtered = currentDocs.filter((d) => d.tipo_doc !== tipoDoc);
+          writeLegalDocs(filtered);
+          res.json({ ok: true, documentos_legales: filtered });
+          return;
+        }
+
+        const rawName = String(body.filename || `${tipoDoc}.pdf`)
+          .replace(/[^a-zA-Z0-9._-]/g, '_')
+          .slice(0, 120);
+        const filename = rawName.toLowerCase().endsWith('.pdf') ? rawName : `${rawName}.pdf`;
+        const base64Data = String(body.base64Data || '');
+
+        if (!base64Data || base64Data.length > 14_500_000) {
+          res.status(400).json({
+            error: 'El archivo PDF está vacío o supera el límite permitido (máx. 10 MB).',
+          });
+          return;
+        }
+
+        if (!fs.existsSync(LEGAL_UPLOADS_DIR)) {
+          fs.mkdirSync(LEGAL_UPLOADS_DIR, { recursive: true });
+        }
+
+        const safeFilename = `${tipoDoc}_${Date.now()}_${filename}`;
+        const resolved = path.resolve(LEGAL_UPLOADS_DIR, safeFilename);
+        if (!resolved.startsWith(LEGAL_UPLOADS_DIR + path.sep)) {
+          res.status(400).json({ error: 'Nombre de archivo inválido.' });
+          return;
+        }
+
+        fs.writeFileSync(resolved, Buffer.from(base64Data, 'base64'));
+
+        const fechaEmisionRaw = String(body.fecha_emision || '').trim();
+        const fechaEmision = /^\d{4}-\d{2}-\d{2}$/.test(fechaEmisionRaw) ? fechaEmisionRaw : null;
+        let fechaVencimiento: string | null = null;
+        if (slotMeta.vigencia_dias && fechaEmision) {
+          const [y, m, d] = fechaEmision.split('-').map(Number);
+          const dt = new Date(Date.UTC(y, m - 1, d));
+          dt.setUTCDate(dt.getUTCDate() + slotMeta.vigencia_dias);
+          fechaVencimiento = `${dt.getUTCFullYear()}-${String(dt.getUTCMonth() + 1).padStart(
+            2,
+            '0'
+          )}-${String(dt.getUTCDate()).padStart(2, '0')}`;
+        }
+
+        const newRecord: DocumentoLegalRecord = {
+          tipo_doc: tipoDoc,
+          titulo: slotMeta.titulo,
+          archivo_url: `/uploads/legal/${safeFilename}`,
+          r2_key: `media/legal/${safeFilename}`,
+          nombre_archivo: filename,
+          fecha_emision: fechaEmision,
+          fecha_vencimiento: fechaVencimiento,
+          vigencia_dias: slotMeta.vigencia_dias,
+          subido_por: user.email,
+          updated_at: new Date().toISOString(),
+        };
+
+        const nextDocs = [
+          ...currentDocs.filter((d) => d.tipo_doc !== tipoDoc),
+          newRecord,
+        ];
+        writeLegalDocs(nextDocs);
+        res.json({ ok: true, documentos_legales: nextDocs });
         return;
       }
 

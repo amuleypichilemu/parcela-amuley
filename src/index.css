@@ -94,7 +94,7 @@
   border-bottom-color: rgba(24, 24, 27, 0.94);
 }
 
-@keyframes amuley-marquee-scroll {
+@keyframes marquee {
   0% {
     transform: translate3d(0, 0, 0);
   }
@@ -107,7 +107,7 @@
   display: flex;
   width: max-content;
   will-change: transform;
-  animation: amuley-marquee-scroll 34s linear infinite;
+  animation: marquee 55s linear infinite;
 }
 
 .amuley-marquee-wrapper:hover .amuley-marquee-track {

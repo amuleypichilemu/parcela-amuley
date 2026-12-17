@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertCircle,
   AlertTriangle,
@@ -14,6 +14,7 @@ import {
   Lock,
   LogOut,
   Plus,
+  Tags,
   Trash2,
   Unlock,
   Upload,
@@ -22,19 +23,26 @@ import {
 } from 'lucide-react';
 import { AmuleyLogo } from './AmuleyLogo';
 import { CadDxfImporterTab } from './CadDxfImporterTab';
+import { CarpetaLegalTab } from './CarpetaLegalTab';
 import { FinancialSummaryBar } from './FinancialSummaryBar';
+import { ManualOperativoTab } from './ManualOperativoTab';
 import { ManualPlanEditorTab } from './ManualPlanEditorTab';
 import { PdfSurfacesImporterCard } from './PdfSurfacesImporterCard';
+import { DEFAULT_PUNTOS_INTERES } from '../data/fallbackProyecto';
 import type {
   AvanceObraRecord,
   ConsultaRecord,
+  DocumentoLegalRecord,
   EstadoLote,
+  LegalDocSlotId,
   LoteRecord,
   ParcelaFeatureCollection,
   ProjectConfig,
+  PuntoInteresRecord,
 } from '../types/parcela';
 import { exportInventarioExcelCsv } from '../utils/csvExport';
 import {
+  computeFeatureCentroid,
   formatCLP,
   formatDecimalForInput,
   formatSquareMeters,
@@ -43,7 +51,16 @@ import {
   parseSurfaceDecimal,
   roundTo2Decimals,
 } from '../utils/formatters';
+import { fetchOpenMeteoElevations } from '../utils/herramientas';
+import { formatYmdSpanish, getExpiringLegalDocAlerts } from '../utils/legalDocs';
 import { downloadAmuleyEps, downloadAmuleySvg } from '../utils/logoExport';
+import {
+  classifyParcelEntornos,
+  normalizeEntornoLabel,
+  STANDARD_ENTORNO_LABELS,
+  type AutoClassifyEntornoItem,
+} from '../utils/parcelFilters';
+import { descargarBrochureProyectoPDF } from '../utils/brochurePdf';
 import { buildSellerReferralLink } from '../utils/referral';
 import { getReservationStatus } from '../utils/reservations';
 
@@ -56,12 +73,14 @@ interface AdminUser {
 interface EquipoAdminViewProps {
   lotes: LoteRecord[];
   avances: AvanceObraRecord[];
+  documentosLegales: DocumentoLegalRecord[];
   geojson: ParcelaFeatureCollection | null;
   config: ProjectConfig;
   authToken: string | null;
   adminUser: AdminUser | null;
   ufRate?: number;
   dolarRate?: number;
+  ufFecha?: string;
   onAuthSuccess: (token: string, user: AdminUser) => void;
   onLogout: () => void;
   onBackToMap: () => void;
@@ -84,6 +103,13 @@ interface EquipoAdminViewProps {
   }) => Promise<void>;
   onDeleteAvance: (id: string) => Promise<void>;
   onUploadAvanceMedia: (file: File) => Promise<string>;
+  onUploadLegalDoc: (payload: {
+    tipo_doc: LegalDocSlotId;
+    filename: string;
+    base64Data: string;
+    fecha_emision: string;
+  }) => Promise<void>;
+  onDeleteLegalDoc: (tipo_doc: LegalDocSlotId) => Promise<void>;
   onOpenLogoModal?: () => void;
 }
 
@@ -92,12 +118,14 @@ const ESTADOS: readonly EstadoLote[] = ['Disponible', 'Reservado', 'Vendido'];
 export function EquipoAdminView({
   lotes,
   avances,
+  documentosLegales,
   geojson,
   config,
   authToken,
   adminUser,
   ufRate,
   dolarRate,
+  ufFecha,
   onAuthSuccess,
   onLogout,
   onBackToMap,
@@ -108,6 +136,8 @@ export function EquipoAdminView({
   onSaveAvance,
   onDeleteAvance,
   onUploadAvanceMedia,
+  onUploadLegalDoc,
+  onDeleteLegalDoc,
   onOpenLogoModal,
 }: EquipoAdminViewProps) {
   const [checkingAuth, setCheckingAuth] = useState(true);
@@ -121,7 +151,15 @@ export function EquipoAdminView({
   const [authSubmitting, setAuthSubmitting] = useState(false);
 
   const [activeTab, setActiveTab] = useState<
-    'lotes' | 'avances' | 'dxf' | 'editor' | 'geojson' | 'config' | 'consultas'
+    | 'lotes'
+    | 'avances'
+    | 'legal'
+    | 'dxf'
+    | 'editor'
+    | 'geojson'
+    | 'config'
+    | 'consultas'
+    | 'manual'
   >('lotes');
   const [selectedLote, setSelectedLote] = useState<string>(lotes[0]?.numero_lote ?? '1');
 
@@ -131,8 +169,8 @@ export function EquipoAdminView({
   const [precioClp, setPrecioClp] = useState('');
   const [precioUf, setPrecioUf] = useState('');
   const [precioModoMaster, setPrecioModoMaster] = useState<'uf' | 'clp'>('uf');
-  const activeUfRate = ufRate || 38500;
-  const activeDolarRate = dolarRate || 950;
+  const activeUfRate = ufRate || 39850;
+  const activeDolarRate = dolarRate || 965;
 
   const handleUfChange = (val: string) => {
     setPrecioUf(val);
@@ -405,6 +443,98 @@ export function EquipoAdminView({
     }
   };
 
+  // Auto-clasificación inteligente de entornos según topografía y cota
+  const [autoClassifyModalOpen, setAutoClassifyModalOpen] = useState(false);
+  const [autoClassifyItems, setAutoClassifyItems] = useState<AutoClassifyEntornoItem[]>([]);
+  const [autoClassifySaving, setAutoClassifySaving] = useState(false);
+  const [autoClassifyError, setAutoClassifyError] = useState<string | null>(null);
+
+  const entornoCategorySuggestions = useMemo(() => {
+    const seen = new Set<string>();
+    const list: string[] = [];
+    const pushUnique = (val: string | undefined | null) => {
+      const clean = normalizeEntornoLabel(val);
+      if (!clean) return;
+      const key = clean.toLowerCase();
+      if (seen.has(key)) return;
+      seen.add(key);
+      list.push(clean);
+    };
+    for (const l of lotes) {
+      pushUnique(l.topografia);
+    }
+    for (const std of STANDARD_ENTORNO_LABELS) {
+      pushUnique(std);
+    }
+    return list;
+  }, [lotes]);
+
+  const handleStartAutoClassifyEntornos = () => {
+    setLoteStatusMsg(null);
+    setLoteStatusIsError(false);
+    setAutoClassifyError(null);
+    const classified = classifyParcelEntornos(lotes);
+    setAutoClassifyItems(classified);
+    setAutoClassifyModalOpen(true);
+  };
+
+  const handleChangeAutoClassifyItem = (numeroLote: string, nextTopografia: string) => {
+    setAutoClassifyItems((prev) =>
+      prev.map((it) =>
+        it.numero_lote === numeroLote ? { ...it, nextTopografia } : it
+      )
+    );
+  };
+
+  const handleConfirmAutoClassifyEntornos = async () => {
+    const validItems = autoClassifyItems.filter(
+      (it) => normalizeEntornoLabel(it.nextTopografia).length > 0
+    );
+    if (validItems.length === 0) return;
+
+    setAutoClassifySaving(true);
+    setAutoClassifyError(null);
+    try {
+      const updates = validItems.map((it) => ({
+        numero_lote: it.numero_lote,
+        patch: {
+          topografia: normalizeEntornoLabel(it.nextTopografia),
+        },
+      }));
+
+      if (onBatchUpdateLotes) {
+        await onBatchUpdateLotes(updates);
+      } else {
+        for (const u of updates) {
+          await onSaveLote(u.numero_lote, u.patch);
+        }
+      }
+
+      const updatedCurrent = validItems.find((it) => it.numero_lote === selectedLote);
+      if (updatedCurrent) {
+        setTopografia(normalizeEntornoLabel(updatedCurrent.nextTopografia));
+      }
+
+      const uniqueCategoriesCount = new Set(
+        validItems.map((it) => normalizeEntornoLabel(it.nextTopografia).toLowerCase())
+      ).size;
+
+      setAutoClassifyModalOpen(false);
+      setLoteStatusIsError(false);
+      setLoteStatusMsg(
+        `Entornos auto-clasificados para ${validItems.length} parcelas en ${uniqueCategoriesCount} categorías reales y sincronizados con Cloudflare D1.`
+      );
+    } catch (err) {
+      setAutoClassifyError(
+        err instanceof Error
+          ? err.message
+          : 'Error al guardar la auto-clasificación de entornos.'
+      );
+    } finally {
+      setAutoClassifySaving(false);
+    }
+  };
+
   // Avance de Obra form state
   const [editingAvanceId, setEditingAvanceId] = useState<string | null>(
     avances[0]?.id ?? null
@@ -435,6 +565,27 @@ export function EquipoAdminView({
   const [costAgua, setCostAgua] = useState(String(config.cost_agua));
   const [costFosa, setCostFosa] = useState(String(config.cost_fosa));
   const [costCerco, setCostCerco] = useState(String(config.cost_cerco));
+  const [pozoProfBaseM, setPozoProfBaseM] = useState(
+    String(config.pozo_profundidad_base_m ?? 25)
+  );
+  const [pozoFactorGradiente, setPozoFactorGradiente] = useState(
+    String(config.pozo_factor_gradiente ?? 0.75)
+  );
+  const [pozoCostoMetroClp, setPozoCostoMetroClp] = useState(
+    String(config.pozo_costo_metro_clp ?? 120000)
+  );
+  const [cierreCostoMetroClp, setCierreCostoMetroClp] = useState(
+    String(config.cierre_costo_metro_clp ?? 12000)
+  );
+  const [puntosInteres, setPuntosInteres] = useState<PuntoInteresRecord[]>(
+    config.puntos_interes && config.puntos_interes.length > 0
+      ? config.puntos_interes
+      : DEFAULT_PUNTOS_INTERES
+  );
+  const [calculatingDem, setCalculatingDem] = useState(false);
+  const [downloadingBrochure, setDownloadingBrochure] = useState(false);
+  const [demStatusMsg, setDemStatusMsg] = useState<string | null>(null);
+  const [demStatusIsError, setDemStatusIsError] = useState(false);
   const [savingConfig, setSavingConfig] = useState(false);
   const [configMsg, setConfigMsg] = useState<string | null>(null);
 
@@ -449,6 +600,15 @@ export function EquipoAdminView({
     setCostAgua(String(config.cost_agua));
     setCostFosa(String(config.cost_fosa));
     setCostCerco(String(config.cost_cerco));
+    setPozoProfBaseM(String(config.pozo_profundidad_base_m ?? 25));
+    setPozoFactorGradiente(String(config.pozo_factor_gradiente ?? 0.75));
+    setPozoCostoMetroClp(String(config.pozo_costo_metro_clp ?? 120000));
+    setCierreCostoMetroClp(String(config.cierre_costo_metro_clp ?? 12000));
+    setPuntosInteres(
+      config.puntos_interes && config.puntos_interes.length > 0
+        ? config.puntos_interes
+        : DEFAULT_PUNTOS_INTERES
+    );
   }, [config]);
 
   // GeoJSON upload state
@@ -808,6 +968,75 @@ export function EquipoAdminView({
     }
   };
 
+  const handleCalculateDemElevations = async () => {
+    if (!geojson || geojson.features.length === 0) {
+      setDemStatusIsError(true);
+      setDemStatusMsg('No hay polígonos GeoJSON cargados para calcular centroides.');
+      return;
+    }
+
+    setCalculatingDem(true);
+    setDemStatusIsError(false);
+    setDemStatusMsg(null);
+    try {
+      const coords: Array<{ numeroLote: string; lat: number; lng: number }> = [];
+      for (const feat of geojson.features) {
+        const num = String(feat.properties?.numero_lote ?? '').trim();
+        if (!num) continue;
+        const center = computeFeatureCentroid(feat);
+        if (!center) continue;
+        coords.push({ numeroLote: num, lat: center[0], lng: center[1] });
+      }
+
+      if (coords.length === 0) {
+        throw new Error('No se pudieron obtener coordenadas válidas desde el GeoJSON.');
+      }
+
+      const elevationMap = await fetchOpenMeteoElevations(coords);
+      const updates = Object.entries(elevationMap).map(([numero_lote, elev]) => ({
+        numero_lote,
+        patch: {
+          cota_min_m: elev,
+          cota_max_m: elev,
+        },
+      }));
+
+      if (updates.length === 0) {
+        throw new Error('La API DEM satelital no devolvió elevaciones válidas.');
+      }
+
+      if (onBatchUpdateLotes) {
+        await onBatchUpdateLotes(updates);
+      } else {
+        for (const u of updates) {
+          await onSaveLote(u.numero_lote, u.patch);
+        }
+      }
+
+      const elevVals = Object.values(elevationMap);
+      const minElev = Math.min(...elevVals);
+      const maxElev = Math.max(...elevVals);
+      const baseDepth = Number(pozoProfBaseM) || 25;
+      const factor = Number(pozoFactorGradiente) || 0.75;
+      const minDepth = Math.round(baseDepth);
+      const maxDepth = Math.round(baseDepth + (maxElev - minElev) * factor);
+
+      setDemStatusIsError(false);
+      setDemStatusMsg(
+        `Cotas DEM satelitales actualizadas en D1 para ${updates.length} parcelas (rango ${minElev}–${maxElev} m s.n.m. · napa estimada entre ${minDepth} y ${maxDepth} m).`
+      );
+    } catch (err) {
+      setDemStatusIsError(true);
+      setDemStatusMsg(
+        err instanceof Error
+          ? err.message
+          : 'Error al consultar la API satelital de elevación (Open-Meteo).'
+      );
+    } finally {
+      setCalculatingDem(false);
+    }
+  };
+
   const handleSaveConfigSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setSavingConfig(true);
@@ -824,8 +1053,13 @@ export function EquipoAdminView({
         cost_agua: Number(costAgua),
         cost_fosa: Number(costFosa),
         cost_cerco: Number(costCerco),
+        pozo_profundidad_base_m: Math.max(1, Number(pozoProfBaseM) || 25),
+        pozo_factor_gradiente: Math.max(0, Number(pozoFactorGradiente) || 0.75),
+        pozo_costo_metro_clp: Math.max(0, Math.round(Number(pozoCostoMetroClp) || 120000)),
+        cierre_costo_metro_clp: Math.max(0, Math.round(Number(cierreCostoMetroClp) || 12000)),
+        puntos_interes: puntosInteres.filter((p) => p.nombre.trim().length > 0),
       });
-      setConfigMsg('Parámetros de proyecto guardados vía /api/admin/actualizar.');
+      setConfigMsg('Parámetros de proyecto y puntos de interés guardados en D1.');
     } catch (err) {
       setConfigMsg(err instanceof Error ? err.message : 'Error al guardar configuración.');
     } finally {
@@ -987,18 +1221,61 @@ export function EquipoAdminView({
             )}
           </div>
         </div>
-      ) : (
+      ) : (() => {
+        const expiringLegalAlerts = getExpiringLegalDocAlerts(documentosLegales);
+        return (
         <div className="max-w-6xl mx-auto px-6 py-8 space-y-6">
+          {expiringLegalAlerts.length > 0 && (
+            <div
+              role="alert"
+              className="rounded-xl border border-amber-300 bg-amber-50 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4 shadow-xs"
+            >
+              <div className="flex items-start gap-3 text-amber-950">
+                <AlertTriangle className="w-5 h-5 text-amber-600 shrink-0 mt-0.5" aria-hidden="true" />
+                <div className="space-y-1 text-xs">
+                  <p className="font-bold text-sm text-amber-950">
+                    Alerta Preventiva de Vigencia Legal CBR (90 días)
+                  </p>
+                  <ul className="space-y-0.5 text-amber-900">
+                    {expiringLegalAlerts.map((alert) => (
+                      <li key={alert.slot.id}>
+                        <strong>{alert.slot.shortTitle}:</strong>{' '}
+                        <span className="font-semibold">{alert.status.badgeLabel}</span>
+                        {alert.status.fechaVencimiento && (
+                          <span>
+                            {' '}
+                            (vence {formatYmdSpanish(alert.status.fechaVencimiento)})
+                          </span>
+                        )}
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              </div>
+              {activeTab !== 'legal' && (
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('legal')}
+                  className="px-3.5 py-2 text-xs font-semibold text-amber-950 bg-amber-200/80 hover:bg-amber-300/80 border border-amber-300 rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                >
+                  Ir a ⚖️ Carpeta Legal (R2)
+                </button>
+              )}
+            </div>
+          )}
+
           <div className="flex flex-wrap items-center gap-1 p-1 bg-zinc-200/70 rounded-lg w-fit">
             {(
               [
                 ['lotes', 'Lotes y Precios'],
                 ['avances', 'Avance de Obra'],
+                ['legal', '⚖️ Carpeta Legal (R2)'],
                 ['dxf', 'Importar Plano CAD (.DXF)'],
                 ['editor', 'Editor Manual de Plano'],
                 ['geojson', 'Polígonos GeoJSON'],
                 ['config', 'Marca y Llave en Mano'],
                 ['consultas', 'Leads y Referidos'],
+                ['manual', '📘 Manual Operativo'],
               ] as const
             ).map(([id, label]) => (
               <button
@@ -1034,22 +1311,80 @@ export function EquipoAdminView({
                     Gestión centralizada con vencimiento automático de reservas (72h) y exportación a Excel.
                   </p>
                 </div>
-                <button
-                  type="button"
-                  onClick={() =>
-                    exportInventarioExcelCsv(
-                      lotes,
-                      activeUfRate,
-                      activeDolarRate,
-                      config.brand_name
-                    )
-                  }
-                  className="inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold text-white bg-[#2D6A4F] hover:bg-[#1B4332] rounded-lg shadow-xs transition-colors cursor-pointer"
-                >
-                  <FileSpreadsheet className="w-4 h-4" aria-hidden="true" />
-                  <span>📊 Exportar Sábana Excel (.CSV)</span>
-                </button>
+                <div className="flex flex-wrap items-center gap-2.5">
+                  <button
+                    type="button"
+                    disabled={downloadingBrochure}
+                    onClick={async () => {
+                      setDownloadingBrochure(true);
+                      try {
+                        await descargarBrochureProyectoPDF({
+                          config,
+                          lotes,
+                          documentosLegales,
+                          ufRate: activeUfRate,
+                          dolarRate: activeDolarRate,
+                        });
+                      } finally {
+                        setDownloadingBrochure(false);
+                      }
+                    }}
+                    className="inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold text-amber-950 bg-amber-100 hover:bg-amber-200 border border-amber-300 disabled:opacity-60 rounded-lg shadow-xs transition-colors cursor-pointer"
+                  >
+                    <span>
+                      {downloadingBrochure
+                        ? 'Generando Brochure PDF...'
+                        : '📕 Descargar Brochure del Proyecto (PDF)'}
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleStartAutoClassifyEntornos}
+                    className="inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold text-emerald-950 bg-emerald-100 hover:bg-emerald-200 border border-emerald-300 rounded-lg shadow-xs transition-colors cursor-pointer"
+                  >
+                    <span>🏷️ Auto-clasificar entornos según topografía y cota</span>
+                  </button>
+                  <button
+                    type="button"
+                    disabled={calculatingDem}
+                    onClick={() => void handleCalculateDemElevations()}
+                    className="inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold text-sky-950 bg-sky-100 hover:bg-sky-200 border border-sky-300 disabled:opacity-60 rounded-lg shadow-xs transition-colors cursor-pointer"
+                  >
+                    <span>
+                      {calculatingDem
+                        ? 'Consultando DEM Satelital...'
+                        : '🛰️ Calcular Cotas y Estimar Napas (DEM Satelital)'}
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      exportInventarioExcelCsv(
+                        lotes,
+                        activeUfRate,
+                        activeDolarRate,
+                        config.brand_name
+                      )
+                    }
+                    className="inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold text-white bg-[#2D6A4F] hover:bg-[#1B4332] rounded-lg shadow-xs transition-colors cursor-pointer"
+                  >
+                    <FileSpreadsheet className="w-4 h-4" aria-hidden="true" />
+                    <span>📊 Exportar Sábana Excel (.CSV)</span>
+                  </button>
+                </div>
               </div>
+
+              {demStatusMsg && (
+                <div
+                  className={`rounded-lg border px-4 py-3 text-xs font-medium ${
+                    demStatusIsError
+                      ? 'bg-red-50 border-red-200 text-red-800'
+                      : 'bg-sky-50 border-sky-200 text-sky-950'
+                  }`}
+                >
+                  {demStatusMsg}
+                </div>
+              )}
 
               {expiredReservations.length > 0 && (
                 <div className="rounded-xl border border-red-300 bg-red-50 p-4 space-y-3">
@@ -1093,6 +1428,7 @@ export function EquipoAdminView({
                 lotes={lotes}
                 ufRate={activeUfRate}
                 dolarRate={activeDolarRate}
+                ufFecha={ufFecha}
               />
 
               <PdfSurfacesImporterCard
@@ -1403,14 +1739,34 @@ export function EquipoAdminView({
                       required
                     />
                   </div>
-                  <div>
-                    <label className="block text-xs font-medium text-zinc-700 mb-1">
-                      Topografía
+                  <div className="space-y-1.5">
+                    <label className="block text-xs font-medium text-zinc-700">
+                      Topografía / Categoría de Entorno
                     </label>
+                    <select
+                      aria-label="Seleccionar categoría de entorno"
+                      value={
+                        entornoCategorySuggestions.find(
+                          (cat) => cat.toLowerCase() === normalizeEntornoLabel(topografia).toLowerCase()
+                        ) || ''
+                      }
+                      onChange={(e) => {
+                        if (e.target.value) setTopografia(e.target.value);
+                      }}
+                      className="w-full px-2.5 py-1.5 text-xs bg-zinc-50 border border-zinc-300 rounded-lg text-zinc-700"
+                    >
+                      <option value="">Elegir categoría o escribir texto libre abajo...</option>
+                      {entornoCategorySuggestions.map((cat) => (
+                        <option key={cat} value={cat}>
+                          {cat}
+                        </option>
+                      ))}
+                    </select>
                     <input
                       type="text"
                       value={topografia}
                       onChange={(e) => setTopografia(e.target.value)}
+                      placeholder="Ej. Loma Alta · Vista Despejada"
                       className="w-full px-3 py-2 text-sm border border-zinc-300 rounded-lg"
                       required
                     />
@@ -1956,6 +2312,214 @@ export function EquipoAdminView({
                 </div>
               </div>
 
+              {/* Parámetros de Pozo Profundo (DEM) y Cierre Perimetral */}
+              <div className="pt-4 border-t border-zinc-200 space-y-4">
+                <div>
+                  <h3 className="font-display text-sm font-bold text-zinc-900">
+                    Factibilidad Hidrogeológica (Pozo) y Cierre Perimetral
+                  </h3>
+                  <p className="text-xs text-zinc-500 mt-0.5">
+                    Define la fórmula de profundidad freática según cota satelital y los valores por metro lineal mostrados en la ficha de cada parcela.
+                  </p>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <div>
+                    <label className="block text-xs font-medium text-zinc-700 mb-1">
+                      Profundidad Base de Napa en zona baja (m)
+                    </label>
+                    <input
+                      type="number"
+                      min={1}
+                      step="0.5"
+                      value={pozoProfBaseM}
+                      onChange={(e) => setPozoProfBaseM(e.target.value)}
+                      className="w-full px-3 py-2 text-sm font-mono-nums border border-zinc-300 rounded-lg"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-medium text-zinc-700 mb-1">
+                      Factor de gradiente freático (ej. 0.75)
+                    </label>
+                    <input
+                      type="number"
+                      min={0}
+                      max={3}
+                      step="0.05"
+                      value={pozoFactorGradiente}
+                      onChange={(e) => setPozoFactorGradiente(e.target.value)}
+                      className="w-full px-3 py-2 text-sm font-mono-nums border border-zinc-300 rounded-lg"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-medium text-zinc-700 mb-1">
+                      Valor Metro Lineal Perforación + Entubado (CLP/m)
+                    </label>
+                    <input
+                      type="number"
+                      min={0}
+                      step="1000"
+                      value={pozoCostoMetroClp}
+                      onChange={(e) => setPozoCostoMetroClp(e.target.value)}
+                      className="w-full px-3 py-2 text-sm font-mono-nums border border-zinc-300 rounded-lg"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-medium text-zinc-700 mb-1">
+                      Valor Metro Lineal Cierre Perimetral (CLP/m)
+                    </label>
+                    <input
+                      type="number"
+                      min={0}
+                      step="500"
+                      value={cierreCostoMetroClp}
+                      onChange={(e) => setCierreCostoMetroClp(e.target.value)}
+                      className="w-full px-3 py-2 text-sm font-mono-nums border border-zinc-300 rounded-lg"
+                    />
+                  </div>
+                </div>
+              </div>
+
+              {/* Puntos de Interés y Distancias Reales Editables */}
+              <div className="pt-4 border-t border-zinc-200 space-y-4">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <h3 className="font-display text-sm font-bold text-zinc-900">
+                      📍 Puntos de Interés y Distancias
+                    </h3>
+                    <p className="text-xs text-zinc-500 mt-0.5">
+                      Edita los lugares cercanos, kilómetros y tiempos reales mostrados en la sección de entorno del portal.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setPuntosInteres((prev) => [
+                        ...prev,
+                        {
+                          id: `poi_${Date.now()}`,
+                          nombre: 'Nuevo punto de interés',
+                          distancia_km: 10,
+                          tiempo_min: 15,
+                          descripcion: '',
+                        },
+                      ])
+                    }
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-[#2D6A4F] bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 rounded-lg cursor-pointer"
+                  >
+                    <Plus className="w-3.5 h-3.5" aria-hidden="true" />
+                    <span>Agregar lugar</span>
+                  </button>
+                </div>
+
+                <div className="space-y-3">
+                  {puntosInteres.map((poi, idx) => (
+                    <div
+                      key={poi.id}
+                      className="rounded-lg border border-zinc-200 bg-zinc-50/70 p-3.5 space-y-2.5"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-[11px] font-bold uppercase tracking-wider text-zinc-500">
+                          Punto #{idx + 1}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setPuntosInteres((prev) => prev.filter((item) => item.id !== poi.id))
+                          }
+                          aria-label={`Eliminar ${poi.nombre}`}
+                          className="p-1 text-zinc-400 hover:text-red-600 rounded cursor-pointer"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+
+                      <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5">
+                        <div className="sm:col-span-6">
+                          <label className="block text-[11px] font-medium text-zinc-600 mb-0.5">
+                            Nombre del lugar
+                          </label>
+                          <input
+                            type="text"
+                            value={poi.nombre}
+                            onChange={(e) =>
+                              setPuntosInteres((prev) =>
+                                prev.map((it) =>
+                                  it.id === poi.id ? { ...it, nombre: e.target.value } : it
+                                )
+                              )
+                            }
+                            className="w-full px-2.5 py-1.5 text-xs bg-white border border-zinc-300 rounded-md"
+                            required
+                          />
+                        </div>
+                        <div className="sm:col-span-3">
+                          <label className="block text-[11px] font-medium text-zinc-600 mb-0.5">
+                            Distancia (km)
+                          </label>
+                          <input
+                            type="number"
+                            min={0}
+                            step="0.1"
+                            value={poi.distancia_km}
+                            onChange={(e) =>
+                              setPuntosInteres((prev) =>
+                                prev.map((it) =>
+                                  it.id === poi.id
+                                    ? { ...it, distancia_km: Number(e.target.value) || 0 }
+                                    : it
+                                )
+                              )
+                            }
+                            className="w-full px-2.5 py-1.5 text-xs font-mono-nums bg-white border border-zinc-300 rounded-md"
+                          />
+                        </div>
+                        <div className="sm:col-span-3">
+                          <label className="block text-[11px] font-medium text-zinc-600 mb-0.5">
+                            Tiempo (min)
+                          </label>
+                          <input
+                            type="number"
+                            min={0}
+                            step="1"
+                            value={poi.tiempo_min}
+                            onChange={(e) =>
+                              setPuntosInteres((prev) =>
+                                prev.map((it) =>
+                                  it.id === poi.id
+                                    ? { ...it, tiempo_min: Number(e.target.value) || 0 }
+                                    : it
+                                )
+                              )
+                            }
+                            className="w-full px-2.5 py-1.5 text-xs font-mono-nums bg-white border border-zinc-300 rounded-md"
+                          />
+                        </div>
+                      </div>
+
+                      <div>
+                        <label className="block text-[11px] font-medium text-zinc-600 mb-0.5">
+                          Descripción breve
+                        </label>
+                        <input
+                          type="text"
+                          value={poi.descripcion}
+                          onChange={(e) =>
+                            setPuntosInteres((prev) =>
+                              prev.map((it) =>
+                                it.id === poi.id ? { ...it, descripcion: e.target.value } : it
+                              )
+                            )
+                          }
+                          placeholder="Ej. Supermercados, comercio local y playa principal..."
+                          className="w-full px-2.5 py-1.5 text-xs bg-white border border-zinc-300 rounded-md"
+                        />
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+
               <div className="flex flex-wrap items-center justify-between gap-4">
                 <button
                   type="submit"
@@ -2215,8 +2779,19 @@ export function EquipoAdminView({
               </div>
             );
           })()}
+
+          {activeTab === 'legal' && (
+            <CarpetaLegalTab
+              documentosLegales={documentosLegales}
+              onUploadLegalDoc={onUploadLegalDoc}
+              onDeleteLegalDoc={onDeleteLegalDoc}
+            />
+          )}
+
+          {activeTab === 'manual' && <ManualOperativoTab config={config} />}
         </div>
-      )}
+        );
+      })()}
 
       {correlativeModalOpen && correlativeItems.length > 0 && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs">
@@ -2485,6 +3060,113 @@ export function EquipoAdminView({
                   {proportionalSaving
                     ? 'Sincronizando precios...'
                     : `Confirmar y Aplicar (${proportionalPreviewItems.length} parcelas)`}
+                </span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+      {autoClassifyModalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs">
+          <div className="w-full max-w-3xl rounded-2xl bg-white shadow-2xl border border-zinc-200 overflow-hidden flex flex-col max-h-[88vh]">
+            <div className="px-6 py-4 bg-[#2D6A4F] text-white flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <Tags className="w-5 h-5 text-emerald-200" aria-hidden="true" />
+                <h3 className="font-display font-bold text-base">
+                  Auto-clasificación inteligente de entornos ({autoClassifyItems.length} parcelas)
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setAutoClassifyModalOpen(false)}
+                className="p-1 text-white/80 hover:text-white rounded-md cursor-pointer"
+                aria-label="Cerrar modal"
+              >
+                <X className="w-5 h-5" aria-hidden="true" />
+              </button>
+            </div>
+
+            <div className="p-6 space-y-4 overflow-y-auto flex-1 text-sm text-zinc-700">
+              <div className="bg-emerald-50 border border-emerald-200 rounded-xl p-4 space-y-1">
+                <p className="font-semibold text-emerald-950 text-xs sm:text-sm">
+                  Clasificación automática por cota satelital (m.s.n.m.) y pendiente topográfica (%)
+                </p>
+                <p className="text-xs text-emerald-900 leading-relaxed">
+                  Las cotas superiores del predio se asignan a{' '}
+                  <strong>Loma Alta · Vista Despejada</strong>, los paños de baja inclinación a{' '}
+                  <strong>Planicie · Loma Suave</strong>, las zonas medias con relieve a{' '}
+                  <strong>Loma Media · Pendiente Moderada</strong> y las quebradas o zonas con
+                  vegetación densa a <strong>Bosque / Quebrada Nativa</strong>. Puedes editar
+                  cualquier etiqueta antes de confirmar.
+                </p>
+              </div>
+
+              <div className="border border-zinc-200 rounded-lg overflow-hidden max-h-72 overflow-y-auto">
+                <table className="w-full text-xs text-left">
+                  <thead className="bg-zinc-50 text-zinc-500 border-b border-zinc-200 sticky top-0">
+                    <tr>
+                      <th className="py-2 px-3">Parcela</th>
+                      <th className="py-2 px-3">Cota / Pend.</th>
+                      <th className="py-2 px-3">Entorno Actual</th>
+                      <th className="py-2 px-3 text-[#2D6A4F]">Entorno Propuesto (Editable)</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-zinc-200">
+                    {autoClassifyItems.map((item) => (
+                      <tr key={item.numero_lote} className="hover:bg-zinc-50">
+                        <td className="py-2 px-3 font-semibold text-zinc-900 whitespace-nowrap">
+                          Parcela #{item.numero_lote}
+                        </td>
+                        <td className="py-2 px-3 font-mono-nums text-zinc-600 whitespace-nowrap">
+                          {item.cotaPromedio} m · {item.pendiente_pct}%
+                        </td>
+                        <td className="py-2 px-3 text-zinc-500">
+                          {item.currentTopografia}
+                        </td>
+                        <td className="py-1.5 px-3">
+                          <input
+                            type="text"
+                            value={item.nextTopografia}
+                            onChange={(e) =>
+                              handleChangeAutoClassifyItem(item.numero_lote, e.target.value)
+                            }
+                            className="w-full px-2.5 py-1.5 text-xs font-semibold text-[#1B4332] bg-emerald-50/50 border border-emerald-200 rounded-md focus:outline-none focus:border-[#2D6A4F]"
+                          />
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+
+              {autoClassifyError && (
+                <div className="p-3 bg-red-50 border border-red-200 rounded-lg text-xs text-red-700 flex items-center gap-2">
+                  <AlertCircle className="w-4 h-4 shrink-0" aria-hidden="true" />
+                  <span>{autoClassifyError}</span>
+                </div>
+              )}
+            </div>
+
+            <div className="px-6 py-3.5 bg-zinc-50 border-t border-zinc-200 flex items-center justify-end gap-3">
+              <button
+                type="button"
+                onClick={() => setAutoClassifyModalOpen(false)}
+                disabled={autoClassifySaving}
+                className="px-4 py-2 text-xs font-medium text-zinc-700 hover:bg-zinc-200 rounded-lg transition-colors cursor-pointer"
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                onClick={handleConfirmAutoClassifyEntornos}
+                disabled={autoClassifySaving || autoClassifyItems.length === 0}
+                className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-[#2D6A4F] hover:bg-[#1B4332] rounded-lg transition-colors cursor-pointer disabled:opacity-50"
+              >
+                <Check className="w-4 h-4" aria-hidden="true" />
+                <span>
+                  {autoClassifySaving
+                    ? 'Sincronizando entornos...'
+                    : `Aplicar y Sincronizar (${autoClassifyItems.length} parcelas)`}
                 </span>
               </button>
             </div>

@@ -8,6 +8,24 @@ function getErrorDetail(err) {
   );
 }
 
+function normalizeEstadoLote(raw) {
+  const s = String(raw ?? '').trim().toLowerCase();
+  if (s.startsWith('reserv')) return 'Reservado';
+  if (s.startsWith('vend')) return 'Vendido';
+  return 'Disponible';
+}
+
+function normalizeNumeroLote(raw) {
+  const stripped = String(raw ?? '')
+    .replace(/^(?:lote|lotes|parcela|parcelas|hijuela|sitio|unidad|nro\.?|n[°ºo.]?|#)\s*/i, '')
+    .trim();
+  if (!stripped) return '';
+  if (/^0+\d+$/.test(stripped)) {
+    return String(parseInt(stripped, 10));
+  }
+  return stripped.slice(0, 32);
+}
+
 export async function onRequestGet(context) {
   const { request, env } = context;
 
@@ -30,6 +48,12 @@ export async function onRequestGet(context) {
       }
       const headers = new Headers();
       obj.writeHttpMetadata(headers);
+      if (mediaKey.toLowerCase().endsWith('.pdf')) {
+        if (!headers.get('Content-Type')) {
+          headers.set('Content-Type', 'application/pdf');
+        }
+        headers.set('Content-Disposition', 'inline');
+      }
       headers.set('etag', obj.httpEtag);
       headers.set('Cache-Control', 'public, max-age=300');
       return new Response(obj.body, { headers });
@@ -68,6 +92,41 @@ export async function onRequestGet(context) {
       if (!proyCols.has('geojson_parcelas_json')) {
         await env.DB.prepare(
           `ALTER TABLE proyectos ADD COLUMN geojson_parcelas_json TEXT NOT NULL DEFAULT ''`
+        ).run();
+      }
+      if (!proyCols.has('centro_lat')) {
+        await env.DB.prepare(
+          `ALTER TABLE proyectos ADD COLUMN centro_lat REAL NOT NULL DEFAULT -34.415`
+        ).run();
+      }
+      if (!proyCols.has('centro_lng')) {
+        await env.DB.prepare(
+          `ALTER TABLE proyectos ADD COLUMN centro_lng REAL NOT NULL DEFAULT -71.9857`
+        ).run();
+      }
+      if (!proyCols.has('pozo_profundidad_base_m')) {
+        await env.DB.prepare(
+          `ALTER TABLE proyectos ADD COLUMN pozo_profundidad_base_m REAL NOT NULL DEFAULT 25`
+        ).run();
+      }
+      if (!proyCols.has('pozo_factor_gradiente')) {
+        await env.DB.prepare(
+          `ALTER TABLE proyectos ADD COLUMN pozo_factor_gradiente REAL NOT NULL DEFAULT 0.75`
+        ).run();
+      }
+      if (!proyCols.has('pozo_costo_metro_clp')) {
+        await env.DB.prepare(
+          `ALTER TABLE proyectos ADD COLUMN pozo_costo_metro_clp INTEGER NOT NULL DEFAULT 120000`
+        ).run();
+      }
+      if (!proyCols.has('cierre_costo_metro_clp')) {
+        await env.DB.prepare(
+          `ALTER TABLE proyectos ADD COLUMN cierre_costo_metro_clp INTEGER NOT NULL DEFAULT 12000`
+        ).run();
+      }
+      if (!proyCols.has('puntos_interes_json')) {
+        await env.DB.prepare(
+          `ALTER TABLE proyectos ADD COLUMN puntos_interes_json TEXT NOT NULL DEFAULT ''`
         ).run();
       }
     } catch {
@@ -186,16 +245,18 @@ export async function onRequestGet(context) {
       const precioUf =
         row.precio_uf !== undefined && row.precio_uf !== null
           ? Number(row.precio_uf)
-          : round2(precioClp / 38500);
+          : round2(precioClp / 39850);
+      const estado = normalizeEstadoLote(row.estado);
+      const numeroLote = normalizeNumeroLote(row.numero_lote) || String(row.numero_lote ?? '').trim();
       const fechaReserva =
-        row.estado === 'Reservado'
+        estado === 'Reservado'
           ? row.fecha_reserva || row.updated_at || nowIso
           : null;
       return {
         ...row,
-        numero_lote: String(row.numero_lote ?? ''),
+        numero_lote: numeroLote,
         rol_sii: String(row.rol_sii ?? ''),
-        estado: row.estado || 'Disponible',
+        estado,
         precio_clp: precioClp,
         precio_uf: precioUf,
         precio_modo_master: row.precio_modo_master || row.moneda_base || 'uf',
@@ -252,6 +313,52 @@ export async function onRequestGet(context) {
       }
     }
 
+    // Consulta independiente a tabla opcional documentos_legales
+    let documentosLegales = [];
+    try {
+      const docsResult = await env.DB.prepare(
+        `SELECT * FROM documentos_legales WHERE proyecto_id = ?`
+      )
+        .bind(proyectoId)
+        .all();
+      documentosLegales = (docsResult.results || []).map((row) => ({
+        tipo_doc: String(row.tipo_doc || ''),
+        titulo: String(row.titulo || ''),
+        archivo_url: String(row.archivo_url || ''),
+        r2_key: String(row.r2_key || ''),
+        nombre_archivo: String(row.nombre_archivo || ''),
+        fecha_emision: row.fecha_emision ? String(row.fecha_emision) : null,
+        fecha_vencimiento: row.fecha_vencimiento ? String(row.fecha_vencimiento) : null,
+        vigencia_dias:
+          row.vigencia_dias !== null && row.vigencia_dias !== undefined
+            ? Number(row.vigencia_dias)
+            : null,
+        subido_por: String(row.subido_por || ''),
+        updated_at: String(row.updated_at || nowIso),
+      }));
+    } catch {
+      try {
+        const fallbackDocs = await env.DB.prepare(`SELECT * FROM documentos_legales`).all();
+        documentosLegales = (fallbackDocs.results || []).map((row) => ({
+          tipo_doc: String(row.tipo_doc || ''),
+          titulo: String(row.titulo || ''),
+          archivo_url: String(row.archivo_url || ''),
+          r2_key: String(row.r2_key || ''),
+          nombre_archivo: String(row.nombre_archivo || ''),
+          fecha_emision: row.fecha_emision ? String(row.fecha_emision) : null,
+          fecha_vencimiento: row.fecha_vencimiento ? String(row.fecha_vencimiento) : null,
+          vigencia_dias:
+            row.vigencia_dias !== null && row.vigencia_dias !== undefined
+              ? Number(row.vigencia_dias)
+              : null,
+          subido_por: String(row.subido_por || ''),
+          updated_at: String(row.updated_at || nowIso),
+        }));
+      } catch {
+        documentosLegales = [];
+      }
+    }
+
     // Prioridad GeoJSON: 1) R2 MEDIA_BUCKET, 2) D1 geojson_parcelas_json, 3) asset estático
     let geojson = null;
     const geojsonKey = String(proyectoRow.geojson_key || 'data/amuley_parcelas.geojson');
@@ -291,6 +398,73 @@ export async function onRequestGet(context) {
       }
     }
 
+    if (geojson && Array.isArray(geojson.features)) {
+      geojson = {
+        ...geojson,
+        features: geojson.features.map((f) => {
+          const props = f && f.properties ? f.properties : {};
+          const normNum =
+            normalizeNumeroLote(props.numero_lote) || String(props.numero_lote ?? '').trim();
+          return {
+            ...f,
+            properties: {
+              ...props,
+              numero_lote: normNum,
+              ...(props.estado !== undefined
+                ? { estado: normalizeEstadoLote(props.estado) }
+                : {}),
+            },
+          };
+        }),
+      };
+    }
+
+    const DEFAULT_PUNTOS_INTERES = [
+      {
+        id: 'poi_1',
+        nombre: 'Centro de Pichilemu y servicios',
+        distancia_km: 14.5,
+        tiempo_min: 18,
+        descripcion: 'Supermercados, comercio local y playa principal La Puntilla.',
+      },
+      {
+        id: 'poi_2',
+        nombre: 'Punta de Lobos',
+        distancia_km: 17.2,
+        tiempo_min: 22,
+        descripcion: 'Santuario costero, miradores de acantilado y zona de surf.',
+      },
+      {
+        id: 'poi_3',
+        nombre: 'Laguna de Cáhuil y Barrancas',
+        distancia_km: 15.8,
+        tiempo_min: 20,
+        descripcion: 'Salinas artesanales, estero navegable y ruta costera hacia Bucalemu.',
+      },
+    ];
+
+    let parsedPuntosInteres = DEFAULT_PUNTOS_INTERES;
+    if (typeof proyectoRow.puntos_interes_json === 'string' && proyectoRow.puntos_interes_json.trim()) {
+      try {
+        const parsed = JSON.parse(proyectoRow.puntos_interes_json);
+        if (Array.isArray(parsed) && parsed.length > 0) {
+          parsedPuntosInteres = parsed.map((item, idx) => ({
+            id: String(item?.id || `poi_${idx + 1}`),
+            nombre: String(item?.nombre || 'Punto de interés'),
+            distancia_km: Number.isFinite(Number(item?.distancia_km))
+              ? Number(item.distancia_km)
+              : 0,
+            tiempo_min: Number.isFinite(Number(item?.tiempo_min))
+              ? Math.max(0, Math.round(Number(item.tiempo_min)))
+              : 0,
+            descripcion: String(item?.descripcion || ''),
+          }));
+        }
+      } catch {
+        parsedPuntosInteres = DEFAULT_PUNTOS_INTERES;
+      }
+    }
+
     return jsonResponse({
       config: {
         brand_name: String(proyectoRow.brand_name ?? 'Parcelas Amuley'),
@@ -307,13 +481,43 @@ export async function onRequestGet(context) {
           typeof proyectoRow.hero_image_url === 'string' && proyectoRow.hero_image_url.trim()
             ? proyectoRow.hero_image_url
             : DEFAULT_HERO_IMAGE,
+        centro_lat:
+          proyectoRow.centro_lat !== undefined && proyectoRow.centro_lat !== null
+            ? Number(proyectoRow.centro_lat)
+            : -34.415,
+        centro_lng:
+          proyectoRow.centro_lng !== undefined && proyectoRow.centro_lng !== null
+            ? Number(proyectoRow.centro_lng)
+            : -71.9857,
         cost_escritura: Number(proyectoRow.cost_escritura ?? 690000),
         cost_agua: Number(proyectoRow.cost_agua ?? 3500000),
         cost_fosa: Number(proyectoRow.cost_fosa ?? 1800000),
         cost_cerco: Number(proyectoRow.cost_cerco ?? 3480000),
+        pozo_profundidad_base_m:
+          proyectoRow.pozo_profundidad_base_m !== undefined &&
+          proyectoRow.pozo_profundidad_base_m !== null
+            ? Number(proyectoRow.pozo_profundidad_base_m)
+            : 25,
+        pozo_factor_gradiente:
+          proyectoRow.pozo_factor_gradiente !== undefined &&
+          proyectoRow.pozo_factor_gradiente !== null
+            ? Number(proyectoRow.pozo_factor_gradiente)
+            : 0.75,
+        pozo_costo_metro_clp:
+          proyectoRow.pozo_costo_metro_clp !== undefined &&
+          proyectoRow.pozo_costo_metro_clp !== null
+            ? Number(proyectoRow.pozo_costo_metro_clp)
+            : 120000,
+        cierre_costo_metro_clp:
+          proyectoRow.cierre_costo_metro_clp !== undefined &&
+          proyectoRow.cierre_costo_metro_clp !== null
+            ? Number(proyectoRow.cierre_costo_metro_clp)
+            : 12000,
+        puntos_interes: parsedPuntosInteres,
       },
       lotes,
       avances,
+      documentos_legales: documentosLegales,
       geojson,
       source: 'cloudflare-d1',
     });

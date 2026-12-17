@@ -1,10 +1,6 @@
 export type EstadoLote = 'Disponible' | 'Reservado' | 'Vendido';
 
-export type TipoParcelaFilter =
-  | 'Todas'
-  | 'Vista al mar'
-  | 'Loma suave'
-  | 'Bosque / Quebrada nativa';
+export type TipoParcelaFilter = string;
 
 export interface LoteRecord {
   numero_lote: string;
@@ -38,6 +34,14 @@ export interface AvanceObraRecord {
   updated_at: string;
 }
 
+export interface PuntoInteresRecord {
+  id: string;
+  nombre: string;
+  distancia_km: number;
+  tiempo_min: number;
+  descripcion: string;
+}
+
 export interface ProjectConfig {
   brand_name: string;
   brand_subtitle: string;
@@ -47,10 +51,17 @@ export interface ProjectConfig {
   project_legal: string;
   marquee_text?: string;
   hero_image_url?: string;
+  centro_lat?: number;
+  centro_lng?: number;
   cost_escritura: number;
   cost_agua: number;
   cost_fosa: number;
   cost_cerco: number;
+  pozo_profundidad_base_m?: number;
+  pozo_factor_gradiente?: number;
+  pozo_costo_metro_clp?: number;
+  cierre_costo_metro_clp?: number;
+  puntos_interes?: PuntoInteresRecord[];
 }
 
 export interface ParcelaFeatureProperties {
@@ -84,4 +95,26 @@ export interface ConsultaRecord {
   accion_origen?: string;
   vendedor_referido_email?: string;
   created_at: string;
+}
+
+export type LegalDocSlotId =
+  | 'dominio_vigente'
+  | 'hipotecas_gravamenes'
+  | 'plano_sag_cbr'
+  | 'roles_sii'
+  | 'contribuciones_tgr'
+  | 'no_expropiacion'
+  | 'escritura_servidumbre';
+
+export interface DocumentoLegalRecord {
+  tipo_doc: LegalDocSlotId;
+  titulo: string;
+  archivo_url: string;
+  r2_key?: string;
+  nombre_archivo: string;
+  fecha_emision: string | null;
+  fecha_vencimiento: string | null;
+  vigencia_dias: number | null;
+  subido_por?: string;
+  updated_at: string;
 }

@@ -1,5 +1,6 @@
+import { useMemo } from 'react';
 import type { LoteRecord, TipoParcelaFilter } from '../types/parcela';
-import { TIPO_PARCELA_OPTIONS, matchesTipoParcela } from '../utils/parcelFilters';
+import { extractDynamicEntornos, normalizeEntornoLabel } from '../utils/parcelFilters';
 
 interface EntornoFilterStripProps {
   lotes: LoteRecord[];
@@ -12,6 +13,18 @@ export function EntornoFilterStrip({
   selectedTipo,
   onSelectTipo,
 }: EntornoFilterStripProps) {
+  const options = useMemo(() => extractDynamicEntornos(lotes), [lotes]);
+  const normalizedSelected = normalizeEntornoLabel(selectedTipo).toLowerCase() || 'todas';
+
+  const gridColsClass =
+    options.length <= 1
+      ? 'grid-cols-1 max-w-sm'
+      : options.length === 2
+        ? 'grid-cols-1 sm:grid-cols-2'
+        : options.length === 3
+          ? 'grid-cols-1 sm:grid-cols-3'
+          : 'grid-cols-1 sm:grid-cols-2 lg:grid-cols-4';
+
   return (
     <section
       aria-label="Filtros rápidos por tipo de parcela"
@@ -21,22 +34,21 @@ export function EntornoFilterStrip({
         <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3 mb-6">
           <div>
             <p className="text-xs font-medium text-zinc-500">
-              Filtro rápido sobre el plano satelital
+              Filtro dinámico según topografía del proyecto
             </p>
             <h2 className="font-display text-xl lg:text-2xl font-bold tracking-tight text-zinc-900 mt-0.5">
               Elige tu entorno
             </h2>
           </div>
           <p className="text-xs text-zinc-500">
-            Selecciona una característica para filtrar polígonos y valores
+            Categorías reales generadas desde inventario para filtrar polígonos y valores
           </p>
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-          {TIPO_PARCELA_OPTIONS.map((option) => {
-            const matching = lotes.filter((l) => matchesTipoParcela(l, option.id));
-            const disponibles = matching.filter((l) => l.estado === 'Disponible').length;
-            const isActive = selectedTipo === option.id;
+        <div className={`grid ${gridColsClass} gap-4`}>
+          {options.map((option) => {
+            const isActive =
+              normalizedSelected === normalizeEntornoLabel(option.id).toLowerCase();
 
             return (
               <button
@@ -58,7 +70,8 @@ export function EntornoFilterStrip({
                       isActive ? 'text-emerald-100' : 'text-[#2D6A4F]'
                     }`}
                   >
-                    {disponibles} {disponibles === 1 ? 'disponible' : 'disponibles'}
+                    {option.disponibles}{' '}
+                    {option.disponibles === 1 ? 'disponible' : 'disponibles'}
                   </span>
                 </div>
                 <p
@@ -73,7 +86,7 @@ export function EntornoFilterStrip({
                     isActive ? 'text-white/75' : 'text-zinc-500'
                   }`}
                 >
-                  {matching.length} {matching.length === 1 ? 'parcela' : 'parcelas'} en grupo
+                  {option.total} {option.total === 1 ? 'parcela' : 'parcelas'} en grupo
                 </p>
               </button>
             );

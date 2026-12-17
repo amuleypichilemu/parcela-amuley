@@ -6,9 +6,10 @@ import { getStoredReferralEmail } from '../utils/referral';
 interface ContactSectionProps {
   lotes: LoteRecord[];
   preselectedLote: string | null;
+  prefilledMessage?: { id: number; text: string } | null;
 }
 
-export function ContactSection({ lotes, preselectedLote }: ContactSectionProps) {
+export function ContactSection({ lotes, preselectedLote, prefilledMessage }: ContactSectionProps) {
   const [nombre, setNombre] = useState('');
   const [email, setEmail] = useState('');
   const [telefono, setTelefono] = useState('');
@@ -23,6 +24,13 @@ export function ContactSection({ lotes, preselectedLote }: ContactSectionProps) 
       setNumeroLote(preselectedLote);
     }
   }, [preselectedLote]);
+
+  useEffect(() => {
+    if (prefilledMessage?.text) {
+      setMensaje(prefilledMessage.text);
+      setSubmitted(false);
+    }
+  }, [prefilledMessage]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();

@@ -1,0 +1,153 @@
+-- Esquema definitivo de producción Cloudflare D1 para Parcelas Amuley
+
+CREATE TABLE IF NOT EXISTS proyectos (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  slug TEXT NOT NULL UNIQUE,
+  brand_name TEXT NOT NULL,
+  brand_subtitle TEXT NOT NULL,
+  brand_color TEXT NOT NULL DEFAULT '#2D6A4F',
+  whatsapp_number TEXT NOT NULL,
+  project_desc TEXT NOT NULL,
+  project_legal TEXT NOT NULL,
+  marquee_text TEXT NOT NULL DEFAULT 'Preventa Exclusiva · Parcelas desde 5.000 m² · Rol Propio Individual · Alto Ramírez, Pichilemu',
+  hero_image_url TEXT NOT NULL DEFAULT '/src/assets/images/hero_pichilemu_coast_1797440650210.jpg',
+  centro_lat REAL NOT NULL DEFAULT -34.415,
+  centro_lng REAL NOT NULL DEFAULT -71.9857,
+  cost_escritura INTEGER NOT NULL DEFAULT 690000,
+  cost_agua INTEGER NOT NULL DEFAULT 3500000,
+  cost_fosa INTEGER NOT NULL DEFAULT 1800000,
+  cost_cerco INTEGER NOT NULL DEFAULT 3480000,
+  pozo_profundidad_base_m REAL NOT NULL DEFAULT 25,
+  pozo_factor_gradiente REAL NOT NULL DEFAULT 0.75,
+  pozo_costo_metro_clp INTEGER NOT NULL DEFAULT 120000,
+  cierre_costo_metro_clp INTEGER NOT NULL DEFAULT 12000,
+  puntos_interes_json TEXT NOT NULL DEFAULT '',
+  geojson_key TEXT NOT NULL DEFAULT 'data/amuley_parcelas.geojson',
+  geojson_parcelas_url TEXT NOT NULL DEFAULT '/api/proyecto?media=data%2Famuley_parcelas.geojson',
+  geojson_parcelas_json TEXT NOT NULL DEFAULT '',
+  updated_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS parcelas (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  proyecto_id INTEGER NOT NULL DEFAULT 1,
+  numero_lote TEXT NOT NULL UNIQUE,
+  rol_sii TEXT NOT NULL DEFAULT '',
+  estado TEXT NOT NULL DEFAULT 'Disponible' CHECK (estado IN ('Disponible', 'Reservado', 'Vendido')),
+  precio_clp INTEGER NOT NULL DEFAULT 0,
+  precio_uf REAL NOT NULL DEFAULT 0,
+  precio_modo_master TEXT NOT NULL DEFAULT 'uf',
+  superficie_m2 REAL NOT NULL DEFAULT 5000,
+  superficie_util_m2 REAL NOT NULL DEFAULT 5000,
+  superficie_servidumbre_m2 REAL NOT NULL DEFAULT 0,
+  orientacion TEXT NOT NULL DEFAULT 'Norte',
+  topografia TEXT NOT NULL DEFAULT 'Planicie suave',
+  cota_min_m INTEGER NOT NULL DEFAULT 140,
+  cota_max_m INTEGER NOT NULL DEFAULT 148,
+  pendiente_pct REAL NOT NULL DEFAULT 4.5,
+  rol_propio INTEGER NOT NULL DEFAULT 1,
+  vista_360_url TEXT NOT NULL DEFAULT '',
+  r2_media_key TEXT NOT NULL DEFAULT '',
+  notas TEXT NOT NULL DEFAULT '',
+  fecha_reserva TEXT,
+  updated_at TEXT NOT NULL,
+  FOREIGN KEY (proyecto_id) REFERENCES proyectos(id)
+);
+
+CREATE TABLE IF NOT EXISTS avances_obra (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  proyecto_id INTEGER NOT NULL DEFAULT 1,
+  titulo TEXT NOT NULL,
+  fecha TEXT NOT NULL,
+  descripcion TEXT NOT NULL DEFAULT '',
+  imagen_url TEXT NOT NULL DEFAULT '',
+  orden INTEGER NOT NULL DEFAULT 1,
+  updated_at TEXT NOT NULL,
+  FOREIGN KEY (proyecto_id) REFERENCES proyectos(id)
+);
+
+CREATE TABLE IF NOT EXISTS usuarios (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  email TEXT NOT NULL UNIQUE,
+  nombre TEXT NOT NULL,
+  rol TEXT NOT NULL DEFAULT 'admin',
+  password_hash TEXT NOT NULL,
+  created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS leads (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  proyecto_id INTEGER NOT NULL DEFAULT 1,
+  nombre TEXT NOT NULL,
+  email TEXT NOT NULL DEFAULT '',
+  telefono TEXT NOT NULL,
+  numero_lote TEXT NOT NULL DEFAULT 'General',
+  mensaje TEXT NOT NULL DEFAULT '',
+  origen TEXT NOT NULL DEFAULT 'web',
+  accion_origen TEXT NOT NULL DEFAULT 'WEB',
+  vendedor_referido_email TEXT NOT NULL DEFAULT '',
+  created_at TEXT NOT NULL,
+  FOREIGN KEY (proyecto_id) REFERENCES proyectos(id)
+);
+
+CREATE TABLE IF NOT EXISTS documentos_legales (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  proyecto_id INTEGER NOT NULL DEFAULT 1,
+  tipo_doc TEXT NOT NULL UNIQUE,
+  titulo TEXT NOT NULL DEFAULT '',
+  archivo_url TEXT NOT NULL,
+  r2_key TEXT NOT NULL DEFAULT '',
+  nombre_archivo TEXT NOT NULL DEFAULT '',
+  fecha_emision TEXT DEFAULT '',
+  fecha_vencimiento TEXT DEFAULT '',
+  vigencia_dias INTEGER,
+  subido_por TEXT NOT NULL DEFAULT '',
+  updated_at TEXT NOT NULL,
+  FOREIGN KEY (proyecto_id) REFERENCES proyectos(id)
+);
+
+-- Semilla inicial del proyecto, parcelas e hitos de avance
+INSERT OR IGNORE INTO proyectos (
+  id, slug, brand_name, brand_subtitle, brand_color, whatsapp_number,
+  project_desc, project_legal, marquee_text, hero_image_url,
+  centro_lat, centro_lng,
+  cost_escritura, cost_agua, cost_fosa, cost_cerco,
+  geojson_key, geojson_parcelas_url, updated_at
+) VALUES (
+  1,
+  'amuley-pichilemu',
+  'Parcelas Amuley',
+  'Alto Ramírez, Pichilemu · Rol Propio',
+  '#2D6A4F',
+  '56987654321',
+  'Selecciona cualquier parcela en el mapa satelital para ver su precio en tiempo real, topografía, recorrido 360°, trayectoria solar y costos llave en mano.',
+  'Rol propio individual, listas para escriturar.',
+  'Preventa Exclusiva · Parcelas desde 5.000 m² · Rol Propio Individual · Alto Ramírez, Pichilemu',
+  '/src/assets/images/hero_pichilemu_coast_1797440650210.jpg',
+  -34.415,
+  -71.9857,
+  690000,
+  3500000,
+  1800000,
+  3480000,
+  'data/amuley_parcelas.geojson',
+  '/api/proyecto?media=data%2Famuley_parcelas.geojson',
+  datetime('now')
+);
+
+INSERT OR IGNORE INTO parcelas (
+  proyecto_id, numero_lote, rol_sii, estado, precio_clp, precio_uf, precio_modo_master,
+  superficie_m2, superficie_util_m2, superficie_servidumbre_m2,
+  orientacion, topografia, cota_min_m, cota_max_m, pendiente_pct, rol_propio,
+  vista_360_url, notas, fecha_reserva, updated_at
+) VALUES
+  (1, '1', '1234-1', 'Disponible', 24900000, 645, 'uf', 5000, 5000, 0, 'Norte · Vista al mar', 'Planicie suave', 142, 148, 4.2, 1, '', 'Acceso directo por camino interior estabilizado, estacado certificado y factibilidad de empalme.', NULL, datetime('now')),
+  (1, '2', '1234-2', 'Reservado', 27500000, 712, 'uf', 5050, 5050, 0, 'Norponiente', 'Loma suave con boldos', 146, 155, 5.8, 1, '', 'Reserva vigente por 72 horas. Terreno despejado con vista amplia al valle costero.', datetime('now'), datetime('now')),
+  (1, '3', '1234-3', 'Vendido', 23900000, 619, 'uf', 5120, 5120, 0, 'Poniente · Bosque nativo', 'Terraza alta semiplana', 138, 143, 3.4, 1, '', 'Parcela escriturada e inscrita en el Conservador de Bienes Raíces de Pichilemu.', NULL, datetime('now'));
+
+INSERT OR IGNORE INTO avances_obra (
+  id, proyecto_id, titulo, fecha, descripcion, imagen_url, orden, updated_at
+) VALUES
+  (1, 1, 'Estacado topográfico de deslindes', 'Diciembre 2026', 'Marcación perimetral georreferenciada con estacas visibles en vértices de las primeras etapas.', '/src/assets/images/avance_estacado_topografico_1797446044111.jpg', 1, datetime('now')),
+  (2, 1, 'Compactación de servidumbre interior de 10 m', 'Noviembre 2026', 'Perfilado, estabilización con maicillo compactado y cunetas de evacuación pluvial en ruta central.', '/src/assets/images/avance_camino_servidumbre_1797446043159.jpg', 2, datetime('now')),
+  (3, 1, 'Portón de acceso', 'Octubre 2026', 'Instalación de pilares de piedra, portón metálico y madera para acceso controlado de propietarios.', '/src/assets/images/avance_porton_acceso_1797446043227.jpg', 3, datetime('now'));

@@ -42,6 +42,69 @@ function parseSurfaceDecimal(raw) {
   return Number.isFinite(parsed) ? round2(parsed) : NaN;
 }
 
+function normalizeEstadoLote(raw) {
+  const s = String(raw ?? '').trim().toLowerCase();
+  if (s.startsWith('reserv')) return 'Reservado';
+  if (s.startsWith('vend')) return 'Vendido';
+  return 'Disponible';
+}
+
+function normalizeNumeroLote(raw) {
+  const stripped = String(raw ?? '')
+    .replace(/^(?:lote|lotes|parcela|parcelas|hijuela|sitio|unidad|nro\.?|n[°ºo.]?|#)\s*/i, '')
+    .trim();
+  if (!stripped) return '';
+  if (/^0+\d+$/.test(stripped)) {
+    return String(parseInt(stripped, 10));
+  }
+  return stripped.slice(0, 32);
+}
+
+function computeGeoJsonCentroid(geojson) {
+  let minLng = Infinity;
+  let minLat = Infinity;
+  let maxLng = -Infinity;
+  let maxLat = -Infinity;
+
+  const visit = (coords) => {
+    if (!Array.isArray(coords) || coords.length === 0) return;
+    if (typeof coords[0] === 'number' && typeof coords[1] === 'number') {
+      const lng = coords[0];
+      const lat = coords[1];
+      if (Number.isFinite(lng) && Number.isFinite(lat)) {
+        if (lng < minLng) minLng = lng;
+        if (lng > maxLng) maxLng = lng;
+        if (lat < minLat) minLat = lat;
+        if (lat > maxLat) maxLat = lat;
+      }
+      return;
+    }
+    for (const item of coords) {
+      visit(item);
+    }
+  };
+
+  for (const feat of geojson?.features || []) {
+    if (feat?.geometry?.coordinates) {
+      visit(feat.geometry.coordinates);
+    }
+  }
+
+  if (
+    !Number.isFinite(minLng) ||
+    !Number.isFinite(maxLng) ||
+    !Number.isFinite(minLat) ||
+    !Number.isFinite(maxLat)
+  ) {
+    return { centroLat: -34.415, centroLng: -71.9857 };
+  }
+
+  return {
+    centroLat: Math.round(((minLat + maxLat) / 2) * 1e6) / 1e6,
+    centroLng: Math.round(((minLng + maxLng) / 2) * 1e6) / 1e6,
+  };
+}
+
 export async function onRequestPost(context) {
   const { request, env, data } = context;
 
@@ -105,7 +168,9 @@ export async function onRequestPost(context) {
       return jsonResponse({ error: `Parcela #${numeroLote} no encontrada.` }, 404);
     }
 
-    const estado = body?.estado !== undefined ? String(body.estado) : String(current.estado);
+    const estado = normalizeEstadoLote(
+      body?.estado !== undefined ? body.estado : current.estado
+    );
     if (!VALID_ESTADOS.includes(estado)) {
       return jsonResponse({ error: 'Estado inválido.' }, 400);
     }
@@ -378,6 +443,58 @@ export async function onRequestPost(context) {
         bindings.push(patch.precio_modo_master);
       }
 
+      if (patch.cota_min_m !== undefined) {
+        const val = Number(patch.cota_min_m);
+        if (!Number.isFinite(val)) {
+          return jsonResponse(
+            { error: `Cota mínima inválida para Parcela #${canonicalNum}.` },
+            400
+          );
+        }
+        setClauses.push('cota_min_m = ?');
+        bindings.push(Math.round(val));
+      }
+
+      if (patch.cota_max_m !== undefined) {
+        const val = Number(patch.cota_max_m);
+        if (!Number.isFinite(val)) {
+          return jsonResponse(
+            { error: `Cota máxima inválida para Parcela #${canonicalNum}.` },
+            400
+          );
+        }
+        setClauses.push('cota_max_m = ?');
+        bindings.push(Math.round(val));
+      }
+
+      if (patch.pendiente_pct !== undefined) {
+        const val = Number(patch.pendiente_pct);
+        if (!Number.isFinite(val) || val < 0) {
+          return jsonResponse(
+            { error: `Pendiente inválida para Parcela #${canonicalNum}.` },
+            400
+          );
+        }
+        setClauses.push('pendiente_pct = ?');
+        bindings.push(Math.round(val * 10) / 10);
+      }
+
+      if (patch.topografia !== undefined) {
+        const nextTopo = String(patch.topografia).trim().slice(0, 120);
+        if (nextTopo) {
+          setClauses.push('topografia = ?');
+          bindings.push(nextTopo);
+        }
+      }
+
+      if (patch.orientacion !== undefined) {
+        const nextOrient = String(patch.orientacion).trim().slice(0, 120);
+        if (nextOrient) {
+          setClauses.push('orientacion = ?');
+          bindings.push(nextOrient);
+        }
+      }
+
       if (setClauses.length > 0) {
         setClauses.push('updated_at = ?');
         bindings.push(now, canonicalNum);
@@ -403,18 +520,23 @@ export async function onRequestPost(context) {
        ORDER BY CAST(numero_lote AS INTEGER) ASC, numero_lote ASC`
     ).all();
 
-    const mapped = (all.results || []).map((row) => ({
-      ...row,
-      precio_modo_master: row.precio_modo_master || 'uf',
-      superficie_m2: round2(Number(row.superficie_m2)),
-      superficie_util_m2: Math.max(0, round2(Number(row.superficie_util_m2))),
-      superficie_servidumbre_m2: Math.max(0, round2(Number(row.superficie_servidumbre_m2 || 0))),
-      rol_propio: Boolean(row.rol_propio),
-      fecha_reserva:
-        row.estado === 'Reservado'
-          ? row.fecha_reserva || row.updated_at || now
-          : null,
-    }));
+    const mapped = (all.results || []).map((row) => {
+      const estadoNorm = normalizeEstadoLote(row.estado);
+      return {
+        ...row,
+        numero_lote: normalizeNumeroLote(row.numero_lote) || String(row.numero_lote ?? '').trim(),
+        estado: estadoNorm,
+        precio_modo_master: row.precio_modo_master || 'uf',
+        superficie_m2: round2(Number(row.superficie_m2)),
+        superficie_util_m2: Math.max(0, round2(Number(row.superficie_util_m2))),
+        superficie_servidumbre_m2: Math.max(0, round2(Number(row.superficie_servidumbre_m2 || 0))),
+        rol_propio: Boolean(row.rol_propio),
+        fecha_reserva:
+          estadoNorm === 'Reservado'
+            ? row.fecha_reserva || row.updated_at || now
+            : null,
+      };
+    });
 
     return jsonResponse({ ok: true, updatedCount: statements.length, lotes: mapped });
   }
@@ -435,6 +557,31 @@ export async function onRequestPost(context) {
       if (!proyCols.has('hero_image_url')) {
         await env.DB.prepare(
           `ALTER TABLE proyectos ADD COLUMN hero_image_url TEXT NOT NULL DEFAULT '/src/assets/images/hero_pichilemu_coast_1797440650210.jpg'`
+        ).run();
+      }
+      if (!proyCols.has('pozo_profundidad_base_m')) {
+        await env.DB.prepare(
+          `ALTER TABLE proyectos ADD COLUMN pozo_profundidad_base_m REAL NOT NULL DEFAULT 25`
+        ).run();
+      }
+      if (!proyCols.has('pozo_factor_gradiente')) {
+        await env.DB.prepare(
+          `ALTER TABLE proyectos ADD COLUMN pozo_factor_gradiente REAL NOT NULL DEFAULT 0.75`
+        ).run();
+      }
+      if (!proyCols.has('pozo_costo_metro_clp')) {
+        await env.DB.prepare(
+          `ALTER TABLE proyectos ADD COLUMN pozo_costo_metro_clp INTEGER NOT NULL DEFAULT 120000`
+        ).run();
+      }
+      if (!proyCols.has('cierre_costo_metro_clp')) {
+        await env.DB.prepare(
+          `ALTER TABLE proyectos ADD COLUMN cierre_costo_metro_clp INTEGER NOT NULL DEFAULT 12000`
+        ).run();
+      }
+      if (!proyCols.has('puntos_interes_json')) {
+        await env.DB.prepare(
+          `ALTER TABLE proyectos ADD COLUMN puntos_interes_json TEXT NOT NULL DEFAULT ''`
         ).run();
       }
     } catch {
@@ -502,11 +649,90 @@ export async function onRequestPost(context) {
         ? Math.max(0, Math.round(Number(body.cost_cerco)))
         : Number(current.cost_cerco);
 
+    const pozoProfBaseM =
+      body?.pozo_profundidad_base_m !== undefined &&
+      Number.isFinite(Number(body.pozo_profundidad_base_m))
+        ? Math.max(1, round2(Number(body.pozo_profundidad_base_m)))
+        : Number(current.pozo_profundidad_base_m ?? 25);
+    const pozoFactorGradiente =
+      body?.pozo_factor_gradiente !== undefined &&
+      Number.isFinite(Number(body.pozo_factor_gradiente))
+        ? Math.max(0, round2(Number(body.pozo_factor_gradiente)))
+        : Number(current.pozo_factor_gradiente ?? 0.75);
+    const pozoCostoMetroClp =
+      body?.pozo_costo_metro_clp !== undefined &&
+      Number.isFinite(Number(body.pozo_costo_metro_clp))
+        ? Math.max(0, Math.round(Number(body.pozo_costo_metro_clp)))
+        : Number(current.pozo_costo_metro_clp ?? 120000);
+    const cierreCostoMetroClp =
+      body?.cierre_costo_metro_clp !== undefined &&
+      Number.isFinite(Number(body.cierre_costo_metro_clp))
+        ? Math.max(0, Math.round(Number(body.cierre_costo_metro_clp)))
+        : Number(current.cierre_costo_metro_clp ?? 12000);
+
+    const DEFAULT_PUNTOS_INTERES = [
+      {
+        id: 'poi_1',
+        nombre: 'Centro de Pichilemu y servicios',
+        distancia_km: 14.5,
+        tiempo_min: 18,
+        descripcion: 'Supermercados, comercio local y playa principal La Puntilla.',
+      },
+      {
+        id: 'poi_2',
+        nombre: 'Punta de Lobos',
+        distancia_km: 17.2,
+        tiempo_min: 22,
+        descripcion: 'Santuario costero, miradores de acantilado y zona de surf.',
+      },
+      {
+        id: 'poi_3',
+        nombre: 'Laguna de Cáhuil y Barrancas',
+        distancia_km: 15.8,
+        tiempo_min: 20,
+        descripcion: 'Salinas artesanales, estero navegable y ruta costera hacia Bucalemu.',
+      },
+    ];
+
+    let nextPuntosInteres = DEFAULT_PUNTOS_INTERES;
+    if (Array.isArray(body?.puntos_interes)) {
+      nextPuntosInteres = body.puntos_interes
+        .slice(0, 12)
+        .map((item, idx) => ({
+          id: String(item?.id || `poi_${idx + 1}`).slice(0, 40),
+          nombre: String(item?.nombre || '').trim().slice(0, 120),
+          distancia_km: Number.isFinite(Number(item?.distancia_km))
+            ? Math.max(0, round2(Number(item.distancia_km)))
+            : 0,
+          tiempo_min: Number.isFinite(Number(item?.tiempo_min))
+            ? Math.max(0, Math.round(Number(item.tiempo_min)))
+            : 0,
+          descripcion: String(item?.descripcion || '').trim().slice(0, 220),
+        }))
+        .filter((item) => item.nombre.length > 0);
+    } else if (
+      typeof current.puntos_interes_json === 'string' &&
+      current.puntos_interes_json.trim()
+    ) {
+      try {
+        const parsed = JSON.parse(current.puntos_interes_json);
+        if (Array.isArray(parsed) && parsed.length > 0) {
+          nextPuntosInteres = parsed;
+        }
+      } catch {
+        nextPuntosInteres = DEFAULT_PUNTOS_INTERES;
+      }
+    }
+    const puntosInteresJson = JSON.stringify(nextPuntosInteres);
+
     await env.DB.prepare(
       `UPDATE proyectos
        SET brand_name = ?, brand_subtitle = ?, brand_color = ?, whatsapp_number = ?,
            project_desc = ?, project_legal = ?, marquee_text = ?, hero_image_url = ?,
-           cost_escritura = ?, cost_agua = ?, cost_fosa = ?, cost_cerco = ?, updated_at = ?
+           cost_escritura = ?, cost_agua = ?, cost_fosa = ?, cost_cerco = ?,
+           pozo_profundidad_base_m = ?, pozo_factor_gradiente = ?,
+           pozo_costo_metro_clp = ?, cierre_costo_metro_clp = ?,
+           puntos_interes_json = ?, updated_at = ?
        WHERE id = 1`
     )
       .bind(
@@ -522,6 +748,11 @@ export async function onRequestPost(context) {
         costAgua,
         costFosa,
         costCerco,
+        pozoProfBaseM,
+        pozoFactorGradiente,
+        pozoCostoMetroClp,
+        cierreCostoMetroClp,
+        puntosInteresJson,
         now
       )
       .run();
@@ -541,6 +772,11 @@ export async function onRequestPost(context) {
         cost_agua: costAgua,
         cost_fosa: costFosa,
         cost_cerco: costCerco,
+        pozo_profundidad_base_m: pozoProfBaseM,
+        pozo_factor_gradiente: pozoFactorGradiente,
+        pozo_costo_metro_clp: pozoCostoMetroClp,
+        cierre_costo_metro_clp: cierreCostoMetroClp,
+        puntos_interes: nextPuntosInteres,
       },
     });
   }
@@ -581,11 +817,7 @@ export async function onRequestPost(context) {
         props.name ??
         props.lote ??
         String(groupedByLot.size + 1);
-      const numeroLote =
-        String(rawNumber)
-          .replace(/^(?:Lote|Parcela)\s*/i, '')
-          .trim()
-          .slice(0, 32) || String(i + 1);
+      const numeroLote = normalizeNumeroLote(rawNumber) || String(i + 1);
       const lotKey = numeroLote.toLowerCase();
 
       const polyParts =
@@ -690,6 +922,7 @@ export async function onRequestPost(context) {
       type: 'FeatureCollection',
       features: normalizedFeatures,
     };
+    const { centroLat, centroLng } = computeGeoJsonCentroid(cleanGeoJson);
     const serializedGeoJson = JSON.stringify(cleanGeoJson);
     const geojsonKey = 'data/amuley_parcelas.geojson';
     const geojsonUrl = `/api/proyecto?media=${encodeURIComponent(geojsonKey)}`;
@@ -717,6 +950,16 @@ export async function onRequestPost(context) {
           `ALTER TABLE proyectos ADD COLUMN geojson_parcelas_json TEXT NOT NULL DEFAULT ''`
         ).run();
       }
+      if (!existingCols.has('centro_lat')) {
+        await env.DB.prepare(
+          `ALTER TABLE proyectos ADD COLUMN centro_lat REAL NOT NULL DEFAULT -34.415`
+        ).run();
+      }
+      if (!existingCols.has('centro_lng')) {
+        await env.DB.prepare(
+          `ALTER TABLE proyectos ADD COLUMN centro_lng REAL NOT NULL DEFAULT -71.9857`
+        ).run();
+      }
 
       const parcelaTableInfo = await env.DB.prepare(`PRAGMA table_info(parcelas)`).all();
       const parcelaCols = new Set(
@@ -735,13 +978,14 @@ export async function onRequestPost(context) {
 
       const pruneMissing = body?.prune_missing === true;
 
-      // 3. Guardar GeoJSON y URL en configuración del proyecto + sincronizar parcelas en batch preparado
+      // 3. Guardar GeoJSON, URL y centroide en proyectos + sincronizar parcelas en batch preparado
       const statements = [
         env.DB.prepare(
           `UPDATE proyectos
-           SET geojson_key = ?, geojson_parcelas_url = ?, geojson_parcelas_json = ?, updated_at = ?
+           SET geojson_key = ?, geojson_parcelas_url = ?, geojson_parcelas_json = ?,
+               centro_lat = ?, centro_lng = ?, updated_at = ?
            WHERE id = 1`
-        ).bind(geojsonKey, geojsonUrl, serializedGeoJson, now),
+        ).bind(geojsonKey, geojsonUrl, serializedGeoJson, centroLat, centroLng, now),
       ];
 
       for (const item of lotMetaList) {
@@ -823,6 +1067,8 @@ export async function onRequestPost(context) {
         ok: true,
         count: normalizedFeatures.length,
         geojson_parcelas_url: geojsonUrl,
+        centro_lat: centroLat,
+        centro_lng: centroLng,
         geojson: cleanGeoJson,
         lotes: (parcelasResult.results || []).map((r) => {
           const total = round2(Number(r.superficie_m2 ?? 0));
@@ -833,6 +1079,8 @@ export async function onRequestPost(context) {
               : Math.max(0, round2(total - serv));
           return {
             ...r,
+            numero_lote: normalizeNumeroLote(r.numero_lote) || String(r.numero_lote ?? '').trim(),
+            estado: normalizeEstadoLote(r.estado),
             superficie_m2: total,
             superficie_servidumbre_m2: serv,
             superficie_util_m2: util,
@@ -958,6 +1206,205 @@ export async function onRequestPost(context) {
         orden: Number(r.orden ?? 1),
       })),
     });
+  }
+
+  if (tipo === 'legal_doc_upload' || tipo === 'legal_doc_delete') {
+    const VALID_LEGAL_SLOTS = {
+      dominio_vigente: {
+        titulo: 'Certificado de Dominio Vigente (CBR)',
+        vigencia_dias: 90,
+      },
+      hipotecas_gravamenes: {
+        titulo: 'Certificado de Hipotecas, Gravámenes y Prohibiciones (CBR)',
+        vigencia_dias: 90,
+      },
+      plano_sag_cbr: {
+        titulo: 'Plano de Subdivisión Timbrado SAG y Agregado en CBR',
+        vigencia_dias: null,
+      },
+      roles_sii: {
+        titulo: 'Certificado de Asignación de Roles Individuales (SII)',
+        vigencia_dias: null,
+      },
+      contribuciones_tgr: {
+        titulo: 'Certificado de Deuda de Contribuciones (TGR)',
+        vigencia_dias: null,
+      },
+      no_expropiacion: {
+        titulo: 'Certificado de No Expropiación (Municipal / SERVIU)',
+        vigencia_dias: null,
+      },
+      escritura_servidumbre: {
+        titulo: 'Escritura de Constitución de Servidumbres de Tránsito',
+        vigencia_dias: null,
+      },
+    };
+
+    const tipoDoc = String(body?.tipo_doc || '').trim();
+    const slotMeta = VALID_LEGAL_SLOTS[tipoDoc];
+    if (!slotMeta) {
+      return jsonResponse({ error: 'Tipo de documento legal no válido.' }, 400);
+    }
+
+    try {
+      await env.DB.prepare(
+        `CREATE TABLE IF NOT EXISTS documentos_legales (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          proyecto_id INTEGER NOT NULL DEFAULT 1,
+          tipo_doc TEXT NOT NULL UNIQUE,
+          titulo TEXT NOT NULL DEFAULT '',
+          archivo_url TEXT NOT NULL,
+          r2_key TEXT NOT NULL DEFAULT '',
+          nombre_archivo TEXT NOT NULL DEFAULT '',
+          fecha_emision TEXT DEFAULT '',
+          fecha_vencimiento TEXT DEFAULT '',
+          vigencia_dias INTEGER,
+          subido_por TEXT NOT NULL DEFAULT '',
+          updated_at TEXT NOT NULL,
+          FOREIGN KEY (proyecto_id) REFERENCES proyectos(id)
+        )`
+      ).run();
+    } catch {
+      // Continuar si ya existe
+    }
+
+    const listLegalDocs = async () => {
+      const res = await env.DB.prepare(
+        `SELECT * FROM documentos_legales WHERE proyecto_id = 1`
+      ).all();
+      return (res.results || []).map((row) => ({
+        tipo_doc: String(row.tipo_doc || ''),
+        titulo: String(row.titulo || ''),
+        archivo_url: String(row.archivo_url || ''),
+        r2_key: String(row.r2_key || ''),
+        nombre_archivo: String(row.nombre_archivo || ''),
+        fecha_emision: row.fecha_emision ? String(row.fecha_emision) : null,
+        fecha_vencimiento: row.fecha_vencimiento ? String(row.fecha_vencimiento) : null,
+        vigencia_dias:
+          row.vigencia_dias !== null && row.vigencia_dias !== undefined
+            ? Number(row.vigencia_dias)
+            : null,
+        subido_por: String(row.subido_por || ''),
+        updated_at: String(row.updated_at || now),
+      }));
+    };
+
+    if (tipo === 'legal_doc_delete') {
+      try {
+        const existing = await env.DB.prepare(
+          `SELECT r2_key FROM documentos_legales WHERE proyecto_id = 1 AND tipo_doc = ? LIMIT 1`
+        )
+          .bind(tipoDoc)
+          .first();
+        if (existing?.r2_key && env.MEDIA_BUCKET) {
+          await env.MEDIA_BUCKET.delete(String(existing.r2_key));
+        }
+      } catch {
+        // Ignorar errores al limpiar objeto previo en R2
+      }
+
+      await env.DB.prepare(
+        `DELETE FROM documentos_legales WHERE proyecto_id = 1 AND tipo_doc = ?`
+      )
+        .bind(tipoDoc)
+        .run();
+
+      const documentos_legales = await listLegalDocs();
+      return jsonResponse({ ok: true, documentos_legales });
+    }
+
+    if (!env.MEDIA_BUCKET) {
+      return jsonResponse({ error: 'Binding MEDIA_BUCKET R2 no configurado.' }, 503);
+    }
+
+    const rawFilename = String(body?.filename || `${tipoDoc}.pdf`)
+      .replace(/[^a-zA-Z0-9._-]/g, '_')
+      .slice(0, 120);
+    const filename = rawFilename.toLowerCase().endsWith('.pdf')
+      ? rawFilename
+      : `${rawFilename}.pdf`;
+    const base64Data = String(body?.base64Data || '');
+
+    if (!base64Data || base64Data.length > 14_500_000) {
+      return jsonResponse(
+        { error: 'El archivo PDF está vacío o supera el límite permitido (máx. 10 MB).' },
+        400
+      );
+    }
+
+    const binary = atob(base64Data);
+    const bytes = new Uint8Array(binary.length);
+    for (let i = 0; i < binary.length; i++) {
+      bytes[i] = binary.charCodeAt(i);
+    }
+
+    const r2Key = `media/legal/${tipoDoc}_${Date.now()}_${filename}`;
+    await env.MEDIA_BUCKET.put(r2Key, bytes, {
+      httpMetadata: { contentType: 'application/pdf' },
+    });
+
+    // Limpiar versión anterior del mismo slot en R2 si existía
+    try {
+      const previous = await env.DB.prepare(
+        `SELECT r2_key FROM documentos_legales WHERE proyecto_id = 1 AND tipo_doc = ? LIMIT 1`
+      )
+        .bind(tipoDoc)
+        .first();
+      if (previous?.r2_key && String(previous.r2_key) !== r2Key) {
+        await env.MEDIA_BUCKET.delete(String(previous.r2_key));
+      }
+    } catch {
+      // Continuar
+    }
+
+    const fechaEmisionRaw = String(body?.fecha_emision || '').trim();
+    const fechaEmision = /^\d{4}-\d{2}-\d{2}$/.test(fechaEmisionRaw) ? fechaEmisionRaw : '';
+    let fechaVencimiento = '';
+    if (slotMeta.vigencia_dias && fechaEmision) {
+      const [y, m, d] = fechaEmision.split('-').map(Number);
+      const dt = new Date(Date.UTC(y, m - 1, d));
+      dt.setUTCDate(dt.getUTCDate() + slotMeta.vigencia_dias);
+      fechaVencimiento = `${dt.getUTCFullYear()}-${String(dt.getUTCMonth() + 1).padStart(
+        2,
+        '0'
+      )}-${String(dt.getUTCDate()).padStart(2, '0')}`;
+    }
+
+    const archivoUrl = `/api/proyecto?media=${encodeURIComponent(r2Key)}`;
+    const subidoPor = String(data.user?.email || 'equipo@amuley.cl').slice(0, 140);
+
+    await env.DB.prepare(
+      `INSERT INTO documentos_legales (
+        proyecto_id, tipo_doc, titulo, archivo_url, r2_key, nombre_archivo,
+        fecha_emision, fecha_vencimiento, vigencia_dias, subido_por, updated_at
+      ) VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      ON CONFLICT(tipo_doc) DO UPDATE SET
+        titulo = excluded.titulo,
+        archivo_url = excluded.archivo_url,
+        r2_key = excluded.r2_key,
+        nombre_archivo = excluded.nombre_archivo,
+        fecha_emision = excluded.fecha_emision,
+        fecha_vencimiento = excluded.fecha_vencimiento,
+        vigencia_dias = excluded.vigencia_dias,
+        subido_por = excluded.subido_por,
+        updated_at = excluded.updated_at`
+    )
+      .bind(
+        tipoDoc,
+        slotMeta.titulo,
+        archivoUrl,
+        r2Key,
+        filename,
+        fechaEmision,
+        fechaVencimiento,
+        slotMeta.vigencia_dias,
+        subidoPor,
+        now
+      )
+      .run();
+
+    const documentos_legales = await listLegalDocs();
+    return jsonResponse({ ok: true, documentos_legales });
   }
 
   return jsonResponse({ error: 'Tipo de actualización no soportado.' }, 400);

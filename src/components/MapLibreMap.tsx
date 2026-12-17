@@ -2,7 +2,7 @@ import { useEffect, useRef } from 'react';
 import * as maplibregl from 'maplibre-gl';
 import maplibreWorkerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?url';
 import 'maplibre-gl/dist/maplibre-gl.css';
-import { circle as turfCircle } from '@turf/turf';
+import { bbox as turfBbox, circle as turfCircle } from '@turf/turf';
 import type {
   EstadoLote,
   LoteRecord,
@@ -10,7 +10,13 @@ import type {
   ParcelaFeatureCollection,
   TipoParcelaFilter,
 } from '../types/parcela';
-import { computeFeatureCentroid, formatCLP, getEstadoColors } from '../utils/formatters';
+import {
+  computeFeatureCentroid,
+  formatCLP,
+  getEstadoColors,
+  normalizeEstadoLote,
+  normalizeNumeroLote,
+} from '../utils/formatters';
 import { matchesTipoParcela } from '../utils/parcelFilters';
 
 if (typeof window !== 'undefined' && maplibreWorkerUrl) {
@@ -37,6 +43,8 @@ interface MapLibreMapProps {
   fitTrigger: number;
   userPosition: UserGpsPosition | null;
   guidedLoteNumber: string | null;
+  centroLat?: number;
+  centroLng?: number;
   onSelectLote: (numeroLote: string) => void;
 }
 
@@ -48,30 +56,32 @@ const EMPTY_FC: GeoJSON.FeatureCollection = {
 const TERRARIUM_DEM_URL =
   'https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png';
 
-function extendBoundsWithCoords(bounds: maplibregl.LngLatBounds, coords: unknown): void {
-  if (!Array.isArray(coords) || coords.length === 0) return;
-  if (typeof coords[0] === 'number' && typeof coords[1] === 'number') {
-    const lng = coords[0];
-    const lat = coords[1];
-    if (Number.isFinite(lng) && Number.isFinite(lat)) {
-      bounds.extend([lng, lat]);
-    }
-    return;
-  }
-  for (const item of coords) {
-    extendBoundsWithCoords(bounds, item);
-  }
-}
-
-function computeGeoJsonBounds(features: ParcelaFeature[]): maplibregl.LngLatBounds | null {
+function computeBboxTuple(
+  features: ParcelaFeature[]
+): [[number, number], [number, number]] | null {
   if (!features || features.length === 0) return null;
-  const bounds = new maplibregl.LngLatBounds();
-  for (const feature of features) {
-    if (feature.geometry?.coordinates) {
-      extendBoundsWithCoords(bounds, feature.geometry.coordinates);
+  try {
+    const [minLng, minLat, maxLng, maxLat] = turfBbox({
+      type: 'FeatureCollection',
+      features: features as unknown as GeoJSON.Feature[],
+    });
+    if (
+      Number.isFinite(minLng) &&
+      Number.isFinite(minLat) &&
+      Number.isFinite(maxLng) &&
+      Number.isFinite(maxLat) &&
+      minLng <= maxLng &&
+      minLat <= maxLat
+    ) {
+      return [
+        [minLng, minLat],
+        [maxLng, maxLat],
+      ];
     }
+  } catch {
+    // Fallback abajo si GeoJSON tiene coordenadas inválidas
   }
-  return bounds.isEmpty() ? null : bounds;
+  return null;
 }
 
 function createLotLabelImage(
@@ -147,6 +157,8 @@ export function MapLibreMap({
   fitTrigger,
   userPosition,
   guidedLoteNumber,
+  centroLat,
+  centroLng,
   onSelectLote,
 }: MapLibreMapProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -259,10 +271,11 @@ export function MapLibreMap({
     }
 
     const filteredFeatures = currentGeo.features.filter((feature) => {
-      const num = String(feature.properties?.numero_lote ?? '').trim();
-      const lote = currentLotes.get(num);
-      const matchesStatus =
-        currentStatus === 'Todos' || (lote?.estado ?? 'Disponible') === currentStatus;
+      const rawNum = String(feature.properties?.numero_lote ?? '').trim();
+      const num = normalizeNumeroLote(rawNum) || rawNum;
+      const lote = currentLotes.get(num) ?? currentLotes.get(rawNum);
+      const estado = normalizeEstadoLote(lote?.estado ?? feature.properties?.estado);
+      const matchesStatus = currentStatus === 'Todos' || estado === currentStatus;
       const matchesTipo = matchesTipoParcela(lote, currentTipo);
       return matchesStatus && matchesTipo;
     });
@@ -271,13 +284,17 @@ export function MapLibreMap({
 
     const styledFeatures: GeoJSON.Feature[] = [];
     const labelFeatures: GeoJSON.Feature[] = [];
+    const normalizedSelected = currentSelected
+      ? normalizeNumeroLote(currentSelected) || currentSelected
+      : null;
 
     for (const feature of filteredFeatures) {
-      const num = String(feature.properties?.numero_lote ?? '').trim();
-      const lote = currentLotes.get(num);
-      const estado: EstadoLote = lote?.estado ?? 'Disponible';
+      const rawNum = String(feature.properties?.numero_lote ?? '').trim();
+      const num = normalizeNumeroLote(rawNum) || rawNum;
+      const lote = currentLotes.get(num) ?? currentLotes.get(rawNum);
+      const estado: EstadoLote = normalizeEstadoLote(lote?.estado ?? feature.properties?.estado);
       const colors = getEstadoColors(estado);
-      const isSelected = num === currentSelected;
+      const isSelected = Boolean(normalizedSelected && num === normalizedSelected);
       const priceLabel = lote ? formatCLP(lote.precio_clp) : 'Consultar';
 
       const iconId = `lot-label-${num}-${isSelected ? 'sel' : 'std'}`;
@@ -331,17 +348,17 @@ export function MapLibreMap({
       features: labelFeatures,
     });
 
-    // Auto-fit when GeoJSON project bounds change or on initial load
-    const allBounds = computeGeoJsonBounds(currentGeo.features);
-    if (allBounds) {
-      const signature = `${currentGeo.features.length}:${allBounds.getWest().toFixed(5)},${allBounds.getSouth().toFixed(5)},${allBounds.getEast().toFixed(5)},${allBounds.getNorth().toFixed(5)}`;
+    // Auto-encuadre automático con turf.bbox apenas carga o cambia el GeoJSON
+    const allBbox = computeBboxTuple(currentGeo.features);
+    if (allBbox) {
+      const signature = `${currentGeo.features.length}:${allBbox[0][0].toFixed(5)},${allBbox[0][1].toFixed(5)},${allBbox[1][0].toFixed(5)},${allBbox[1][1].toFixed(5)}`;
       if (signature !== lastBoundsSignatureRef.current) {
         lastBoundsSignatureRef.current = signature;
-        const targetBounds = computeGeoJsonBounds(filteredFeatures) ?? allBounds;
-        map.fitBounds(targetBounds, {
-          padding: 48,
+        const targetBbox = computeBboxTuple(filteredFeatures) ?? allBbox;
+        map.fitBounds(targetBbox, {
+          padding: 45,
           maxZoom: 18,
-          duration: 700,
+          duration: 800,
         });
       }
     }
@@ -395,9 +412,11 @@ export function MapLibreMap({
     });
 
     if (guided && currentGeo) {
-      const targetFeature = currentGeo.features.find(
-        (f) => String(f.properties?.numero_lote ?? '').trim() === guided
-      );
+      const normalizedGuided = normalizeNumeroLote(guided) || guided;
+      const targetFeature = currentGeo.features.find((f) => {
+        const raw = String(f.properties?.numero_lote ?? '').trim();
+        return (normalizeNumeroLote(raw) || raw) === normalizedGuided;
+      });
       const targetCentroid = computeFeatureCentroid(targetFeature);
       if (targetCentroid) {
         guideSrc.setData({
@@ -428,10 +447,14 @@ export function MapLibreMap({
     if (!containerRef.current || mapRef.current) return;
 
     const initialBase = latestPropsRef.current.baseLayer;
+    const initLng =
+      typeof centroLng === 'number' && Number.isFinite(centroLng) ? centroLng : -71.9857;
+    const initLat =
+      typeof centroLat === 'number' && Number.isFinite(centroLat) ? centroLat : -34.415;
 
     const map = new maplibregl.Map({
       container: containerRef.current,
-      center: [-71.9857, -34.415],
+      center: [initLng, initLat],
       zoom: 16.5,
       pitch: 0,
       bearing: 0,
@@ -710,12 +733,12 @@ export function MapLibreMap({
       currentFilteredFeaturesRef.current.length > 0
         ? currentFilteredFeaturesRef.current
         : geojson?.features ?? [];
-    const bounds = computeGeoJsonBounds(targetFeatures);
-    if (bounds) {
-      map.fitBounds(bounds, {
-        padding: 48,
+    const bbox = computeBboxTuple(targetFeatures);
+    if (bbox) {
+      map.fitBounds(bbox, {
+        padding: 45,
         maxZoom: 18,
-        duration: 700,
+        duration: 800,
       });
     }
   }, [fitTrigger, geojson]);

@@ -3,7 +3,32 @@ import type {
   LoteRecord,
   ParcelaFeatureCollection,
   ProjectConfig,
+  PuntoInteresRecord,
 } from '../types/parcela';
+
+export const DEFAULT_PUNTOS_INTERES: PuntoInteresRecord[] = [
+  {
+    id: 'poi_1',
+    nombre: 'Centro de Pichilemu y servicios',
+    distancia_km: 14.5,
+    tiempo_min: 18,
+    descripcion: 'Supermercados, comercio local y playa principal La Puntilla.',
+  },
+  {
+    id: 'poi_2',
+    nombre: 'Punta de Lobos',
+    distancia_km: 17.2,
+    tiempo_min: 22,
+    descripcion: 'Santuario costero, miradores de acantilado y zona de surf.',
+  },
+  {
+    id: 'poi_3',
+    nombre: 'Laguna de Cáhuil y Barrancas',
+    distancia_km: 15.8,
+    tiempo_min: 20,
+    descripcion: 'Salinas artesanales, estero navegable y ruta costera hacia Bucalemu.',
+  },
+];
 
 export const FALLBACK_CONFIG: ProjectConfig = {
   brand_name: 'Parcelas Amuley',
@@ -20,6 +45,11 @@ export const FALLBACK_CONFIG: ProjectConfig = {
   cost_agua: 3500000,
   cost_fosa: 1800000,
   cost_cerco: 3480000,
+  pozo_profundidad_base_m: 25,
+  pozo_factor_gradiente: 0.75,
+  pozo_costo_metro_clp: 120000,
+  cierre_costo_metro_clp: 12000,
+  puntos_interes: DEFAULT_PUNTOS_INTERES,
 };
 
 export const FALLBACK_LOTES: LoteRecord[] = [

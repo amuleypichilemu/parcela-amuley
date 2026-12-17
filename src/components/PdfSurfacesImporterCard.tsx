@@ -33,6 +33,8 @@ interface MatchedPreviewRow {
   key: string;
 }
 
+const EMPTY_SURFACE_ROWS: PdfSurfaceRow[] = [];
+
 export function PdfSurfacesImporterCard({
   lotes,
   onBatchUpdateLotes,
@@ -67,7 +69,7 @@ export function PdfSurfacesImporterCard({
     return applyPdfColumnMapping(parsedTable, mapping);
   }, [parsedTable, mapping]);
 
-  const extractedRows = mappedResult?.rows ?? [];
+  const extractedRows = mappedResult?.rows ?? EMPTY_SURFACE_ROWS;
 
   const previewRows = useMemo<MatchedPreviewRow[]>(() => {
     return extractedRows.map((row) => {
@@ -87,7 +89,19 @@ export function PdfSurfacesImporterCard({
         initialSelected.add(item.key);
       }
     }
-    setSelectedKeys(initialSelected);
+    setSelectedKeys((prev) => {
+      if (prev.size === initialSelected.size) {
+        let identical = true;
+        for (const k of initialSelected) {
+          if (!prev.has(k)) {
+            identical = false;
+            break;
+          }
+        }
+        if (identical) return prev;
+      }
+      return initialSelected;
+    });
   }, [previewRows]);
 
   const matchedCount = useMemo(

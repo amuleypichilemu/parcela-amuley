@@ -3,6 +3,7 @@ import { Crosshair, Layers, LocateFixed } from 'lucide-react';
 import { AdminAuthModal, type AdminUser } from './components/AdminAuthModal';
 import { AmuleyLogo } from './components/AmuleyLogo';
 import { AvancesObraSection } from './components/AvancesObraSection';
+import { CarpetaLegalSection } from './components/CarpetaLegalSection';
 import { ComparadorLotesModal } from './components/ComparadorLotesModal';
 import { CompareBar } from './components/CompareBar';
 import { ConfianzaPagoSection } from './components/ConfianzaPagoSection';
@@ -15,6 +16,7 @@ import { MapLibreMap, type BaseLayerMode, type UserGpsPosition } from './compone
 import { LocationSection } from './components/LocationSection';
 import { LogoDownloadModal } from './components/LogoDownloadModal';
 import { ParcelTableSection } from './components/ParcelTableSection';
+import { QuickGuideModal } from './components/QuickGuideModal';
 import { SidebarInspector } from './components/SidebarInspector';
 import { TopMarqueeStrip } from './components/TopMarqueeStrip';
 import { Visor360Modal } from './components/Visor360Modal';
@@ -27,16 +29,55 @@ import {
 } from './data/fallbackProyecto';
 import type {
   AvanceObraRecord,
+  DocumentoLegalRecord,
   EstadoLote,
+  LegalDocSlotId,
   LoteRecord,
   ParcelaFeatureCollection,
   ProjectConfig,
   TipoParcelaFilter,
 } from './types/parcela';
 import { evaluarPosicionEnLoteo } from './utils/herramientas';
+import {
+  DEFAULT_DOLAR_RATE,
+  DEFAULT_UF_RATE,
+  formatIndicatorDate,
+  normalizeEstadoLote,
+  normalizeNumeroLote,
+} from './utils/formatters';
 import { downloadAmuleyEps, downloadAmuleySvg } from './utils/logoExport';
 import { matchesTipoParcela } from './utils/parcelFilters';
 import { captureReferralFromUrl } from './utils/referral';
+
+function normalizeLotesList(list: LoteRecord[]): LoteRecord[] {
+  return list.map((l) => ({
+    ...l,
+    numero_lote: normalizeNumeroLote(l.numero_lote) || String(l.numero_lote ?? '').trim(),
+    estado: normalizeEstadoLote(l.estado),
+  }));
+}
+
+function normalizeGeoJsonCollection(
+  geo: ParcelaFeatureCollection
+): ParcelaFeatureCollection {
+  return {
+    type: 'FeatureCollection',
+    features: (geo.features || []).map((f) => {
+      const rawNum = f.properties?.numero_lote;
+      const normNum = normalizeNumeroLote(rawNum) || String(rawNum ?? '').trim();
+      return {
+        ...f,
+        properties: {
+          ...f.properties,
+          numero_lote: normNum,
+          ...(f.properties?.estado !== undefined
+            ? { estado: normalizeEstadoLote(f.properties.estado) }
+            : {}),
+        },
+      };
+    }),
+  };
+}
 
 const FILTER_OPTIONS: readonly ('Todos' | EstadoLote)[] = [
   'Todos',
@@ -50,9 +91,14 @@ export default function App() {
   const [geojson, setGeojson] = useState<ParcelaFeatureCollection | null>(null);
   const [lotes, setLotes] = useState<LoteRecord[]>([]);
   const [avances, setAvances] = useState<AvanceObraRecord[]>(FALLBACK_AVANCES);
+  const [documentosLegales, setDocumentosLegales] = useState<DocumentoLegalRecord[]>([]);
   const [config, setConfig] = useState<ProjectConfig>(FALLBACK_CONFIG);
   const [selectedLoteNumber, setSelectedLoteNumber] = useState<string | null>('1');
   const [preselectedInquiryLote, setPreselectedInquiryLote] = useState<string | null>('1');
+  const [prefilledInquiryMsg, setPrefilledInquiryMsg] = useState<{
+    id: number;
+    text: string;
+  } | null>(null);
   const [statusFilter, setStatusFilter] = useState<'Todos' | EstadoLote>('Todos');
   const [tipoFilter, setTipoFilter] = useState<TipoParcelaFilter>('Todas');
   const [baseLayer, setBaseLayer] = useState<BaseLayerMode>('satellite');
@@ -63,6 +109,7 @@ export default function App() {
   const [indicators, setIndicators] = useState<{
     uf: { valor: number; fecha: string };
     dolar: { valor: number; fecha: string };
+    fuente?: string;
   } | null>(null);
 
   // In-memory admin auth session (never persisted in localStorage)
@@ -85,6 +132,7 @@ export default function App() {
   const [compareLoteNumbers, setCompareLoteNumbers] = useState<string[]>([]);
   const [comparadorOpen, setComparadorOpen] = useState(false);
   const [logoModalOpen, setLogoModalOpen] = useState(false);
+  const [quickGuideOpen, setQuickGuideOpen] = useState(false);
   const [adminAuthModalOpen, setAdminAuthModalOpen] = useState(false);
   const logoClicksRef = useRef<number[]>([]);
 
@@ -99,10 +147,11 @@ export default function App() {
       // Usar respaldo embebido
     }
     setConfig(FALLBACK_CONFIG);
-    setLotes(FALLBACK_LOTES);
+    const normFallbackLotes = normalizeLotesList(FALLBACK_LOTES);
+    setLotes(normFallbackLotes);
     setAvances(FALLBACK_AVANCES);
-    setGeojson(geo);
-    setSelectedLoteNumber(FALLBACK_LOTES[0]?.numero_lote ?? '1');
+    setGeojson(normalizeGeoJsonCollection(geo));
+    setSelectedLoteNumber(normFallbackLotes[0]?.numero_lote ?? '1');
     document.title = `${FALLBACK_CONFIG.brand_name} | Plano Interactivo`;
   }, []);
 
@@ -119,13 +168,19 @@ export default function App() {
         config?: ProjectConfig;
         lotes?: LoteRecord[];
         avances?: AvanceObraRecord[];
+        documentos_legales?: DocumentoLegalRecord[];
         geojson?: ParcelaFeatureCollection | null;
       };
 
       const nextConfig = data.config ?? FALLBACK_CONFIG;
-      const nextLotes = data.lotes && data.lotes.length > 0 ? data.lotes : FALLBACK_LOTES;
+      const nextLotes = normalizeLotesList(
+        data.lotes && data.lotes.length > 0 ? data.lotes : FALLBACK_LOTES
+      );
       const nextAvances =
         data.avances && data.avances.length > 0 ? data.avances : FALLBACK_AVANCES;
+      const nextDocsLegales = Array.isArray(data.documentos_legales)
+        ? data.documentos_legales
+        : [];
       let nextGeo = data.geojson ?? null;
 
       if (!nextGeo) {
@@ -144,7 +199,8 @@ export default function App() {
       setConfig(nextConfig);
       setLotes(nextLotes);
       setAvances(nextAvances);
-      setGeojson(nextGeo ?? FALLBACK_GEOJSON);
+      setDocumentosLegales(nextDocsLegales);
+      setGeojson(normalizeGeoJsonCollection(nextGeo ?? FALLBACK_GEOJSON));
       document.title = `${nextConfig.brand_name} | Plano Interactivo`;
 
       if (nextLotes.length > 0) {
@@ -168,14 +224,15 @@ export default function App() {
       .then((r) => r.json())
       .then((data: any) => {
         if (data && data.uf && data.dolar) {
-          setIndicators({ uf: data.uf, dolar: data.dolar });
+          setIndicators({ uf: data.uf, dolar: data.dolar, fuente: data.fuente });
         }
       })
       .catch(() => {});
   }, [fetchAllData]);
 
-  const ufRate = indicators?.uf?.valor ?? 38500;
-  const dolarRate = indicators?.dolar?.valor ?? 950;
+  const ufRate = indicators?.uf?.valor ?? DEFAULT_UF_RATE;
+  const dolarRate = indicators?.dolar?.valor ?? DEFAULT_DOLAR_RATE;
+  const indicatorsDateLabel = formatIndicatorDate(indicators?.uf?.fecha);
 
   // Cleanup geolocation watcher on unmount
   useEffect(() => {
@@ -267,6 +324,13 @@ export default function App() {
     [lotes]
   );
 
+  const activeTipoFilter = useMemo<TipoParcelaFilter>(() => {
+    if (!tipoFilter || tipoFilter === 'Todas') return 'Todas';
+    if (lotes.length === 0) return tipoFilter;
+    const exists = lotes.some((l) => matchesTipoParcela(l, tipoFilter));
+    return exists ? tipoFilter : 'Todas';
+  }, [lotes, tipoFilter]);
+
   const selectedLote = selectedLoteNumber ? lotesMap.get(selectedLoteNumber) ?? null : null;
   const selectedFeature = geojson?.features.find(
     (f) => String(f.properties?.numero_lote ?? '').trim() === selectedLoteNumber
@@ -336,7 +400,10 @@ export default function App() {
     if (!res.ok || !data.lote) {
       throw new Error(data.error || 'Error al actualizar el lote.');
     }
-    setLotes((prev) => prev.map((l) => (l.numero_lote === numeroLote ? data.lote! : l)));
+    const [normalizedUpdated] = normalizeLotesList([data.lote]);
+    setLotes((prev) =>
+      prev.map((l) => (l.numero_lote === normalizedUpdated.numero_lote ? normalizedUpdated : l))
+    );
   };
 
   const handleBatchUpdateLotes = async (
@@ -359,7 +426,7 @@ export default function App() {
       error?: string;
     };
     if (res.ok && data.lotes && Array.isArray(data.lotes)) {
-      setLotes(data.lotes);
+      setLotes(normalizeLotesList(data.lotes));
       return data.updatedCount ?? updates.length;
     }
 
@@ -414,6 +481,8 @@ export default function App() {
       count?: number;
       geojson?: ParcelaFeatureCollection;
       lotes?: LoteRecord[];
+      centro_lat?: number;
+      centro_lng?: number;
       error?: string;
       detail?: string;
     };
@@ -423,13 +492,27 @@ export default function App() {
         : data.error || 'Error al procesar el archivo GeoJSON.';
       throw new Error(msg);
     }
-    setGeojson(data.geojson);
-    setLotes(data.lotes);
-    if (data.lotes.length > 0) {
-      setSelectedLoteNumber(data.lotes[0].numero_lote);
+    const normalizedGeo = normalizeGeoJsonCollection(data.geojson);
+    const normalizedLotes = normalizeLotesList(data.lotes);
+    setGeojson(normalizedGeo);
+    setLotes(normalizedLotes);
+    if (
+      typeof data.centro_lat === 'number' &&
+      typeof data.centro_lng === 'number' &&
+      Number.isFinite(data.centro_lat) &&
+      Number.isFinite(data.centro_lng)
+    ) {
+      setConfig((prev) => ({
+        ...prev,
+        centro_lat: data.centro_lat,
+        centro_lng: data.centro_lng,
+      }));
+    }
+    if (normalizedLotes.length > 0) {
+      setSelectedLoteNumber(normalizedLotes[0].numero_lote);
     }
     setFitTrigger((c) => c + 1);
-    return data.count ?? data.geojson.features.length;
+    return data.count ?? normalizedGeo.features.length;
   };
 
   const handleSaveAvance = async (payload: {
@@ -506,6 +589,55 @@ export default function App() {
     return data.url;
   };
 
+  const handleUploadLegalDoc = async (payload: {
+    tipo_doc: LegalDocSlotId;
+    filename: string;
+    base64Data: string;
+    fecha_emision: string;
+  }) => {
+    const res = await fetch('/api/admin/actualizar', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        ...(authToken ? { Authorization: `Bearer ${authToken}` } : {}),
+      },
+      body: JSON.stringify({
+        tipo: 'legal_doc_upload',
+        ...payload,
+      }),
+    });
+    const data = (await res.json()) as {
+      documentos_legales?: DocumentoLegalRecord[];
+      error?: string;
+    };
+    if (!res.ok || !data.documentos_legales) {
+      throw new Error(data.error || 'Error al subir el documento legal.');
+    }
+    setDocumentosLegales(data.documentos_legales);
+  };
+
+  const handleDeleteLegalDoc = async (tipo_doc: LegalDocSlotId) => {
+    const res = await fetch('/api/admin/actualizar', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        ...(authToken ? { Authorization: `Bearer ${authToken}` } : {}),
+      },
+      body: JSON.stringify({
+        tipo: 'legal_doc_delete',
+        tipo_doc,
+      }),
+    });
+    const data = (await res.json()) as {
+      documentos_legales?: DocumentoLegalRecord[];
+      error?: string;
+    };
+    if (!res.ok || !data.documentos_legales) {
+      throw new Error(data.error || 'Error al eliminar el documento legal.');
+    }
+    setDocumentosLegales(data.documentos_legales);
+  };
+
   const handleLogout = useCallback(() => {
     setAuthToken(null);
     setAdminUser(null);
@@ -535,12 +667,14 @@ export default function App() {
         <EquipoAdminView
           lotes={lotes}
           avances={avances}
+          documentosLegales={documentosLegales}
           geojson={geojson}
           config={config}
           authToken={authToken}
           adminUser={adminUser}
           ufRate={ufRate}
           dolarRate={dolarRate}
+          ufFecha={indicators?.uf?.fecha}
           onAuthSuccess={(token, user) => {
             setAuthToken(token);
             setAdminUser(user);
@@ -554,6 +688,8 @@ export default function App() {
           onSaveAvance={handleSaveAvance}
           onDeleteAvance={handleDeleteAvance}
           onUploadAvanceMedia={handleUploadAvanceMedia}
+          onUploadLegalDoc={handleUploadLegalDoc}
+          onDeleteLegalDoc={handleDeleteLegalDoc}
           onOpenLogoModal={() => setLogoModalOpen(true)}
         />
         <LogoDownloadModal open={logoModalOpen} onClose={() => setLogoModalOpen(false)} />
@@ -614,12 +750,38 @@ export default function App() {
 
           <div className="flex items-center gap-3 shrink-0">
             {indicators && (
-              <div className="hidden lg:flex items-center gap-2.5 text-xs bg-white/10 px-3 py-1.5 rounded-lg border border-white/15">
-                <span>UF: <strong className="font-mono-nums">${indicators.uf.valor.toLocaleString('es-CL')}</strong></span>
+              <div
+                title={
+                  indicators.fuente
+                    ? `Fuente: ${indicators.fuente}${indicatorsDateLabel ? ` · Fecha: ${indicatorsDateLabel}` : ''}`
+                    : undefined
+                }
+                className="hidden lg:flex items-center gap-2.5 text-xs bg-white/10 px-3 py-1.5 rounded-lg border border-white/15"
+              >
+                <span>
+                  UF: <strong className="font-mono-nums">${indicators.uf.valor.toLocaleString('es-CL')}</strong>
+                </span>
                 <span className="text-white/40">|</span>
-                <span>USD: <strong className="font-mono-nums">${indicators.dolar.valor.toLocaleString('es-CL')}</strong></span>
+                <span>
+                  USD: <strong className="font-mono-nums">${indicators.dolar.valor.toLocaleString('es-CL')}</strong>
+                </span>
+                {indicatorsDateLabel && (
+                  <>
+                    <span className="text-white/40">|</span>
+                    <span className="text-[11px] text-white/80 font-mono-nums">
+                      {indicatorsDateLabel}
+                    </span>
+                  </>
+                )}
               </div>
             )}
+            <button
+              type="button"
+              onClick={() => setQuickGuideOpen(true)}
+              className="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 text-xs font-medium bg-white/10 hover:bg-white/20 text-white/95 border border-white/20 rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              <span>❓ Guía Rápida</span>
+            </button>
             <button
               type="button"
               onClick={handleToggleGps}
@@ -665,12 +827,14 @@ export default function App() {
                 lotesMap={lotesMap}
                 selectedLoteNumber={selectedLoteNumber}
                 statusFilter={statusFilter}
-                tipoFilter={tipoFilter}
+                tipoFilter={activeTipoFilter}
                 baseLayer={baseLayer}
                 viewMode3D={viewMode3D}
                 fitTrigger={fitTrigger}
                 userPosition={userPosition}
                 guidedLoteNumber={guidedLoteNumber}
+                centroLat={config.centro_lat}
+                centroLng={config.centro_lng}
                 onSelectLote={(num) => setSelectedLoteNumber(num)}
               />
             )}
@@ -779,8 +943,11 @@ export default function App() {
               setActiveWhatsAppLoteNumber(selectedLote?.numero_lote ?? null);
               setWhatsappModalOpen(true);
             }}
-            onScrollToContactForm={(num) => {
+            onScrollToContactForm={(num, prefillMessage) => {
               setPreselectedInquiryLote(num);
+              if (prefillMessage) {
+                setPrefilledInquiryMsg({ id: Date.now(), text: prefillMessage });
+              }
               scrollToSection('visita');
             }}
           />
@@ -789,7 +956,7 @@ export default function App() {
         {/* 1. Filtros rápidos por Tipo de Parcela ("Elige tu entorno") */}
         <EntornoFilterStrip
           lotes={lotes}
-          selectedTipo={tipoFilter}
+          selectedTipo={activeTipoFilter}
           onSelectTipo={handleSelectTipoFilter}
         />
 
@@ -797,7 +964,7 @@ export default function App() {
         <ParcelTableSection
           lotes={lotes}
           selectedLoteNumber={selectedLoteNumber}
-          tipoFilter={tipoFilter}
+          tipoFilter={activeTipoFilter}
           ufRate={ufRate}
           dolarRate={dolarRate}
           onResetTipoFilter={() => handleSelectTipoFilter('Todas')}
@@ -813,11 +980,21 @@ export default function App() {
         {/* 3. Bloque de Confianza y Formas de Pago ("Compra con tranquilidad") */}
         <ConfianzaPagoSection onScheduleVisit={() => scrollToSection('visita')} />
 
+        {/* 4. Carpeta Legal y Respaldo Jurídico (7 Documentos DL 3.516) */}
+        <CarpetaLegalSection
+          documentosLegales={documentosLegales}
+          onScheduleVisit={() => scrollToSection('visita')}
+        />
+
         {/* Entorno Costero Pichilemu */}
-        <LocationSection />
+        <LocationSection puntosInteres={config.puntos_interes} />
 
         {/* Formulario de Contacto y Visita */}
-        <ContactSection lotes={lotes} preselectedLote={preselectedInquiryLote} />
+        <ContactSection
+          lotes={lotes}
+          preselectedLote={preselectedInquiryLote}
+          prefilledMessage={prefilledInquiryMsg}
+        />
       </main>
 
       <footer className="border-t border-zinc-200 bg-[#F8F9FA] py-8">
@@ -932,6 +1109,16 @@ export default function App() {
       />
 
       <LogoDownloadModal open={logoModalOpen} onClose={() => setLogoModalOpen(false)} />
+
+      <QuickGuideModal
+        open={quickGuideOpen}
+        brandName={config.brand_name}
+        onClose={() => setQuickGuideOpen(false)}
+        onGoToMap={() => {
+          setQuickGuideOpen(false);
+          scrollToSection('plano');
+        }}
+      />
 
       <AdminAuthModal
         open={adminAuthModalOpen}

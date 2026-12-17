@@ -5,12 +5,15 @@ import {
   Clock,
   Compass,
   Download,
+  Droplets,
+  Fence,
   FileText,
   MapPin,
   MessageCircle,
   Scale,
   Send,
   Sun,
+  Zap,
 } from 'lucide-react';
 import type {
   LoteRecord,
@@ -19,22 +22,29 @@ import type {
 } from '../types/parcela';
 import {
   computeFeatureCentroid,
+  DEFAULT_DOLAR_RATE,
+  DEFAULT_UF_RATE,
   formatCLP,
   formatSquareMeters,
   formatUF,
   formatUSD,
   getEstadoColors,
+  roundTo2Decimals,
 } from '../utils/formatters';
 import {
+  calcularEstimacionPozo,
+  calcularPerimetroMetros,
   descargarDXF,
   descargarFichaPDF,
   descargarKML,
+  simularSistemaSolarParcela,
   simularTrayectoriaSolar,
   type GpsEvaluationResult,
 } from '../utils/herramientas';
 import { getStoredReferralEmail } from '../utils/referral';
 import { getReservationStatus } from '../utils/reservations';
 import type { UserGpsPosition } from './MapLibreMap';
+import { SolarArrayPreviewSvg } from './SolarArrayPreviewSvg';
 
 interface SidebarInspectorProps {
   lotes: LoteRecord[];
@@ -56,7 +66,7 @@ interface SidebarInspectorProps {
   onToggleCompareLote: (numeroLote: string) => void;
   onOpenCotizacionPdf: () => void;
   onOpenWhatsAppModal: () => void;
-  onScrollToContactForm: (numeroLote: string) => void;
+  onScrollToContactForm: (numeroLote: string, prefillMessage?: string) => void;
 }
 
 export function SidebarInspector({
@@ -85,7 +95,21 @@ export function SidebarInspector({
   const [includeAgua, setIncludeAgua] = useState(true);
   const [includeFosa, setIncludeFosa] = useState(true);
   const [includeCerco, setIncludeCerco] = useState(false);
+
+  // Pozo profundo simulator state (keyed by lote to avoid useEffect setState loops)
+  const [pozoMetersOverride, setPozoMetersOverride] = useState<{
+    lote: string;
+    meters: number;
+  } | null>(null);
+
+  // Cerco perimetral toggle state
+  const [cercoCompartido, setCercoCompartido] = useState(false);
+
+  // Solar simulator state (default 10 paneles 620W + Inversor 12 kW)
   const [solarTemporada, setSolarTemporada] = useState<'verano' | 'invierno'>('verano');
+  const [solarPanelCount, setSolarPanelCount] = useState<number>(10);
+
+  // Kit Técnico form state
   const [kitNombre, setKitNombre] = useState('');
   const [kitTelefono, setKitTelefono] = useState('');
   const [kitSubmitting, setKitSubmitting] = useState(false);
@@ -101,8 +125,23 @@ export function SidebarInspector({
     [lat, lng, solarTemporada]
   );
 
-  const activeUf = ufRate || 38500;
-  const activeDolar = dolarRate || 950;
+  const solarSystem = useMemo(
+    () => simularSistemaSolarParcela(lat, lng, solarPanelCount),
+    [lat, lng, solarPanelCount]
+  );
+
+  const perimetroMetros = useMemo(
+    () => calcularPerimetroMetros(selectedFeature),
+    [selectedFeature]
+  );
+
+  const pozoEstimacion = useMemo(
+    () => (selectedLote ? calcularEstimacionPozo(selectedLote, lotes, config) : null),
+    [selectedLote, lotes, config]
+  );
+
+  const activeUf = ufRate || DEFAULT_UF_RATE;
+  const activeDolar = dolarRate || DEFAULT_DOLAR_RATE;
   const effectiveUf = selectedLote ? selectedLote.precio_uf : 0;
   const effectiveClp = selectedLote
     ? selectedLote.precio_modo_master === 'clp'
@@ -111,12 +150,30 @@ export function SidebarInspector({
     : 0;
   const effectiveUsd = Math.round(effectiveClp / activeDolar);
 
+  const pozoCostPerMeter = Number(config.pozo_costo_metro_clp ?? 120000);
+  const defaultPozoMeters = pozoEstimacion?.profundidadMedia ?? 25;
+  const pozoMeters =
+    pozoMetersOverride && pozoMetersOverride.lote === selectedLote?.numero_lote
+      ? pozoMetersOverride.meters
+      : defaultPozoMeters;
+  const pozoEstimatedClp = Math.round(pozoMeters * pozoCostPerMeter);
+  const pozoEstimatedUf = roundTo2Decimals(pozoEstimatedClp / activeUf);
+
+  const cierreCostPerMeter = Number(config.cierre_costo_metro_clp ?? 12000);
+  const cierreMetrosFactor = cercoCompartido ? 0.5 : 1;
+  const cierreMetrosEfectivos = Math.round(perimetroMetros * cierreMetrosFactor);
+  const cierreEstimatedClp =
+    perimetroMetros > 0
+      ? Math.round(perimetroMetros * cierreMetrosFactor * cierreCostPerMeter)
+      : Math.round(config.cost_cerco * cierreMetrosFactor);
+  const cierreEstimatedUf = roundTo2Decimals(cierreEstimatedClp / activeUf);
+
   const totalLlaveEnMano = selectedLote
     ? effectiveClp +
       config.cost_escritura +
-      (includeAgua ? config.cost_agua : 0) +
+      (includeAgua ? pozoEstimatedClp : 0) +
       (includeFosa ? config.cost_fosa : 0) +
-      (includeCerco ? config.cost_cerco : 0)
+      (includeCerco ? cierreEstimatedClp : 0)
     : 0;
 
   return (
@@ -130,7 +187,7 @@ export function SidebarInspector({
           <h2 className="font-display text-sm font-semibold text-zinc-900">
             Explora el Loteo
           </h2>
-          <div className="flex items-center gap-1">
+          <div className="flex items-center gap-1 flex-wrap justify-end">
             {lotes.map((l) => (
               <button
                 key={l.numero_lote}
@@ -246,7 +303,10 @@ export function SidebarInspector({
               </span>
             </div>
             <p className="font-mono-nums text-xs text-zinc-500">
-              ≈ {formatUSD(effectiveUsd)} USD <span className="text-[11px] text-zinc-400">(T/C ref. ${activeDolar.toLocaleString('es-CL')})</span>
+              ≈ {formatUSD(effectiveUsd)} USD{' '}
+              <span className="text-[11px] text-zinc-400">
+                (T/C ref. ${activeDolar.toLocaleString('es-CL')})
+              </span>
             </p>
           </div>
 
@@ -298,7 +358,10 @@ export function SidebarInspector({
             <div className="bg-[#F8F9FA] p-2.5 rounded-lg border border-zinc-200">
               <p className="text-[11px] text-zinc-500">Altitud / Pendiente</p>
               <p className="text-sm font-semibold text-zinc-900 font-mono-nums mt-0.5">
-                {selectedLote.cota_min_m}–{selectedLote.cota_max_m} m · {selectedLote.pendiente_pct}%
+                {selectedLote.cota_min_m === selectedLote.cota_max_m
+                  ? `${selectedLote.cota_min_m} m`
+                  : `${selectedLote.cota_min_m}–${selectedLote.cota_max_m} m`}{' '}
+                · {selectedLote.pendiente_pct}%
               </p>
             </div>
             <div className="bg-[#F8F9FA] p-2.5 rounded-lg border border-zinc-200 col-span-2">
@@ -411,74 +474,221 @@ export function SidebarInspector({
               </button>
             </div>
 
-            {/* Tab 1: Llave en Mano */}
+            {/* Tab 1: Llave en Mano + Simulador Pozo DEM + Cierre Perimetral */}
             {activeTab === 'calc' && (
-              <div className="pt-3.5 space-y-2.5">
-                <p className="text-xs text-zinc-500">
-                  Estima tu inversión total incluyendo escrituración e infraestructura:
-                </p>
+              <div className="pt-3.5 space-y-4">
+                <div className="space-y-2.5">
+                  <p className="text-xs text-zinc-500">
+                    Estima tu inversión total incluyendo escrituración e infraestructura:
+                  </p>
 
-                <label className="flex items-center justify-between text-xs text-zinc-700 py-0.5">
-                  <span className="inline-flex items-center gap-2">
-                    <input type="checkbox" checked disabled className="accent-[#2D6A4F]" />
-                    <span>Escrituración y CBR</span>
-                  </span>
-                  <strong className="font-mono-nums">{formatCLP(config.cost_escritura)}</strong>
-                </label>
+                  <label className="flex items-center justify-between text-xs text-zinc-700 py-0.5">
+                    <span className="inline-flex items-center gap-2">
+                      <input type="checkbox" checked disabled className="accent-[#2D6A4F]" />
+                      <span>Escrituración y CBR</span>
+                    </span>
+                    <strong className="font-mono-nums">{formatCLP(config.cost_escritura)}</strong>
+                  </label>
 
-                <label className="flex items-center justify-between text-xs text-zinc-700 py-0.5 cursor-pointer">
-                  <span className="inline-flex items-center gap-2">
-                    <input
-                      type="checkbox"
-                      checked={includeAgua}
-                      onChange={(e) => setIncludeAgua(e.target.checked)}
-                      className="accent-[#2D6A4F]"
-                    />
-                    <span>Pozo profundo / Agua</span>
-                  </span>
-                  <strong className="font-mono-nums">{formatCLP(config.cost_agua)}</strong>
-                </label>
+                  <label className="flex items-center justify-between text-xs text-zinc-700 py-0.5 cursor-pointer">
+                    <span className="inline-flex items-center gap-2">
+                      <input
+                        type="checkbox"
+                        checked={includeAgua}
+                        onChange={(e) => setIncludeAgua(e.target.checked)}
+                        className="accent-[#2D6A4F]"
+                      />
+                      <span>Pozo profundo ({pozoMeters} m)</span>
+                    </span>
+                    <strong className="font-mono-nums">{formatCLP(pozoEstimatedClp)}</strong>
+                  </label>
 
-                <label className="flex items-center justify-between text-xs text-zinc-700 py-0.5 cursor-pointer">
-                  <span className="inline-flex items-center gap-2">
-                    <input
-                      type="checkbox"
-                      checked={includeFosa}
-                      onChange={(e) => setIncludeFosa(e.target.checked)}
-                      className="accent-[#2D6A4F]"
-                    />
-                    <span>Fosa séptica instalada</span>
-                  </span>
-                  <strong className="font-mono-nums">{formatCLP(config.cost_fosa)}</strong>
-                </label>
+                  <label className="flex items-center justify-between text-xs text-zinc-700 py-0.5 cursor-pointer">
+                    <span className="inline-flex items-center gap-2">
+                      <input
+                        type="checkbox"
+                        checked={includeFosa}
+                        onChange={(e) => setIncludeFosa(e.target.checked)}
+                        className="accent-[#2D6A4F]"
+                      />
+                      <span>Fosa séptica instalada</span>
+                    </span>
+                    <strong className="font-mono-nums">{formatCLP(config.cost_fosa)}</strong>
+                  </label>
 
-                <label className="flex items-center justify-between text-xs text-zinc-700 py-0.5 cursor-pointer">
-                  <span className="inline-flex items-center gap-2">
-                    <input
-                      type="checkbox"
-                      checked={includeCerco}
-                      onChange={(e) => setIncludeCerco(e.target.checked)}
-                      className="accent-[#2D6A4F]"
-                    />
-                    <span>Cerco perimetral completo</span>
-                  </span>
-                  <strong className="font-mono-nums">{formatCLP(config.cost_cerco)}</strong>
-                </label>
+                  <label className="flex items-center justify-between text-xs text-zinc-700 py-0.5 cursor-pointer">
+                    <span className="inline-flex items-center gap-2">
+                      <input
+                        type="checkbox"
+                        checked={includeCerco}
+                        onChange={(e) => setIncludeCerco(e.target.checked)}
+                        className="accent-[#2D6A4F]"
+                      />
+                      <span>
+                        Cierre perimetral ({cercoCompartido ? '50%' : '100%'})
+                      </span>
+                    </span>
+                    <strong className="font-mono-nums">{formatCLP(cierreEstimatedClp)}</strong>
+                  </label>
 
-                <div className="mt-2 p-3 rounded-lg bg-zinc-100 flex items-center justify-between">
-                  <span className="text-xs font-semibold text-zinc-800">
-                    Total Estimado Proyecto
-                  </span>
-                  <strong className="font-mono-nums text-base font-bold text-[#2D6A4F]">
-                    {formatCLP(totalLlaveEnMano)}
-                  </strong>
+                  <div className="mt-2 p-3 rounded-lg bg-zinc-100 flex items-center justify-between">
+                    <span className="text-xs font-semibold text-zinc-800">
+                      Total Estimado Proyecto
+                    </span>
+                    <strong className="font-mono-nums text-base font-bold text-[#2D6A4F]">
+                      {formatCLP(totalLlaveEnMano)}
+                    </strong>
+                  </div>
+                </div>
+
+                {/* Herramienta 1: Estimación Satelital de Napa y Simulador de Pozo */}
+                {pozoEstimacion && (
+                  <div className="rounded-lg border border-sky-200 bg-sky-50/50 p-3.5 space-y-3">
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="flex items-center gap-1.5">
+                        <Droplets className="w-4 h-4 text-sky-700 shrink-0" aria-hidden="true" />
+                        <h4 className="font-display text-xs font-bold text-zinc-900">
+                          Simulador de Pozo Profundo por Cota
+                        </h4>
+                      </div>
+                      <span className="font-mono-nums text-[10px] font-semibold px-2 py-0.5 rounded bg-white border border-sky-200 text-sky-900 shrink-0">
+                        {pozoEstimacion.cotaParcela} m s.n.m.
+                      </span>
+                    </div>
+
+                    <p className="text-xs text-zinc-700 leading-relaxed">
+                      Rango estimado de napa:{' '}
+                      <strong className="font-mono-nums text-sky-950">
+                        ~{pozoEstimacion.profundidadMin} - {pozoEstimacion.profundidadMax} m
+                      </strong>{' '}
+                      según elevación satelital de{' '}
+                      <span className="font-mono-nums">{pozoEstimacion.cotaParcela}</span> m s.n.m.
+                      {pozoEstimacion.diferenciaCota > 0 && (
+                        <span className="text-zinc-500">
+                          {' '}
+                          (+{pozoEstimacion.diferenciaCota} m sobre zona baja de{' '}
+                          {pozoEstimacion.cotaMinimaPredio} m).
+                        </span>
+                      )}
+                    </p>
+
+                    <div className="space-y-1.5">
+                      <div className="flex items-center justify-between text-[11px]">
+                        <label
+                          htmlFor="pozo-depth-slider"
+                          className="font-medium text-zinc-700"
+                        >
+                          Ajustar metros de perforación:
+                        </label>
+                        <span className="font-mono-nums font-bold text-sky-950">
+                          {pozoMeters} m · {formatCLP(pozoCostPerMeter)}/m
+                        </span>
+                      </div>
+                      <input
+                        id="pozo-depth-slider"
+                        type="range"
+                        min={10}
+                        max={120}
+                        step={1}
+                        value={pozoMeters}
+                        onChange={(e) =>
+                          setPozoMetersOverride({
+                            lote: selectedLote.numero_lote,
+                            meters: Number(e.target.value),
+                          })
+                        }
+                        className="w-full accent-sky-700 cursor-pointer"
+                      />
+                      <div className="flex items-center justify-between text-[11px] pt-1 border-t border-sky-200/70">
+                        <span className="text-zinc-600">Costo estimado perforación + entubado:</span>
+                        <span className="font-mono-nums font-bold text-zinc-900">
+                          {formatCLP(pozoEstimatedClp)}{' '}
+                          <span className="font-normal text-zinc-500">
+                            ({formatUF(pozoEstimatedUf)})
+                          </span>
+                        </span>
+                      </div>
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() =>
+                        onScrollToContactForm(
+                          selectedLote.numero_lote,
+                          `Solicito Estudio Hidrogeológico (SEV) en terreno para la Parcela #${selectedLote.numero_lote} (elevación referencial ${pozoEstimacion.cotaParcela} m s.n.m., profundidad estimada ~${pozoEstimacion.profundidadMin}-${pozoEstimacion.profundidadMax} m).`
+                        )
+                      }
+                      className="w-full py-2 px-3 text-xs font-semibold text-sky-950 bg-white hover:bg-sky-100/70 border border-sky-300 rounded-lg transition-colors cursor-pointer"
+                    >
+                      💧 Solicitar Estudio Hidrogeológico (SEV) en Terreno
+                    </button>
+
+                    <p className="text-[10px] text-zinc-500 leading-snug">
+                      Nota: Estimación referencial basada en elevación satelital DEM y gradiente
+                      freático. Sujeta a verificación hidrogeológica (SEV) en terreno.
+                    </p>
+                  </div>
+                )}
+
+                {/* Herramienta 4: Calculadora de Cierre Perimetral por Metro Lineal */}
+                <div className="rounded-lg border border-zinc-200 bg-[#F8F9FA] p-3.5 space-y-2.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-1.5">
+                      <Fence className="w-4 h-4 text-[#2D6A4F] shrink-0" aria-hidden="true" />
+                      <h4 className="font-display text-xs font-bold text-zinc-900">
+                        Calculadora de Cierre Perimetral
+                      </h4>
+                    </div>
+                    <span className="font-mono-nums text-[10px] font-semibold px-2 py-0.5 rounded bg-white border border-zinc-200 text-zinc-800">
+                      {perimetroMetros > 0 ? `${perimetroMetros} m lineales` : 'Según plano'}
+                    </span>
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => setCercoCompartido(false)}
+                      className={`py-1.5 px-2 text-[11px] font-semibold rounded-md border transition-colors cursor-pointer ${
+                        !cercoCompartido
+                          ? 'bg-[#2D6A4F] text-white border-[#2D6A4F]'
+                          : 'bg-white text-zinc-700 border-zinc-200 hover:bg-zinc-50'
+                      }`}
+                    >
+                      Perímetro Completo (100%)
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setCercoCompartido(true)}
+                      className={`py-1.5 px-2 text-[11px] font-semibold rounded-md border transition-colors cursor-pointer ${
+                        cercoCompartido
+                          ? 'bg-[#2D6A4F] text-white border-[#2D6A4F]'
+                          : 'bg-white text-zinc-700 border-zinc-200 hover:bg-zinc-50'
+                      }`}
+                    >
+                      Deslindes Compartidos (50%)
+                    </button>
+                  </div>
+
+                  <div className="flex items-center justify-between text-[11px] pt-1 border-t border-zinc-200">
+                    <span className="text-zinc-600">
+                      {cierreMetrosEfectivos > 0
+                        ? `${cierreMetrosEfectivos} m × ${formatCLP(cierreCostPerMeter)}/m:`
+                        : `Estimación base (${cercoCompartido ? '50%' : '100%'}):`}
+                    </span>
+                    <span className="font-mono-nums font-bold text-zinc-900">
+                      {formatCLP(cierreEstimatedClp)}{' '}
+                      <span className="font-normal text-zinc-500">
+                        ({formatUF(cierreEstimatedUf)})
+                      </span>
+                    </span>
+                  </div>
                 </div>
               </div>
             )}
 
-            {/* Tab 2: Simulador Solar */}
+            {/* Tab 2: Simulador Solar + Distribución PV 620W */}
             {activeTab === 'sol' && (
-              <div className="pt-3.5 space-y-3">
+              <div className="pt-3.5 space-y-3.5">
                 <p className="text-xs text-zinc-500">
                   Simulación astronómica real SunCalc para esta coordenada:
                 </p>
@@ -520,6 +730,127 @@ export function SidebarInspector({
                   </div>
                   <p className="text-zinc-600 leading-relaxed pt-1 border-t border-zinc-200">
                     {solarResult.recomendacion}
+                  </p>
+                </div>
+
+                {/* Herramienta 2: Simulador Solar de Distribución y Potencia */}
+                <div className="rounded-lg border border-amber-200 bg-amber-50/40 p-3.5 space-y-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-1.5">
+                      <Zap className="w-4 h-4 text-amber-600 shrink-0" aria-hidden="true" />
+                      <h4 className="font-display text-xs font-bold text-zinc-900">
+                        Simulador Fotovoltaico (620W + Inversor 12 kW)
+                      </h4>
+                    </div>
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <div className="flex items-center justify-between text-[11px]">
+                      <span className="font-medium text-zinc-700">Cantidad de paneles (620W):</span>
+                      <div className="inline-flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => setSolarPanelCount((p) => Math.max(2, p - 1))}
+                          className="w-5 h-5 rounded bg-white border border-zinc-300 text-xs font-bold text-zinc-700 hover:bg-zinc-100 cursor-pointer"
+                          aria-label="Restar un panel"
+                        >
+                          -
+                        </button>
+                        <strong className="font-mono-nums text-zinc-900 min-w-[56px] text-center">
+                          {solarSystem.panelCount} paneles
+                        </strong>
+                        <button
+                          type="button"
+                          onClick={() => setSolarPanelCount((p) => Math.min(24, p + 1))}
+                          className="w-5 h-5 rounded bg-white border border-zinc-300 text-xs font-bold text-zinc-700 hover:bg-zinc-100 cursor-pointer"
+                          aria-label="Sumar un panel"
+                        >
+                          +
+                        </button>
+                      </div>
+                    </div>
+                    <input
+                      type="range"
+                      aria-label="Cantidad de paneles solares de 620W"
+                      min={2}
+                      max={24}
+                      step={1}
+                      value={solarPanelCount}
+                      onChange={(e) => setSolarPanelCount(Number(e.target.value))}
+                      className="w-full accent-amber-600 cursor-pointer"
+                    />
+                  </div>
+
+                  {/* % Inversor 12 kW */}
+                  <div className="space-y-1">
+                    <div className="flex items-center justify-between text-[11px]">
+                      <span className="text-zinc-600">
+                        Potencia pico:{' '}
+                        <strong className="font-mono-nums text-zinc-900">
+                          {solarSystem.totalWatts.toLocaleString('es-CL')} W ({solarSystem.totalKwp}{' '}
+                          kWp)
+                        </strong>
+                      </span>
+                      <span
+                        className={`font-mono-nums font-bold ${
+                          solarSystem.inverterUsagePct > 100 ? 'text-amber-700' : 'text-[#2D6A4F]'
+                        }`}
+                      >
+                        {solarSystem.inverterUsagePct}% de 12 kW
+                      </span>
+                    </div>
+                    <svg
+                      viewBox="0 0 100 6"
+                      className="w-full h-1.5 rounded-full overflow-hidden block bg-zinc-200"
+                      aria-label={`Uso de capacidad del inversor de 12 kW: ${solarSystem.inverterUsagePct}%`}
+                    >
+                      <rect x={0} y={0} width={100} height={6} fill="#E4E4E7" />
+                      <rect
+                        x={0}
+                        y={0}
+                        width={Math.min(100, solarSystem.inverterUsagePct)}
+                        height={6}
+                        fill={solarSystem.inverterUsagePct > 100 ? '#D97706' : '#2D6A4F'}
+                      />
+                    </svg>
+                  </div>
+
+                  {/* Esquema SVG del arreglo orientado al Norte dentro del polígono real */}
+                  <SolarArrayPreviewSvg
+                    feature={selectedFeature}
+                    panelCount={solarSystem.panelCount}
+                    numeroLote={selectedLote.numero_lote}
+                  />
+
+                  <div className="grid grid-cols-2 gap-2 text-[11px]">
+                    <div className="rounded-md bg-white border border-amber-200 p-2">
+                      <p className="text-zinc-500">Generación Verano</p>
+                      <p className="font-mono-nums font-bold text-amber-900 text-xs mt-0.5">
+                        ~{solarSystem.kwhVeranoDia} kWh/día
+                      </p>
+                      <p className="text-[10px] text-zinc-400 font-mono-nums">
+                        {solarSystem.hspVerano} HSP estimadas
+                      </p>
+                    </div>
+                    <div className="rounded-md bg-white border border-sky-200 p-2">
+                      <p className="text-zinc-500">Generación Invierno</p>
+                      <p className="font-mono-nums font-bold text-sky-900 text-xs mt-0.5">
+                        ~{solarSystem.kwhInviernoDia} kWh/día
+                      </p>
+                      <p className="text-[10px] text-zinc-400 font-mono-nums">
+                        {solarSystem.hspInvierno} HSP estimadas
+                      </p>
+                    </div>
+                  </div>
+
+                  <p className="text-[11px] text-zinc-600 leading-snug">
+                    Orientación recomendada:{' '}
+                    <strong className="text-zinc-900">{solarSystem.optimalAzimuthLabel}</strong> ·
+                    Inclinación óptima:{' '}
+                    <strong className="font-mono-nums text-zinc-900">
+                      {solarSystem.optimalTiltDeg}°
+                    </strong>{' '}
+                    (latitud {lat.toFixed(2)}°).
                   </p>
                 </div>
               </div>

@@ -3,6 +3,7 @@ import { BadgeCheck, Clock, Layers, TrendingUp } from 'lucide-react';
 import type { LoteRecord } from '../types/parcela';
 import {
   formatCLP,
+  formatIndicatorDate,
   formatSurfaceNumber,
   formatUF,
   formatUSD,
@@ -13,6 +14,7 @@ interface FinancialSummaryBarProps {
   lotes: LoteRecord[];
   ufRate: number;
   dolarRate: number;
+  ufFecha?: string;
 }
 
 interface BucketTotals {
@@ -31,9 +33,11 @@ export function FinancialSummaryBar({
   lotes,
   ufRate,
   dolarRate,
+  ufFecha,
 }: FinancialSummaryBarProps) {
-  const activeUf = ufRate > 0 ? ufRate : 38500;
-  const activeDolar = dolarRate > 0 ? dolarRate : 950;
+  const activeUf = ufRate > 0 ? ufRate : 39850;
+  const activeDolar = dolarRate > 0 ? dolarRate : 965;
+  const formattedDate = formatIndicatorDate(ufFecha);
 
   const summary = useMemo(() => {
     const total = createEmptyBucket();
@@ -119,6 +123,9 @@ export function FinancialSummaryBar({
         <p className="text-xs font-mono-nums text-zinc-500">
           UF hoy: <strong className="text-zinc-800">{formatCLP(activeUf)}</strong> · Dólar:{' '}
           <strong className="text-zinc-800">{formatCLP(activeDolar)}</strong>
+          {formattedDate && (
+            <span className="ml-1.5 text-zinc-400">· Act. {formattedDate}</span>
+          )}
         </p>
       </div>
 

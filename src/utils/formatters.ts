@@ -23,14 +23,38 @@ export function formatUSD(valueUSD: number): string {
   }).format(valueUSD);
 }
 
+export const DEFAULT_UF_RATE = 39850;
+export const DEFAULT_DOLAR_RATE = 965;
+
+export function formatIndicatorDate(fechaRaw?: string | null): string {
+  if (!fechaRaw) return '';
+  const trimmed = String(fechaRaw).trim();
+  const ymdMatch = trimmed.match(/^(\d{4})-(\d{2})-(\d{2})(?:$|T00:00:00)/);
+  if (ymdMatch) {
+    return `${ymdMatch[3]}/${ymdMatch[2]}/${ymdMatch[1]}`;
+  }
+  const ts = Date.parse(trimmed);
+  if (!Number.isFinite(ts)) return '';
+  try {
+    return new Intl.DateTimeFormat('es-CL', {
+      timeZone: 'America/Santiago',
+      day: '2-digit',
+      month: '2-digit',
+      year: 'numeric',
+    }).format(new Date(ts));
+  } catch {
+    return new Date(ts).toLocaleDateString('es-CL');
+  }
+}
+
 export function calculateConvertedPrices(
   inputVal: number,
   mode: 'uf' | 'clp',
   ufRate: number,
   dolarRate: number
 ): { precio_uf: number; precio_clp: number; precio_usd: number } {
-  const uf = Number.isFinite(ufRate) && ufRate > 0 ? ufRate : 38500;
-  const dolar = Number.isFinite(dolarRate) && dolarRate > 0 ? dolarRate : 950;
+  const uf = Number.isFinite(ufRate) && ufRate > 0 ? ufRate : DEFAULT_UF_RATE;
+  const dolar = Number.isFinite(dolarRate) && dolarRate > 0 ? dolarRate : DEFAULT_DOLAR_RATE;
   const val = Number.isFinite(inputVal) && inputVal > 0 ? inputVal : 0;
 
   if (mode === 'clp') {
@@ -93,13 +117,31 @@ export function formatSquareMeters(value: number): string {
   return `${formatSurfaceNumber(value)} m²`;
 }
 
-export function getEstadoColors(estado: EstadoLote): {
+export function normalizeEstadoLote(raw: unknown): EstadoLote {
+  const s = String(raw ?? '').trim().toLowerCase();
+  if (s.startsWith('reserv')) return 'Reservado';
+  if (s.startsWith('vend')) return 'Vendido';
+  return 'Disponible';
+}
+
+export function normalizeNumeroLote(raw: unknown): string {
+  const stripped = String(raw ?? '')
+    .replace(/^(?:lote|lotes|parcela|parcelas|hijuela|sitio|unidad|nro\.?|n[°ºo.]?|#)\s*/i, '')
+    .trim();
+  if (!stripped) return '';
+  if (/^0+\d+$/.test(stripped)) {
+    return String(parseInt(stripped, 10));
+  }
+  return stripped.slice(0, 32);
+}
+
+export function getEstadoColors(estado: EstadoLote | string | null | undefined): {
   fill: string;
   stroke: string;
   textClass: string;
   dotColor: string;
 } {
-  switch (estado) {
+  switch (normalizeEstadoLote(estado)) {
     case 'Disponible':
       return {
         fill: '#16A34A',
@@ -120,6 +162,13 @@ export function getEstadoColors(estado: EstadoLote): {
         stroke: '#991B1B',
         textClass: 'text-red-800',
         dotColor: '#DC2626',
+      };
+    default:
+      return {
+        fill: '#16A34A',
+        stroke: '#14532D',
+        textClass: 'text-emerald-800',
+        dotColor: '#16A34A',
       };
   }
 }

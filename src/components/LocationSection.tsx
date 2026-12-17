@@ -1,8 +1,16 @@
 import { useState } from 'react';
 import { Trees } from 'lucide-react';
+import { DEFAULT_PUNTOS_INTERES } from '../data/fallbackProyecto';
+import type { PuntoInteresRecord } from '../types/parcela';
 
-export function LocationSection() {
+interface LocationSectionProps {
+  puntosInteres?: PuntoInteresRecord[];
+}
+
+export function LocationSection({ puntosInteres }: LocationSectionProps) {
   const [imageError, setImageError] = useState(false);
+  const items =
+    puntosInteres && puntosInteres.length > 0 ? puntosInteres : DEFAULT_PUNTOS_INTERES;
 
   return (
     <section id="entorno" className="py-14 lg:py-20 bg-white border-b border-zinc-200">
@@ -32,7 +40,7 @@ export function LocationSection() {
           <div className="lg:col-span-6 flex flex-col justify-between gap-8">
             <div className="space-y-4">
               <p className="text-xs font-medium text-zinc-500">
-                Conectividad y entorno · Comuna de Pichilemu
+                Conectividad y entorno · Sector Alto Ramírez, Pichilemu
               </p>
               <h2 className="font-display text-2xl lg:text-3xl font-bold tracking-tight text-zinc-900 text-balance">
                 Lomas costeras consolidadas a minutos de la costa
@@ -44,47 +52,31 @@ export function LocationSection() {
             </div>
 
             <div className="divide-y divide-zinc-200 border-t border-b border-zinc-200">
-              <div className="py-4 flex items-baseline justify-between gap-4">
-                <div>
-                  <h3 className="font-display text-sm font-semibold text-zinc-900">
-                    01. Centro de Pichilemu y servicios
-                  </h3>
-                  <p className="text-sm text-zinc-600 mt-0.5">
-                    Supermercados, comercio local y playa principal La Puntilla.
-                  </p>
-                </div>
-                <span className="font-mono-nums text-xs font-medium text-zinc-700 shrink-0">
-                  8 min · 4,8 km
-                </span>
-              </div>
-
-              <div className="py-4 flex items-baseline justify-between gap-4">
-                <div>
-                  <h3 className="font-display text-sm font-semibold text-zinc-900">
-                    02. Punta de Lobos
-                  </h3>
-                  <p className="text-sm text-zinc-600 mt-0.5">
-                    Santuario costero, miradores de acantilado y zona de surf.
-                  </p>
-                </div>
-                <span className="font-mono-nums text-xs font-medium text-zinc-700 shrink-0">
-                  11 min · 6,4 km
-                </span>
-              </div>
-
-              <div className="py-4 flex items-baseline justify-between gap-4">
-                <div>
-                  <h3 className="font-display text-sm font-semibold text-zinc-900">
-                    03. Laguna de Cáhuil y Barrancas
-                  </h3>
-                  <p className="text-sm text-zinc-600 mt-0.5">
-                    Salinas artesanales, estero navegable y ruta costera hacia Bucalemu.
-                  </p>
-                </div>
-                <span className="font-mono-nums text-xs font-medium text-zinc-700 shrink-0">
-                  14 min · 9,2 km
-                </span>
-              </div>
+              {items.map((item, idx) => {
+                const kmLabel = item.distancia_km.toLocaleString('es-CL', {
+                  minimumFractionDigits: item.distancia_km % 1 !== 0 ? 1 : 0,
+                  maximumFractionDigits: 1,
+                });
+                const indexPrefix = String(idx + 1).padStart(2, '0');
+                return (
+                  <div
+                    key={item.id || `${idx}_${item.nombre}`}
+                    className="py-4 flex items-baseline justify-between gap-4"
+                  >
+                    <div>
+                      <h3 className="font-display text-sm font-semibold text-zinc-900">
+                        {indexPrefix}. {item.nombre}
+                      </h3>
+                      {item.descripcion && (
+                        <p className="text-sm text-zinc-600 mt-0.5">{item.descripcion}</p>
+                      )}
+                    </div>
+                    <span className="font-mono-nums text-xs font-medium text-zinc-700 shrink-0">
+                      ~{kmLabel} km · {item.tiempo_min} min
+                    </span>
+                  </div>
+                );
+              })}
             </div>
           </div>
         </div>

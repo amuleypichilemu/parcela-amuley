@@ -75,6 +75,175 @@ export function simularTrayectoriaSolar(
   };
 }
 
+export interface SimuladorSistemaSolarResult {
+  panelCount: number;
+  panelWatts: number;
+  totalWatts: number;
+  totalKwp: number;
+  inverterWatts: number;
+  inverterUsagePct: number;
+  optimalTiltDeg: number;
+  optimalAzimuthLabel: string;
+  kwhVeranoDia: number;
+  kwhInviernoDia: number;
+  hspVerano: number;
+  hspInvierno: number;
+}
+
+function estimatePeakSunHoursForDate(baseUtcDate: Date, lat: number, lng: number, clearness: number): number {
+  let sumSin = 0;
+  const stepHours = 0.5;
+  for (let h = 0; h < 24; h += stepHours) {
+    const dt = new Date(baseUtcDate.getTime() + h * 3600 * 1000);
+    const pos = SunCalc.getPosition(dt, lat, lng);
+    if (pos.altitude > 0) {
+      sumSin += Math.sin(pos.altitude) * stepHours;
+    }
+  }
+  return roundTo2Decimals(sumSin * clearness);
+}
+
+export function simularSistemaSolarParcela(
+  lat: number,
+  lng: number,
+  panelCount: number
+): SimuladorSistemaSolarResult {
+  const clampedPanels = Math.max(2, Math.min(24, Math.round(panelCount || 10)));
+  const panelWatts = 620;
+  const inverterWatts = 12000;
+  const totalWatts = clampedPanels * panelWatts;
+  const totalKwp = roundTo2Decimals(totalWatts / 1000);
+  const inverterUsagePct = Math.round((totalWatts / inverterWatts) * 100);
+
+  const absLat = Math.abs(Number.isFinite(lat) ? lat : -34.415);
+  const optimalTiltDeg = Math.max(15, Math.min(45, Math.round(absLat - 2)));
+  const optimalAzimuthLabel = lat <= 0 ? 'Norte Geográfico (0°)' : 'Sur Geográfico (180°)';
+
+  const year = new Date().getFullYear();
+  const veranoStart = new Date(Date.UTC(year, 11, 21, 3, 0, 0));
+  const inviernoStart = new Date(Date.UTC(year, 5, 21, 4, 0, 0));
+
+  const hspVerano = estimatePeakSunHoursForDate(veranoStart, lat, lng, 1.12);
+  const hspInvierno = estimatePeakSunHoursForDate(inviernoStart, lat, lng, 0.96);
+
+  // Considerando rendimiento global FV (PR ~ 0.82 verano / 0.78 invierno) y recorte AC si excede 12 kW
+  const effectiveAcFactor = totalWatts > inverterWatts ? (inverterWatts + (totalWatts - inverterWatts) * 0.35) / totalWatts : 1;
+  const kwhVeranoDia = roundTo2Decimals(totalKwp * hspVerano * 0.82 * effectiveAcFactor);
+  const kwhInviernoDia = roundTo2Decimals(totalKwp * hspInvierno * 0.78 * effectiveAcFactor);
+
+  return {
+    panelCount: clampedPanels,
+    panelWatts,
+    totalWatts,
+    totalKwp,
+    inverterWatts,
+    inverterUsagePct,
+    optimalTiltDeg,
+    optimalAzimuthLabel,
+    kwhVeranoDia,
+    kwhInviernoDia,
+    hspVerano,
+    hspInvierno,
+  };
+}
+
+export function calcularPerimetroMetros(feature: ParcelaFeature | undefined): number {
+  if (!feature?.geometry) return 0;
+  try {
+    const turfFeature = feature as unknown as GeoJSON.Feature<GeoJSON.Polygon | GeoJSON.MultiPolygon>;
+    const line = turf.polygonToLine(turfFeature);
+    const km = turf.length(line as GeoJSON.Feature<GeoJSON.LineString | GeoJSON.MultiLineString> | GeoJSON.FeatureCollection, {
+      units: 'kilometers',
+    });
+    const meters = Math.round(km * 1000);
+    return Number.isFinite(meters) && meters > 0 ? meters : 0;
+  } catch {
+    return 0;
+  }
+}
+
+export interface PozoEstimacionResult {
+  cotaParcela: number;
+  cotaMinimaPredio: number;
+  diferenciaCota: number;
+  profundidadMedia: number;
+  profundidadMin: number;
+  profundidadMax: number;
+}
+
+export function calcularEstimacionPozo(
+  lote: LoteRecord,
+  allLotes: LoteRecord[],
+  config: ProjectConfig
+): PozoEstimacionResult {
+  const cotaMinLote = Number(lote.cota_min_m ?? 140);
+  const cotaMaxLote = Number(lote.cota_max_m ?? cotaMinLote);
+  const cotaParcela = Math.round((cotaMinLote + cotaMaxLote) / 2);
+
+  const validCotas = allLotes
+    .map((l) => {
+      const minV = Number(l.cota_min_m);
+      const maxV = Number(l.cota_max_m ?? minV);
+      if (!Number.isFinite(minV) || minV <= 0) return NaN;
+      return Math.round((minV + (Number.isFinite(maxV) && maxV > 0 ? maxV : minV)) / 2);
+    })
+    .filter((n) => Number.isFinite(n) && n > 0);
+
+  const cotaMinimaPredio = validCotas.length > 0 ? Math.min(...validCotas) : cotaParcela;
+  const diferenciaCota = Math.max(0, cotaParcela - cotaMinimaPredio);
+
+  const profundidadBase = Number(config.pozo_profundidad_base_m ?? 25);
+  const factorGradiente = Number(config.pozo_factor_gradiente ?? 0.75);
+  const profundidadMedia = Math.max(
+    6,
+    Math.round(profundidadBase + diferenciaCota * factorGradiente)
+  );
+  const profundidadMin = Math.max(4, profundidadMedia - 3);
+  const profundidadMax = Math.max(profundidadMin + 4, profundidadMedia + 4);
+
+  return {
+    cotaParcela,
+    cotaMinimaPredio,
+    diferenciaCota,
+    profundidadMedia,
+    profundidadMin,
+    profundidadMax,
+  };
+}
+
+export async function fetchOpenMeteoElevations(
+  coords: Array<{ numeroLote: string; lat: number; lng: number }>
+): Promise<Record<string, number>> {
+  const result: Record<string, number> = {};
+  if (coords.length === 0) return result;
+
+  const chunkSize = 50;
+  for (let i = 0; i < coords.length; i += chunkSize) {
+    const chunk = coords.slice(i, i + chunkSize);
+    const lats = chunk.map((c) => c.lat.toFixed(6)).join(',');
+    const lngs = chunk.map((c) => c.lng.toFixed(6)).join(',');
+    const url = `https://api.open-meteo.com/v1/elevation?latitude=${encodeURIComponent(
+      lats
+    )}&longitude=${encodeURIComponent(lngs)}`;
+
+    const res = await fetch(url, { cache: 'no-store' });
+    if (!res.ok) {
+      throw new Error(`La API DEM satelital respondió HTTP ${res.status}.`);
+    }
+    const data = (await res.json()) as { elevation?: number[] };
+    if (!Array.isArray(data?.elevation) || data.elevation.length !== chunk.length) {
+      throw new Error('Respuesta inesperada de la API de elevación Open-Meteo.');
+    }
+    chunk.forEach((item, idx) => {
+      const val = Number(data.elevation![idx]);
+      if (Number.isFinite(val)) {
+        result[item.numeroLote] = Math.round(val);
+      }
+    });
+  }
+  return result;
+}
+
 export interface GpsEvaluationResult {
   insideLote: string | null;
   nearestLote: string | null;
@@ -438,7 +607,7 @@ EOF`;
   triggerDownload(`Amuley_Parcela_${lote.numero_lote}_3D.dxf`, dxf, 'application/dxf');
 }
 
-async function rasterizeAmuleyLogoDataUrl(): Promise<string | null> {
+export async function rasterizeAmuleyLogoDataUrl(): Promise<string | null> {
   try {
     const res = await fetch('/amuley-logo.svg', { cache: 'force-cache' });
     if (!res.ok) return null;
