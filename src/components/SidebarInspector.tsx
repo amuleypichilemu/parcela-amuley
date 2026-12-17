@@ -37,6 +37,7 @@ import {
   descargarDXF,
   descargarFichaPDF,
   descargarKML,
+  isAiGeneratedMediaUrl,
   simularSistemaSolarParcela,
   simularTrayectoriaSolar,
   type GpsEvaluationResult,
@@ -371,6 +372,25 @@ export function SidebarInspector({
               </p>
             </div>
           </div>
+
+          {/* Visualización Referencial IA (si fue asignada en Estudio Visual IA) */}
+          {selectedLote.vista_360_url && isAiGeneratedMediaUrl(selectedLote.vista_360_url) && (
+            <button
+              type="button"
+              onClick={onOpen360}
+              className="group relative w-full rounded-lg overflow-hidden border border-zinc-200 bg-zinc-900 aspect-video block text-left cursor-pointer"
+            >
+              <img
+                src={selectedLote.vista_360_url}
+                alt={`Visualización referencial del entorno de Parcela #${selectedLote.numero_lote}`}
+                referrerPolicy="no-referrer"
+                className="w-full h-full object-cover group-hover:scale-[1.02] transition-transform duration-300"
+              />
+              <span className="absolute bottom-2 left-2 px-2 py-0.5 rounded bg-black/75 backdrop-blur-xs text-white text-[10px] font-medium">
+                Visualización referencial del entorno (IA)
+              </span>
+            </button>
+          )}
 
           {/* Multimedia, Comparador & Field Guidance */}
           <div className="grid grid-cols-2 gap-2">

@@ -30,6 +30,51 @@ export const DEFAULT_PUNTOS_INTERES: PuntoInteresRecord[] = [
   },
 ];
 
+export const DEFAULT_COMPRA_TRANQUILIDAD = {
+  pilares: [
+    {
+      numero: '01.',
+      titulo: 'Rol propio individual SII',
+      detalle:
+        'Cada parcela cuenta con su propio rol de avalúo asignado e inscripción independiente en el Conservador de Bienes Raíces de Pichilemu.',
+    },
+    {
+      numero: '02.',
+      titulo: 'Estacado topográfico en terreno',
+      detalle:
+        'Deslindes marcados físicamente con estacas visibles para verificar vértices exactos y polígono real durante tu recorrido.',
+    },
+    {
+      numero: '03.',
+      titulo: 'Documentación SAG al día',
+      detalle:
+        'Subdivisión predial aprobada, plano archivado y carpeta legal disponible para revisión previa de tu abogado o notaría.',
+    },
+    {
+      numero: '04.',
+      titulo: 'Atención directa sin comisiones',
+      detalle:
+        'Trato directo con el equipo del proyecto en Pichilemu, sin recargos de corretaje ni intermediarios.',
+    },
+  ],
+  modalidad1: {
+    titulo: 'Pago al Contado con descuento',
+    subtitulo: 'Modalidad 01 · Escritura rápida',
+    descripcion:
+      'Accede a un descuento preferencial sobre el valor lista cerrando compra directa. Reserva tu parcela con $500.000 (descontables del precio total) y firma escritura en notaría de Pichilemu o Santiago.',
+    tag_izq: 'Reserva: $500.000',
+    tag_der: 'Plazo escritura: 15 a 30 días',
+  },
+  modalidad2: {
+    titulo: 'Crédito Directo · Pie + Cuotas',
+    subtitulo: 'Modalidad 02 · Financiamiento',
+    descripcion:
+      'Financiamiento directo con el proyecto sin evaluación bancaria. Pie desde el 40% al firmar promesa y saldo pactado en cuotas fijas en UF de hasta 36 meses.',
+    tag_izq: 'Pie mínimo: 40%',
+    tag_der: 'Cuotas directas: hasta 36 meses',
+  },
+};
+
 export const FALLBACK_CONFIG: ProjectConfig = {
   brand_name: 'Parcelas Amuley',
   brand_subtitle: 'Alto Ramírez, Pichilemu · Rol Propio',
@@ -50,6 +95,7 @@ export const FALLBACK_CONFIG: ProjectConfig = {
   pozo_costo_metro_clp: 120000,
   cierre_costo_metro_clp: 12000,
   puntos_interes: DEFAULT_PUNTOS_INTERES,
+  compra_tranquilidad: DEFAULT_COMPRA_TRANQUILIDAD,
 };
 
 export const FALLBACK_LOTES: LoteRecord[] = [

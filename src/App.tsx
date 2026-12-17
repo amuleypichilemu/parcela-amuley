@@ -690,6 +690,20 @@ export default function App() {
           onUploadAvanceMedia={handleUploadAvanceMedia}
           onUploadLegalDoc={handleUploadLegalDoc}
           onDeleteLegalDoc={handleDeleteLegalDoc}
+          onApplyAiMedia={(result) => {
+            if (result.target === 'portada') {
+              const nextHero = result.hero_image_url || result.url;
+              setConfig((prev) => ({
+                ...prev,
+                hero_image_url: nextHero,
+              }));
+            } else if (result.target === 'parcela' && result.lote) {
+              const [norm] = normalizeLotesList([result.lote]);
+              setLotes((prev) =>
+                prev.map((l) => (l.numero_lote === norm.numero_lote ? norm : l))
+              );
+            }
+          }}
           onOpenLogoModal={() => setLogoModalOpen(true)}
         />
         <LogoDownloadModal open={logoModalOpen} onClose={() => setLogoModalOpen(false)} />
@@ -978,11 +992,13 @@ export default function App() {
         <AvancesObraSection avances={avances} />
 
         {/* 3. Bloque de Confianza y Formas de Pago ("Compra con tranquilidad") */}
-        <ConfianzaPagoSection onScheduleVisit={() => scrollToSection('visita')} />
+        <ConfianzaPagoSection config={config} onScheduleVisit={() => scrollToSection('visita')} />
 
         {/* 4. Carpeta Legal y Respaldo Jurídico (7 Documentos DL 3.516) */}
         <CarpetaLegalSection
           documentosLegales={documentosLegales}
+          config={config}
+          authToken={authToken}
           onScheduleVisit={() => scrollToSection('visita')}
         />
 

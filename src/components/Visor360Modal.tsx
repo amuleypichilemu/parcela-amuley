@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Compass, RotateCcw, X, ZoomIn, ZoomOut } from 'lucide-react';
+import { isAiGeneratedMediaUrl } from '../utils/herramientas';
 
 interface Visor360ModalProps {
   open: boolean;
@@ -97,10 +98,17 @@ export function Visor360Modal({ open, loteNumber, imageUrl, onClose }: Visor360M
             }}
           />
 
-          <div className="absolute bottom-4 left-4 right-4 flex items-center justify-between pointer-events-none">
-            <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg bg-black/70 text-white text-xs font-mono-nums">
-              <Compass className="w-3.5 h-3.5 text-emerald-400" aria-hidden="true" />
-              <span>Azimut {headingDeg}°</span>
+          <div className="absolute bottom-4 left-4 right-4 flex items-center justify-between gap-2 pointer-events-none">
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg bg-black/70 text-white text-xs font-mono-nums">
+                <Compass className="w-3.5 h-3.5 text-emerald-400" aria-hidden="true" />
+                <span>Azimut {headingDeg}°</span>
+              </div>
+              {isAiGeneratedMediaUrl(imageUrl) && (
+                <div className="inline-flex items-center px-2.5 py-1.5 rounded-lg bg-black/70 text-white/95 text-[11px] font-medium">
+                  Visualización referencial del entorno (IA)
+                </div>
+              )}
             </div>
 
             <div className="flex items-center gap-1.5 pointer-events-auto">

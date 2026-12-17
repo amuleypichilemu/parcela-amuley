@@ -37,7 +37,9 @@ export async function onRequestGet(context) {
     if (mediaKey) {
       if (
         !env.MEDIA_BUCKET ||
-        (!mediaKey.startsWith('media/') && !mediaKey.startsWith('data/')) ||
+        (!mediaKey.startsWith('media/') &&
+          !mediaKey.startsWith('data/') &&
+          !mediaKey.startsWith('ia/')) ||
         mediaKey.includes('..')
       ) {
         return jsonResponse({ error: 'Recurso no disponible.' }, 404);
@@ -127,6 +129,11 @@ export async function onRequestGet(context) {
       if (!proyCols.has('puntos_interes_json')) {
         await env.DB.prepare(
           `ALTER TABLE proyectos ADD COLUMN puntos_interes_json TEXT NOT NULL DEFAULT ''`
+        ).run();
+      }
+      if (!proyCols.has('compra_tranquilidad_json')) {
+        await env.DB.prepare(
+          `ALTER TABLE proyectos ADD COLUMN compra_tranquilidad_json TEXT NOT NULL DEFAULT ''`
         ).run();
       }
     } catch {
@@ -465,6 +472,15 @@ export async function onRequestGet(context) {
       }
     }
 
+    let parsedCompraTranquilidad = null;
+    if (typeof proyectoRow.compra_tranquilidad_json === 'string' && proyectoRow.compra_tranquilidad_json.trim()) {
+      try {
+        parsedCompraTranquilidad = JSON.parse(proyectoRow.compra_tranquilidad_json);
+      } catch {
+        parsedCompraTranquilidad = null;
+      }
+    }
+
     return jsonResponse({
       config: {
         brand_name: String(proyectoRow.brand_name ?? 'Parcelas Amuley'),
@@ -514,6 +530,7 @@ export async function onRequestGet(context) {
             ? Number(proyectoRow.cierre_costo_metro_clp)
             : 12000,
         puntos_interes: parsedPuntosInteres,
+        compra_tranquilidad: parsedCompraTranquilidad,
       },
       lotes,
       avances,

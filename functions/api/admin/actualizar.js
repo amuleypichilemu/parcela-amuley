@@ -725,6 +725,18 @@ export async function onRequestPost(context) {
     }
     const puntosInteresJson = JSON.stringify(nextPuntosInteres);
 
+    let nextCompraTranquilidad = null;
+    if (body?.compra_tranquilidad && typeof body.compra_tranquilidad === 'object') {
+      nextCompraTranquilidad = body.compra_tranquilidad;
+    } else if (typeof current.compra_tranquilidad_json === 'string' && current.compra_tranquilidad_json.trim()) {
+      try {
+        nextCompraTranquilidad = JSON.parse(current.compra_tranquilidad_json);
+      } catch {
+        nextCompraTranquilidad = null;
+      }
+    }
+    const compraTranquilidadJson = nextCompraTranquilidad ? JSON.stringify(nextCompraTranquilidad) : '';
+
     await env.DB.prepare(
       `UPDATE proyectos
        SET brand_name = ?, brand_subtitle = ?, brand_color = ?, whatsapp_number = ?,
@@ -732,7 +744,7 @@ export async function onRequestPost(context) {
            cost_escritura = ?, cost_agua = ?, cost_fosa = ?, cost_cerco = ?,
            pozo_profundidad_base_m = ?, pozo_factor_gradiente = ?,
            pozo_costo_metro_clp = ?, cierre_costo_metro_clp = ?,
-           puntos_interes_json = ?, updated_at = ?
+           puntos_interes_json = ?, compra_tranquilidad_json = ?, updated_at = ?
        WHERE id = 1`
     )
       .bind(
@@ -753,6 +765,7 @@ export async function onRequestPost(context) {
         pozoCostoMetroClp,
         cierreCostoMetroClp,
         puntosInteresJson,
+        compraTranquilidadJson,
         now
       )
       .run();

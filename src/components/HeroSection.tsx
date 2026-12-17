@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Trees } from 'lucide-react';
 import type { LoteRecord, ProjectConfig } from '../types/parcela';
 import { formatCLP, formatUF } from '../utils/formatters';
+import { isAiGeneratedMediaUrl } from '../utils/herramientas';
 import { AmuleyLogo } from './AmuleyLogo';
 
 interface HeroSectionProps {
@@ -64,6 +65,12 @@ export function HeroSection({
         className="absolute inset-0 bg-gradient-to-b from-black/60 via-black/45 to-black/85"
         aria-hidden="true"
       />
+
+      {isAiGeneratedMediaUrl(heroImageUrl) && (
+        <span className="absolute top-3 right-4 z-20 px-2.5 py-1 rounded-md bg-black/55 backdrop-blur-xs border border-white/15 text-[11px] font-medium text-white/90">
+          Visualización referencial del entorno (IA)
+        </span>
+      )}
 
       <div className="relative z-10 flex-1 flex items-center">
         <div className="max-w-5xl mx-auto px-6 py-16 sm:py-20 w-full text-center flex flex-col items-center gap-6">

@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import {
   CheckCircle2,
   Clock,
@@ -6,22 +7,33 @@ import {
   Scale,
   ShieldCheck,
 } from 'lucide-react';
-import type { DocumentoLegalRecord, LegalDocSlotId } from '../types/parcela';
+import type { DocumentoLegalRecord, LegalDocSlotId, ProjectConfig } from '../types/parcela';
 import {
   LEGAL_DOC_SLOTS,
   formatYmdSpanish,
   getLegalDocValidityStatus,
 } from '../utils/legalDocs';
+import { CarpetaLegalIdModal } from './CarpetaLegalIdModal';
 
 interface CarpetaLegalSectionProps {
   documentosLegales: DocumentoLegalRecord[];
+  config: ProjectConfig;
+  authToken?: string | null;
   onScheduleVisit: () => void;
 }
 
+const SESSION_STORAGE_KEY = 'amuley_legal_lead_v1';
+
 export function CarpetaLegalSection({
   documentosLegales,
+  config,
+  authToken,
   onScheduleVisit,
 }: CarpetaLegalSectionProps) {
+  const [modalOpen, setModalOpen] = useState(false);
+  const [targetDocId, setTargetDocId] = useState<LegalDocSlotId | 'general' | null>(null);
+  const [pendingActionUrl, setPendingActionUrl] = useState<string | null>(null);
+
   const docsBySlot = new Map<LegalDocSlotId, DocumentoLegalRecord>(
     documentosLegales.map((d) => [d.tipo_doc, d])
   );
@@ -29,6 +41,41 @@ export function CarpetaLegalSection({
   const loadedCount = LEGAL_DOC_SLOTS.filter((s) =>
     Boolean(docsBySlot.get(s.id)?.archivo_url)
   ).length;
+
+  const handleTriggerAction = (slotId: LegalDocSlotId | 'general', actionUrl?: string) => {
+    setTargetDocId(slotId);
+    setPendingActionUrl(actionUrl || null);
+
+    try {
+      const cached = sessionStorage.getItem(SESSION_STORAGE_KEY);
+      if (cached) {
+        // Ya registrado en esta sesión
+        if (actionUrl) {
+          window.open(actionUrl, '_blank', 'noopener,noreferrer');
+        } else {
+          onScheduleVisit();
+        }
+        return;
+      }
+    } catch {
+      // Si falla sessionStorage, abrir modal por seguridad
+    }
+
+    setModalOpen(true);
+  };
+
+  const handleModalSuccess = () => {
+    setModalOpen(false);
+    const url = pendingActionUrl;
+    setPendingActionUrl(null);
+    setTargetDocId(null);
+
+    if (url) {
+      window.open(url, '_blank', 'noopener,noreferrer');
+    } else {
+      onScheduleVisit();
+    }
+  };
 
   return (
     <section
@@ -61,7 +108,7 @@ export function CarpetaLegalSection({
             </span>
             <button
               type="button"
-              onClick={onScheduleVisit}
+              onClick={() => handleTriggerAction('general')}
               className="text-xs sm:text-sm font-semibold text-[#2D6A4F] hover:underline underline-offset-4 whitespace-nowrap cursor-pointer"
             >
               Solicitar antecedentes por WhatsApp / correo
@@ -142,20 +189,19 @@ export function CarpetaLegalSection({
                   </div>
 
                   {hasFile && doc ? (
-                    <a
-                      href={doc.archivo_url}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white bg-[#2D6A4F] hover:bg-[#1B4332] rounded-lg transition-colors shrink-0"
+                    <button
+                      type="button"
+                      onClick={() => handleTriggerAction(slot.id, doc.archivo_url)}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white bg-[#2D6A4F] hover:bg-[#1B4332] rounded-lg transition-colors shrink-0 cursor-pointer"
                     >
                       <FileText className="w-3.5 h-3.5" aria-hidden="true" />
                       <span>Ver PDF</span>
                       <ExternalLink className="w-3 h-3 opacity-80" aria-hidden="true" />
-                    </a>
+                    </button>
                   ) : (
                     <button
                       type="button"
-                      onClick={onScheduleVisit}
+                      onClick={() => handleTriggerAction(slot.id)}
                       className="text-xs font-semibold text-[#2D6A4F] hover:underline shrink-0 cursor-pointer"
                     >
                       Solicitar copia →
@@ -167,6 +213,15 @@ export function CarpetaLegalSection({
           })}
         </div>
       </div>
+
+      <CarpetaLegalIdModal
+        open={modalOpen}
+        targetDocId={targetDocId}
+        config={config}
+        authToken={authToken}
+        onClose={() => setModalOpen(false)}
+        onSuccess={handleModalSuccess}
+      />
     </section>
   );
 }

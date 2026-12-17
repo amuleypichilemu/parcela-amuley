@@ -24,13 +24,15 @@ import {
 import { AmuleyLogo } from './AmuleyLogo';
 import { CadDxfImporterTab } from './CadDxfImporterTab';
 import { CarpetaLegalTab } from './CarpetaLegalTab';
+import { EstudioVisualIaTab } from './EstudioVisualIaTab';
 import { FinancialSummaryBar } from './FinancialSummaryBar';
 import { ManualOperativoTab } from './ManualOperativoTab';
 import { ManualPlanEditorTab } from './ManualPlanEditorTab';
 import { PdfSurfacesImporterCard } from './PdfSurfacesImporterCard';
-import { DEFAULT_PUNTOS_INTERES } from '../data/fallbackProyecto';
+import { DEFAULT_COMPRA_TRANQUILIDAD, DEFAULT_PUNTOS_INTERES } from '../data/fallbackProyecto';
 import type {
   AvanceObraRecord,
+  CompraTranquilidadConfig,
   ConsultaRecord,
   DocumentoLegalRecord,
   EstadoLote,
@@ -51,7 +53,7 @@ import {
   parseSurfaceDecimal,
   roundTo2Decimals,
 } from '../utils/formatters';
-import { fetchOpenMeteoElevations } from '../utils/herramientas';
+import { fetchOpenMeteoElevations, isAiGeneratedMediaUrl } from '../utils/herramientas';
 import { formatYmdSpanish, getExpiringLegalDocAlerts } from '../utils/legalDocs';
 import { downloadAmuleyEps, downloadAmuleySvg } from '../utils/logoExport';
 import {
@@ -110,6 +112,12 @@ interface EquipoAdminViewProps {
     fecha_emision: string;
   }) => Promise<void>;
   onDeleteLegalDoc: (tipo_doc: LegalDocSlotId) => Promise<void>;
+  onApplyAiMedia?: (result: {
+    target: 'portada' | 'parcela';
+    url: string;
+    hero_image_url?: string;
+    lote?: LoteRecord;
+  }) => void;
   onOpenLogoModal?: () => void;
 }
 
@@ -138,6 +146,7 @@ export function EquipoAdminView({
   onUploadAvanceMedia,
   onUploadLegalDoc,
   onDeleteLegalDoc,
+  onApplyAiMedia,
   onOpenLogoModal,
 }: EquipoAdminViewProps) {
   const [checkingAuth, setCheckingAuth] = useState(true);
@@ -154,6 +163,7 @@ export function EquipoAdminView({
     | 'lotes'
     | 'avances'
     | 'legal'
+    | 'ia'
     | 'dxf'
     | 'editor'
     | 'geojson'
@@ -161,6 +171,7 @@ export function EquipoAdminView({
     | 'consultas'
     | 'manual'
   >('lotes');
+  const [iaTargetLote, setIaTargetLote] = useState<string | null>(null);
   const [selectedLote, setSelectedLote] = useState<string>(lotes[0]?.numero_lote ?? '1');
 
   // Lote form state
@@ -582,6 +593,9 @@ export function EquipoAdminView({
       ? config.puntos_interes
       : DEFAULT_PUNTOS_INTERES
   );
+  const [compraTranquilidad, setCompraTranquilidad] = useState<CompraTranquilidadConfig>(
+    config.compra_tranquilidad || DEFAULT_COMPRA_TRANQUILIDAD
+  );
   const [calculatingDem, setCalculatingDem] = useState(false);
   const [downloadingBrochure, setDownloadingBrochure] = useState(false);
   const [demStatusMsg, setDemStatusMsg] = useState<string | null>(null);
@@ -608,6 +622,9 @@ export function EquipoAdminView({
       config.puntos_interes && config.puntos_interes.length > 0
         ? config.puntos_interes
         : DEFAULT_PUNTOS_INTERES
+    );
+    setCompraTranquilidad(
+      config.compra_tranquilidad || DEFAULT_COMPRA_TRANQUILIDAD
     );
   }, [config]);
 
@@ -1058,8 +1075,9 @@ export function EquipoAdminView({
         pozo_costo_metro_clp: Math.max(0, Math.round(Number(pozoCostoMetroClp) || 120000)),
         cierre_costo_metro_clp: Math.max(0, Math.round(Number(cierreCostoMetroClp) || 12000)),
         puntos_interes: puntosInteres.filter((p) => p.nombre.trim().length > 0),
+        compra_tranquilidad: compraTranquilidad,
       });
-      setConfigMsg('Parámetros de proyecto y puntos de interés guardados en D1.');
+      setConfigMsg('Parámetros de proyecto, puntos de interés y compra con tranquilidad guardados en D1.');
     } catch (err) {
       setConfigMsg(err instanceof Error ? err.message : 'Error al guardar configuración.');
     } finally {
@@ -1270,6 +1288,7 @@ export function EquipoAdminView({
                 ['lotes', 'Lotes y Precios'],
                 ['avances', 'Avance de Obra'],
                 ['legal', '⚖️ Carpeta Legal (R2)'],
+                ['ia', '🎨 Estudio Visual IA'],
                 ['dxf', 'Importar Plano CAD (.DXF)'],
                 ['editor', 'Editor Manual de Plano'],
                 ['geojson', 'Polígonos GeoJSON'],
@@ -1281,7 +1300,10 @@ export function EquipoAdminView({
               <button
                 key={id}
                 type="button"
-                onClick={() => setActiveTab(id)}
+                onClick={() => {
+                  if (id === 'ia') setIaTargetLote(null);
+                  setActiveTab(id);
+                }}
                 className={`px-4 py-2 text-xs font-semibold rounded-md transition-colors whitespace-nowrap cursor-pointer ${
                   activeTab === id
                     ? 'bg-white text-zinc-900 shadow-xs'
@@ -1835,6 +1857,41 @@ export function EquipoAdminView({
                   />
                 </div>
 
+                <div className="rounded-lg border border-zinc-200 bg-zinc-50 p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <div className="flex items-center gap-3 min-w-0">
+                    {currentLoteRecord?.vista_360_url && (
+                      <img
+                        src={currentLoteRecord.vista_360_url}
+                        alt={`Visualización Parcela #${selectedLote}`}
+                        referrerPolicy="no-referrer"
+                        className="w-20 h-12 rounded-md object-cover border border-zinc-200 shrink-0"
+                      />
+                    )}
+                    <div className="min-w-0">
+                      <p className="text-xs font-semibold text-zinc-900">
+                        Visualización del Entorno · Parcela #{selectedLote}
+                      </p>
+                      <p className="text-[11px] text-zinc-500 truncate">
+                        {isAiGeneratedMediaUrl(currentLoteRecord?.vista_360_url)
+                          ? 'Visualización referencial del entorno (IA) asignada en R2'
+                          : currentLoteRecord?.vista_360_url
+                          ? 'Vista panorámica configurada actualmente'
+                          : 'Sin imagen personalizada asignada'}
+                      </p>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIaTargetLote(selectedLote);
+                      setActiveTab('ia');
+                    }}
+                    className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-[#1B4332] bg-emerald-100 hover:bg-emerald-200 border border-emerald-300 rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                  >
+                    <span>🎨 Generar Imagen IA para Parcela #{selectedLote}</span>
+                  </button>
+                </div>
+
                 <div className="flex flex-wrap items-center justify-between gap-4">
                   <button
                     type="submit"
@@ -2293,6 +2350,16 @@ export function EquipoAdminView({
                       </button>
                       <button
                         type="button"
+                        onClick={() => {
+                          setIaTargetLote(null);
+                          setActiveTab('ia');
+                        }}
+                        className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-[#1B4332] bg-emerald-100 hover:bg-emerald-200 border border-emerald-300 rounded-lg cursor-pointer"
+                      >
+                        <span>🎨 Generar Portada con IA</span>
+                      </button>
+                      <button
+                        type="button"
                         onClick={() => setHeroImageUrl(DEFAULT_HERO_IMG)}
                         className="px-3 py-2 text-xs font-medium text-zinc-600 hover:text-zinc-900 hover:bg-zinc-100 rounded-lg cursor-pointer"
                       >
@@ -2517,6 +2584,264 @@ export function EquipoAdminView({
                       </div>
                     </div>
                   ))}
+                </div>
+              </div>
+
+              {/* Sección Compra con Tranquilidad & Modalidades Comerciales */}
+              <div className="pt-4 border-t border-zinc-200 space-y-6">
+                <div>
+                  <h3 className="font-display text-sm font-bold text-zinc-900">
+                    🛡️ Compra con Tranquilidad y Modalidades Comerciales
+                  </h3>
+                  <p className="text-xs text-zinc-500 mt-0.5">
+                    Personaliza los 4 pilares de respaldo jurídico/técnico y las 2 modalidades comerciales (Contado y Financiamiento).
+                  </p>
+                </div>
+
+                <div className="space-y-3">
+                  <h4 className="text-xs font-bold uppercase tracking-wider text-zinc-700">
+                    Los 4 Pilares de Confianza
+                  </h4>
+                  {compraTranquilidad.pilares.map((pilar, idx) => (
+                    <div
+                      key={idx}
+                      className="rounded-lg border border-zinc-200 bg-zinc-50/70 p-3.5 space-y-2.5"
+                    >
+                      <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5">
+                        <div className="sm:col-span-2">
+                          <label className="block text-[11px] font-medium text-zinc-600 mb-0.5">
+                            Número / Ícono
+                          </label>
+                          <input
+                            type="text"
+                            value={pilar.numero}
+                            onChange={(e) => {
+                              const val = e.target.value;
+                              setCompraTranquilidad((prev) => {
+                                const nextPilares = [...prev.pilares];
+                                nextPilares[idx] = { ...nextPilares[idx], numero: val };
+                                return { ...prev, pilares: nextPilares };
+                              });
+                            }}
+                            className="w-full px-2.5 py-1.5 text-xs font-mono-nums bg-white border border-zinc-300 rounded-md"
+                            required
+                          />
+                        </div>
+                        <div className="sm:col-span-10">
+                          <label className="block text-[11px] font-medium text-zinc-600 mb-0.5">
+                            Título del Pilar #{idx + 1}
+                          </label>
+                          <input
+                            type="text"
+                            value={pilar.titulo}
+                            onChange={(e) => {
+                              const val = e.target.value;
+                              setCompraTranquilidad((prev) => {
+                                const nextPilares = [...prev.pilares];
+                                nextPilares[idx] = { ...nextPilares[idx], titulo: val };
+                                return { ...prev, pilares: nextPilares };
+                              });
+                            }}
+                            className="w-full px-2.5 py-1.5 text-xs bg-white border border-zinc-300 rounded-md"
+                            required
+                          />
+                        </div>
+                      </div>
+                      <div>
+                        <label className="block text-[11px] font-medium text-zinc-600 mb-0.5">
+                          Detalle / Explicación
+                        </label>
+                        <textarea
+                          rows={2}
+                          value={pilar.detalle}
+                          onChange={(e) => {
+                            const val = e.target.value;
+                            setCompraTranquilidad((prev) => {
+                              const nextPilares = [...prev.pilares];
+                              nextPilares[idx] = { ...nextPilares[idx], detalle: val };
+                              return { ...prev, pilares: nextPilares };
+                            });
+                          }}
+                          className="w-full px-2.5 py-1.5 text-xs bg-white border border-zinc-300 rounded-md"
+                          required
+                        />
+                      </div>
+                    </div>
+                  ))}
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-2">
+                  <div className="rounded-lg border border-zinc-200 bg-zinc-50/70 p-4 space-y-3">
+                    <h4 className="text-xs font-bold uppercase tracking-wider text-emerald-800">
+                      Modalidad 01 · Pago al Contado
+                    </h4>
+                    <div>
+                      <label className="block text-[11px] font-medium text-zinc-600 mb-0.5">Título principal</label>
+                      <input
+                        type="text"
+                        value={compraTranquilidad.modalidad1.titulo}
+                        onChange={(e) => {
+                          const val = e.target.value;
+                          setCompraTranquilidad((prev) => ({
+                            ...prev,
+                            modalidad1: { ...prev.modalidad1, titulo: val },
+                          }));
+                        }}
+                        className="w-full px-2.5 py-1.5 text-xs bg-white border border-zinc-300 rounded-md"
+                        required
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-medium text-zinc-600 mb-0.5">Subtítulo / Categoría</label>
+                      <input
+                        type="text"
+                        value={compraTranquilidad.modalidad1.subtitulo}
+                        onChange={(e) => {
+                          const val = e.target.value;
+                          setCompraTranquilidad((prev) => ({
+                            ...prev,
+                            modalidad1: { ...prev.modalidad1, subtitulo: val },
+                          }));
+                        }}
+                        className="w-full px-2.5 py-1.5 text-xs bg-white border border-zinc-300 rounded-md"
+                        required
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-medium text-zinc-600 mb-0.5">Descripción comercial</label>
+                      <textarea
+                        rows={3}
+                        value={compraTranquilidad.modalidad1.descripcion}
+                        onChange={(e) => {
+                          const val = e.target.value;
+                          setCompraTranquilidad((prev) => ({
+                            ...prev,
+                            modalidad1: { ...prev.modalidad1, descripcion: val },
+                          }));
+                        }}
+                        className="w-full px-2.5 py-1.5 text-xs bg-white border border-zinc-300 rounded-md"
+                        required
+                      />
+                    </div>
+                    <div className="grid grid-cols-2 gap-2">
+                      <div>
+                        <label className="block text-[10px] font-medium text-zinc-600 mb-0.5">Etiqueta Izquierda (Reserva)</label>
+                        <input
+                          type="text"
+                          value={compraTranquilidad.modalidad1.tag_izq}
+                          onChange={(e) => {
+                            const val = e.target.value;
+                            setCompraTranquilidad((prev) => ({
+                              ...prev,
+                              modalidad1: { ...prev.modalidad1, tag_izq: val },
+                            }));
+                          }}
+                          className="w-full px-2.5 py-1.5 text-xs bg-white border border-zinc-300 rounded-md"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[10px] font-medium text-zinc-600 mb-0.5">Etiqueta Derecha (Plazo)</label>
+                        <input
+                          type="text"
+                          value={compraTranquilidad.modalidad1.tag_der}
+                          onChange={(e) => {
+                            const val = e.target.value;
+                            setCompraTranquilidad((prev) => ({
+                              ...prev,
+                              modalidad1: { ...prev.modalidad1, tag_der: val },
+                            }));
+                          }}
+                          className="w-full px-2.5 py-1.5 text-xs bg-white border border-zinc-300 rounded-md"
+                        />
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="rounded-lg border border-zinc-200 bg-zinc-50/70 p-4 space-y-3">
+                    <h4 className="text-xs font-bold uppercase tracking-wider text-blue-800">
+                      Modalidad 02 · Crédito / Financiamiento
+                    </h4>
+                    <div>
+                      <label className="block text-[11px] font-medium text-zinc-600 mb-0.5">Título principal</label>
+                      <input
+                        type="text"
+                        value={compraTranquilidad.modalidad2.titulo}
+                        onChange={(e) => {
+                          const val = e.target.value;
+                          setCompraTranquilidad((prev) => ({
+                            ...prev,
+                            modalidad2: { ...prev.modalidad2, titulo: val },
+                          }));
+                        }}
+                        className="w-full px-2.5 py-1.5 text-xs bg-white border border-zinc-300 rounded-md"
+                        required
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-medium text-zinc-600 mb-0.5">Subtítulo / Categoría</label>
+                      <input
+                        type="text"
+                        value={compraTranquilidad.modalidad2.subtitulo}
+                        onChange={(e) => {
+                          const val = e.target.value;
+                          setCompraTranquilidad((prev) => ({
+                            ...prev,
+                            modalidad2: { ...prev.modalidad2, subtitulo: val },
+                          }));
+                        }}
+                        className="w-full px-2.5 py-1.5 text-xs bg-white border border-zinc-300 rounded-md"
+                        required
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-medium text-zinc-600 mb-0.5">Descripción comercial</label>
+                      <textarea
+                        rows={3}
+                        value={compraTranquilidad.modalidad2.descripcion}
+                        onChange={(e) => {
+                          const val = e.target.value;
+                          setCompraTranquilidad((prev) => ({
+                            ...prev,
+                            modalidad2: { ...prev.modalidad2, descripcion: val },
+                          }));
+                        }}
+                        className="w-full px-2.5 py-1.5 text-xs bg-white border border-zinc-300 rounded-md"
+                        required
+                      />
+                    </div>
+                    <div className="grid grid-cols-2 gap-2">
+                      <div>
+                        <label className="block text-[10px] font-medium text-zinc-600 mb-0.5">Etiqueta Izquierda (Pie)</label>
+                        <input
+                          type="text"
+                          value={compraTranquilidad.modalidad2.tag_izq}
+                          onChange={(e) => {
+                            const val = e.target.value;
+                            setCompraTranquilidad((prev) => ({
+                              ...prev,
+                              modalidad2: { ...prev.modalidad2, tag_izq: val },
+                            }));
+                          }}
+                          className="w-full px-2.5 py-1.5 text-xs bg-white border border-zinc-300 rounded-md"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[10px] font-medium text-zinc-600 mb-0.5">Etiqueta Derecha (Cuotas)</label>
+                        <input
+                          type="text"
+                          value={compraTranquilidad.modalidad2.tag_der}
+                          onChange={(e) => {
+                            const val = e.target.value;
+                            setCompraTranquilidad((prev) => ({
+                              ...prev,
+                              modalidad2: { ...prev.modalidad2, tag_der: val },
+                            }));
+                          }}
+                          className="w-full px-2.5 py-1.5 text-xs bg-white border border-zinc-300 rounded-md"
+                        />
+                      </div>
+                    </div>
+                  </div>
                 </div>
               </div>
 
@@ -2785,6 +3110,22 @@ export function EquipoAdminView({
               documentosLegales={documentosLegales}
               onUploadLegalDoc={onUploadLegalDoc}
               onDeleteLegalDoc={onDeleteLegalDoc}
+            />
+          )}
+
+          {activeTab === 'ia' && (
+            <EstudioVisualIaTab
+              config={config}
+              lotes={lotes}
+              geojson={geojson}
+              authToken={authToken}
+              initialTargetLote={iaTargetLote}
+              onAssignedMedia={(result) => {
+                if (result.target === 'portada') {
+                  setHeroImageUrl(result.hero_image_url || result.url);
+                }
+                onApplyAiMedia?.(result);
+              }}
             />
           )}
 

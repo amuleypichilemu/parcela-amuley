@@ -922,3 +922,66 @@ export async function descargarCotizacionFormalPDF({
 
   doc.save(`Amuley_Cotizacion_Parcela_${lote.numero_lote}.pdf`);
 }
+
+export const AI_SCENE_PRESETS = [
+  {
+    id: 'Vista Aérea Panorámica',
+    label: 'Vista Aérea Panorámica',
+    subtitle: 'Dron costero sobre lomas, accesos y horizonte oceánico',
+  },
+  {
+    id: 'Terreno Natural y Flora Nativa',
+    label: 'Terreno Natural y Flora Nativa',
+    subtitle: 'Vista real a nivel de suelo con boldos, quillayes y relieve',
+  },
+  {
+    id: 'Casa Sustentable con Paneles Solares',
+    label: 'Casa Sustentable con Paneles Solares',
+    subtitle: 'Vivienda en madera nativa, deck y kit fotovoltaico orientado al norte',
+  },
+  {
+    id: 'Luz de Atardecer y Vista',
+    label: 'Luz de Atardecer y Vista',
+    subtitle: 'Golden hour costera proyectando sombras y vista poniente',
+  },
+] as const;
+
+export type AiScenePresetId = (typeof AI_SCENE_PRESETS)[number]['id'];
+
+export function isAiGeneratedMediaUrl(url?: string | null): boolean {
+  if (!url || typeof url !== 'string') return false;
+  const decoded = (() => {
+    try {
+      return decodeURIComponent(url).toLowerCase();
+    } catch {
+      return url.toLowerCase();
+    }
+  })();
+  return (
+    decoded.includes('media/ia/') ||
+    decoded.includes('/uploads/ia/') ||
+    decoded.includes('/ia_') ||
+    decoded.includes('media=ia/')
+  );
+}
+
+export function parseProjectLocationDefaults(config: ProjectConfig): {
+  sector: string;
+  comuna: string;
+  region: string;
+} {
+  const subtitleClean = String(config.brand_subtitle || '')
+    .split('·')[0]
+    .trim();
+  const parts = subtitleClean
+    .split(',')
+    .map((p) => p.trim())
+    .filter(Boolean);
+
+  return {
+    sector: parts[0] || 'Alto Ramírez',
+    comuna: parts[1] || 'Pichilemu',
+    region: parts[2] || "Región de O'Higgins",
+  };
+}
+

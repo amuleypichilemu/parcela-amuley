@@ -42,6 +42,26 @@ export interface PuntoInteresRecord {
   descripcion: string;
 }
 
+export interface PilarConfianza {
+  numero: string;
+  titulo: string;
+  detalle: string;
+}
+
+export interface ModalidadComercial {
+  titulo: string;
+  subtitulo: string;
+  descripcion: string;
+  tag_izq: string;
+  tag_der: string;
+}
+
+export interface CompraTranquilidadConfig {
+  pilares: PilarConfianza[];
+  modalidad1: ModalidadComercial;
+  modalidad2: ModalidadComercial;
+}
+
 export interface ProjectConfig {
   brand_name: string;
   brand_subtitle: string;
@@ -62,6 +82,7 @@ export interface ProjectConfig {
   pozo_costo_metro_clp?: number;
   cierre_costo_metro_clp?: number;
   puntos_interes?: PuntoInteresRecord[];
+  compra_tranquilidad?: CompraTranquilidadConfig;
 }
 
 export interface ParcelaFeatureProperties {

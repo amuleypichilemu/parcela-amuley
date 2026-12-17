@@ -2,6 +2,7 @@ import crypto from 'crypto';
 import express from 'express';
 import fs from 'fs';
 import path from 'path';
+import { GoogleGenAI } from '@google/genai';
 import type {
   AvanceObraRecord,
   ConsultaRecord,
@@ -20,6 +21,7 @@ const ROOT_DIR = process.cwd();
 const PUBLIC_DIR = path.join(ROOT_DIR, 'public');
 const UPLOADS_DIR = path.join(PUBLIC_DIR, 'uploads', 'avances');
 const LEGAL_UPLOADS_DIR = path.join(PUBLIC_DIR, 'uploads', 'legal');
+const IA_UPLOADS_DIR = path.join(PUBLIC_DIR, 'uploads', 'ia');
 const GEOJSON_PATH = path.join(PUBLIC_DIR, 'data', 'amuley_parcelas.geojson');
 const DATA_DIR = path.join(ROOT_DIR, 'data');
 const LOTES_DB_PATH = path.join(DATA_DIR, 'lotes.json');
@@ -75,6 +77,51 @@ const DEFAULT_PUNTOS_INTERES: PuntoInteresRecord[] = [
   },
 ];
 
+const DEFAULT_COMPRA_TRANQUILIDAD = {
+  pilares: [
+    {
+      numero: '01.',
+      titulo: 'Rol propio individual SII',
+      detalle:
+        'Cada parcela cuenta con su propio rol de avalúo asignado e inscripción independiente en el Conservador de Bienes Raíces de Pichilemu.',
+    },
+    {
+      numero: '02.',
+      titulo: 'Estacado topográfico en terreno',
+      detalle:
+        'Deslindes marcados físicamente con estacas visibles para verificar vértices exactos y polígono real durante tu recorrido.',
+    },
+    {
+      numero: '03.',
+      titulo: 'Documentación SAG al día',
+      detalle:
+        'Subdivisión predial aprobada, plano archivado y carpeta legal disponible para revisión previa de tu abogado o notaría.',
+    },
+    {
+      numero: '04.',
+      titulo: 'Atención directa sin comisiones',
+      detalle:
+        'Trato directo con el equipo del proyecto en Pichilemu, sin recargos de corretaje ni intermediarios.',
+    },
+  ],
+  modalidad1: {
+    titulo: 'Pago al Contado con descuento',
+    subtitulo: 'Modalidad 01 · Escritura rápida',
+    descripcion:
+      'Accede a un descuento preferencial sobre el valor lista cerrando compra directa. Reserva tu parcela con $500.000 (descontables del precio total) y firma escritura en notaría de Pichilemu o Santiago.',
+    tag_izq: 'Reserva: $500.000',
+    tag_der: 'Plazo escritura: 15 a 30 días',
+  },
+  modalidad2: {
+    titulo: 'Crédito Directo · Pie + Cuotas',
+    subtitulo: 'Modalidad 02 · Financiamiento',
+    descripcion:
+      'Financiamiento directo con el proyecto sin evaluación bancaria. Pie desde el 40% al firmar promesa y saldo pactado en cuotas fijas en UF de hasta 36 meses.',
+    tag_izq: 'Pie mínimo: 40%',
+    tag_der: 'Cuotas directas: hasta 36 meses',
+  },
+};
+
 const DEFAULT_CONFIG: ProjectConfig = {
   brand_name: 'Parcelas Amuley',
   brand_subtitle: 'Alto Ramírez, Pichilemu · Rol Propio',
@@ -95,6 +142,7 @@ const DEFAULT_CONFIG: ProjectConfig = {
   pozo_costo_metro_clp: 120000,
   cierre_costo_metro_clp: 12000,
   puntos_interes: DEFAULT_PUNTOS_INTERES,
+  compra_tranquilidad: DEFAULT_COMPRA_TRANQUILIDAD,
 };
 
 const DEFAULT_LOTES: Record<string, Omit<LoteRecord, 'numero_lote' | 'updated_at'>> = {
@@ -1757,6 +1805,285 @@ async function startServer() {
     } catch (error) {
       console.error('Error in /api/admin/actualizar:', error);
       res.status(500).json({ error: 'Error al guardar actualización administrativa.' });
+    }
+  });
+
+  // Estudio Visual IA (/api/admin/generar-imagen)
+  app.post('/api/admin/generar-imagen', async (req, res) => {
+    const user = getBearerUser(req);
+    if (!user) {
+      res.status(401).json({ error: 'Sesión administrativa requerida.' });
+      return;
+    }
+
+    const SCENE_DESCRIPTIONS: Record<string, string> = {
+      'Vista Aérea Panorámica':
+        'Elevated high-angle drone aerial photography capturing rolling coastal hills, native Chilean forest patches (boldos, quillayes, peumos, coastal espino), natural compacted gravel access roads, clear rural boundaries without invasive fences, and distant Pacific Ocean horizon on the western skyline under crisp afternoon coastal sunlight.',
+      'Terreno Natural y Flora Nativa':
+        'Eye-level landscape architectural photograph standing directly on the parcel terrain, showcasing untouched native central-south Chilean coastal flora (boldos, quillayes, peumos, wild coastal grasses), rich loam soil contours matching the real ground slope, expansive open horizon view, and soft natural daylight.',
+      'Casa Sustentable con Paneles Solares':
+        'Architectural photorealistic exterior view of a contemporary low-impact Chilean timber-and-dark-steel country home harmoniously nestled into the natural terrain contour, featuring sleek rooftop monocrystalline solar panels angled toward the northern sun, natural wood terrace deck overlooking the coastal valley, native drought-tolerant garden, and subtle off-grid sustainability.',
+      'Luz de Atardecer y Vista':
+        'Golden hour sunset coastal photograph bathed in warm amber and rose-gold Chilean Pacific light casting long soft shadows across gentle coastal hills, native evergreen trees, tall coastal grasses, and an unobstructed panoramic view toward the ocean and valley.',
+    };
+
+    const clampStr = (v: unknown, maxLen: number, fb = '') => {
+      const s = String(v ?? fb).trim().replace(/\s+/g, ' ');
+      return s ? s.slice(0, maxLen) : fb;
+    };
+    const clampNum = (v: unknown, fb: number, min: number, max: number) => {
+      const n = Number(v);
+      return Number.isFinite(n) ? Math.max(min, Math.min(max, n)) : fb;
+    };
+
+    try {
+      const body = (req.body || {}) as Record<string, unknown>;
+      const action = String(body.action || 'generate').trim();
+
+      if (action === 'save_r2') {
+        const target = body.target === 'parcela' ? 'parcela' : 'portada';
+        const numeroLote = clampStr(body.numero_lote, 32, '');
+        const mimeType = String(body.mimeType || 'image/png').trim().toLowerCase();
+        const imageBase64 = String(body.imageBase64 || '').trim();
+
+        if (!['image/png', 'image/jpeg', 'image/webp'].includes(mimeType)) {
+          res.status(400).json({ error: 'Tipo de imagen no soportado (PNG, JPEG o WebP).' });
+          return;
+        }
+        if (!imageBase64 || imageBase64.length > 12_000_000) {
+          res.status(400).json({ error: 'Imagen vacía o excede el tamaño máximo permitido.' });
+          return;
+        }
+        if (target === 'parcela' && !numeroLote) {
+          res.status(400).json({ error: 'Debes especificar el número de parcela destino.' });
+          return;
+        }
+
+        if (!fs.existsSync(IA_UPLOADS_DIR)) {
+          fs.mkdirSync(IA_UPLOADS_DIR, { recursive: true });
+        }
+
+        const ext = mimeType === 'image/jpeg' ? 'jpg' : mimeType === 'image/webp' ? 'webp' : 'png';
+        const safeSlug =
+          target === 'portada'
+            ? 'portada'
+            : `lote_${numeroLote.replace(/[^a-zA-Z0-9_-]/g, '_')}`;
+        const safeFilename = `${safeSlug}_${Date.now()}.${ext}`;
+        const resolved = path.resolve(IA_UPLOADS_DIR, safeFilename);
+        if (!resolved.startsWith(IA_UPLOADS_DIR + path.sep)) {
+          res.status(400).json({ error: 'Nombre de archivo inválido.' });
+          return;
+        }
+
+        fs.writeFileSync(resolved, Buffer.from(imageBase64, 'base64'));
+        const publicUrl = `/uploads/ia/${safeFilename}`;
+
+        if (target === 'portada') {
+          const currentConfig = readConfig();
+          const updatedConfig = {
+            ...currentConfig,
+            hero_image_url: publicUrl,
+          };
+          writeConfig(updatedConfig);
+          res.json({
+            ok: true,
+            target: 'portada',
+            r2_key: `media/ia/${safeFilename}`,
+            url: publicUrl,
+            hero_image_url: publicUrl,
+          });
+          return;
+        }
+
+        const lotes = readLotes();
+        const idx = lotes.findIndex((l) => l.numero_lote === numeroLote);
+        if (idx === -1) {
+          res.status(404).json({ error: `Parcela #${numeroLote} no encontrada.` });
+          return;
+        }
+        const updatedLote: LoteRecord = {
+          ...lotes[idx],
+          vista_360_url: publicUrl,
+          updated_at: new Date().toISOString(),
+        };
+        lotes[idx] = updatedLote;
+        writeLotes(lotes);
+        res.json({
+          ok: true,
+          target: 'parcela',
+          r2_key: `media/ia/${safeFilename}`,
+          url: publicUrl,
+          lote: updatedLote,
+        });
+        return;
+      }
+
+      const apiKey = typeof process.env.GEMINI_API_KEY === 'string'
+        ? process.env.GEMINI_API_KEY.trim()
+        : '';
+      if (!apiKey || apiKey === 'MY_GEMINI_API_KEY') {
+        res.status(503).json({
+          error: 'GEMINI_API_KEY no está configurada en el entorno del servidor.',
+        });
+        return;
+      }
+
+      const comuna = clampStr(body.comuna, 80, 'Pichilemu');
+      const region = clampStr(body.region, 80, "Región de O'Higgins");
+      const sector = clampStr(body.sector, 80, 'Alto Ramírez');
+      const lat = clampNum(body.lat, -34.415, -56, -17);
+      const lng = clampNum(body.lng, -71.9857, -76, -66);
+      const cotaM = Math.round(clampNum(body.cota_m, 145, 0, 5000));
+      const pendientePct = Math.round(clampNum(body.pendiente_pct, 5, 0, 90) * 10) / 10;
+      const orientacion = clampStr(body.orientacion, 100, 'Norte · Vista abierta');
+      const entornoTopografia = clampStr(
+        body.entorno_topografia,
+        120,
+        'Lomas costeras suaves y bosque nativo'
+      );
+      const rawScene = String(body.estilo_escena || 'Vista Aérea Panorámica');
+      const sceneDirective =
+        SCENE_DESCRIPTIONS[rawScene] || SCENE_DESCRIPTIONS['Vista Aérea Panorámica'];
+      const objetivo = body.objetivo === 'parcela' ? 'parcela' : 'portada';
+      const numeroLote = clampStr(body.numero_lote, 24, '');
+      const instruccionExtra = clampStr(body.instruccion_extra, 360, '');
+
+      const subjectLine =
+        objetivo === 'parcela' && numeroLote
+          ? `Rural 5,000 m² countryside land parcel #${numeroLote} visualization in Sector ${sector}, Comuna of ${comuna}, ${region}, Chile.`
+          : `Panoramic real-estate hero landscape of countryside land subdivision in Sector ${sector}, Comuna of ${comuna}, ${region}, Chile.`;
+
+      const extraSection = instruccionExtra
+        ? ` Specific visual direction: ${instruccionExtra}.`
+        : '';
+
+      const prompt =
+        [
+          subjectLine,
+          sceneDirective,
+          `Exact geographic and topographic context (coordinates ${lat.toFixed(5)}, ${lng.toFixed(
+            5
+          )}): elevation approximately ${cotaM} meters above sea level (m.s.n.m.), natural terrain slope around ${pendientePct}%, topography "${entornoTopografia}", solar exposure & orientation "${orientacion}".`,
+          'Authentic central-southern Chilean coastal flora, realistic coastal light, natural earthy tones, 35mm full-frame DSLR real-estate photography, sharp focus, high dynamic range, ultra-realistic textures.',
+          'Strict rule: no text overlays, no watermarks, no property boundary lines, no labels, no logos, no UI elements.',
+        ].join(' ') + extraSection;
+
+      const requestedModel = String(body.model || 'gemini-2.5-flash-image').trim();
+      const model =
+        requestedModel === 'imagen-3.0-generate-002'
+          ? 'imagen-3.0-generate-002'
+          : 'gemini-2.5-flash-image';
+
+      const ai = new GoogleGenAI({
+        apiKey,
+        httpOptions: { headers: { 'User-Agent': 'aistudio-build' } },
+      });
+
+      let generated: { data: string; mimeType: string } | null = null;
+
+      if (model === 'imagen-3.0-generate-002') {
+        const imgRes = await ai.models.generateImages({
+          model: 'imagen-3.0-generate-002',
+          prompt,
+          config: {
+            numberOfImages: 1,
+            aspectRatio: '16:9',
+            outputMimeType: 'image/jpeg',
+          },
+        });
+        const firstImg = imgRes?.generatedImages?.[0]?.image;
+        if (firstImg?.imageBytes) {
+          generated = {
+            data: firstImg.imageBytes,
+            mimeType: firstImg.mimeType || 'image/jpeg',
+          };
+        }
+      } else {
+        try {
+          const interaction = (await ai.interactions.create({
+            model: 'gemini-2.5-flash-image',
+            input: prompt,
+            response_format: {
+              type: 'image',
+              aspect_ratio: '16:9',
+            } as any,
+            store: false,
+          })) as any;
+          if (interaction?.output_image?.data) {
+            generated = {
+              data: interaction.output_image.data,
+              mimeType: interaction.output_image.mime_type || 'image/png',
+            };
+          } else {
+            for (const step of interaction?.steps ?? []) {
+              if (step?.type === 'model_output' && Array.isArray(step.content)) {
+                for (const block of step.content) {
+                  if (block?.type === 'image' && block?.data) {
+                    generated = {
+                      data: block.data,
+                      mimeType: block.mime_type || 'image/png',
+                    };
+                    break;
+                  }
+                }
+              }
+              if (generated) break;
+            }
+          }
+        } catch (interactionErr: any) {
+          const msg = String(interactionErr?.message || '');
+          const code = Number(interactionErr?.status || 0);
+          if (code === 400 || code === 404 || msg.toLowerCase().includes('not supported')) {
+            const contentRes = await ai.models.generateContent({
+              model: 'gemini-2.5-flash-image',
+              contents: prompt,
+              config: {
+                imageConfig: {
+                  aspectRatio: '16:9',
+                },
+              },
+            });
+            for (const cand of contentRes?.candidates ?? []) {
+              for (const part of cand?.content?.parts ?? []) {
+                if (part?.inlineData?.data) {
+                  generated = {
+                    data: part.inlineData.data,
+                    mimeType: part.inlineData.mimeType || 'image/png',
+                  };
+                  break;
+                }
+              }
+              if (generated) break;
+            }
+          } else {
+            throw interactionErr;
+          }
+        }
+      }
+
+      if (!generated?.data) {
+        res.status(502).json({
+          error:
+            'El modelo no devolvió una imagen válida para este prompt. Intenta ajustar la escena o instrucción.',
+        });
+        return;
+      }
+
+      res.json({
+        ok: true,
+        model,
+        mimeType: generated.mimeType,
+        imageBase64: generated.data,
+        dataUrl: `data:${generated.mimeType};base64,${generated.data}`,
+        prompt,
+      });
+    } catch (error: any) {
+      console.error('Error in /api/admin/generar-imagen:', error);
+      const status = Number(error?.status || error?.statusCode || 502);
+      res.status(status >= 400 && status < 600 ? status : 502).json({
+        error:
+          error?.message || 'Error al generar visualización con el servicio Gemini.',
+      });
     }
   });
 
