@@ -1,16 +1,30 @@
 import { useEffect, useRef, useState } from 'react';
 import {
+  AlertCircle,
+  AlertTriangle,
   ArrowLeft,
+  Calculator,
   Check,
+  Clock,
+  Copy,
   Download,
+  FileSpreadsheet,
+  Link2,
+  ListOrdered,
   Lock,
   LogOut,
   Plus,
   Trash2,
+  Unlock,
   Upload,
+  UserPlus,
+  X,
 } from 'lucide-react';
 import { AmuleyLogo } from './AmuleyLogo';
 import { CadDxfImporterTab } from './CadDxfImporterTab';
+import { FinancialSummaryBar } from './FinancialSummaryBar';
+import { ManualPlanEditorTab } from './ManualPlanEditorTab';
+import { PdfSurfacesImporterCard } from './PdfSurfacesImporterCard';
 import type {
   AvanceObraRecord,
   ConsultaRecord,
@@ -19,8 +33,19 @@ import type {
   ParcelaFeatureCollection,
   ProjectConfig,
 } from '../types/parcela';
-import { formatCLP, formatSquareMeters } from '../utils/formatters';
+import { exportInventarioExcelCsv } from '../utils/csvExport';
+import {
+  formatCLP,
+  formatDecimalForInput,
+  formatSquareMeters,
+  formatUF,
+  formatUSD,
+  parseSurfaceDecimal,
+  roundTo2Decimals,
+} from '../utils/formatters';
 import { downloadAmuleyEps, downloadAmuleySvg } from '../utils/logoExport';
+import { buildSellerReferralLink } from '../utils/referral';
+import { getReservationStatus } from '../utils/reservations';
 
 interface AdminUser {
   email: string;
@@ -35,14 +60,19 @@ interface EquipoAdminViewProps {
   config: ProjectConfig;
   authToken: string | null;
   adminUser: AdminUser | null;
+  ufRate?: number;
+  dolarRate?: number;
   onAuthSuccess: (token: string, user: AdminUser) => void;
   onLogout: () => void;
   onBackToMap: () => void;
   onSaveLote: (numeroLote: string, patch: Partial<LoteRecord>) => Promise<void>;
+  onBatchUpdateLotes?: (
+    updates: Array<{ numero_lote: string; patch: Partial<LoteRecord> }>
+  ) => Promise<number | void>;
   onSaveConfig: (patch: Partial<ProjectConfig>) => Promise<void>;
   onUploadGeoJson: (
     payload: ParcelaFeatureCollection,
-    options?: { syncSuperficie?: boolean }
+    options?: { syncSuperficie?: boolean; pruneMissing?: boolean }
   ) => Promise<number>;
   onSaveAvance: (payload: {
     id?: string;
@@ -66,10 +96,13 @@ export function EquipoAdminView({
   config,
   authToken,
   adminUser,
+  ufRate,
+  dolarRate,
   onAuthSuccess,
   onLogout,
   onBackToMap,
   onSaveLote,
+  onBatchUpdateLotes,
   onSaveConfig,
   onUploadGeoJson,
   onSaveAvance,
@@ -88,7 +121,7 @@ export function EquipoAdminView({
   const [authSubmitting, setAuthSubmitting] = useState(false);
 
   const [activeTab, setActiveTab] = useState<
-    'lotes' | 'avances' | 'dxf' | 'geojson' | 'config' | 'consultas'
+    'lotes' | 'avances' | 'dxf' | 'editor' | 'geojson' | 'config' | 'consultas'
   >('lotes');
   const [selectedLote, setSelectedLote] = useState<string>(lotes[0]?.numero_lote ?? '1');
 
@@ -97,7 +130,30 @@ export function EquipoAdminView({
   const [estado, setEstado] = useState<EstadoLote>('Disponible');
   const [precioClp, setPrecioClp] = useState('');
   const [precioUf, setPrecioUf] = useState('');
+  const [precioModoMaster, setPrecioModoMaster] = useState<'uf' | 'clp'>('uf');
+  const activeUfRate = ufRate || 38500;
+  const activeDolarRate = dolarRate || 950;
+
+  const handleUfChange = (val: string) => {
+    setPrecioUf(val);
+    const ufs = Number(val);
+    if (Number.isFinite(ufs) && ufs >= 0) {
+      const clp = Math.round(ufs * activeUfRate);
+      setPrecioClp(String(clp));
+    }
+  };
+
+  const handleClpChange = (val: string) => {
+    setPrecioClp(val);
+    const clps = Number(val);
+    if (Number.isFinite(clps) && clps >= 0) {
+      const ufs = Math.round((clps / activeUfRate) * 100) / 100;
+      setPrecioUf(String(ufs));
+    }
+  };
   const [superficie, setSuperficie] = useState('');
+  const [superficieServidumbre, setSuperficieServidumbre] = useState('0');
+  const [superficieUtil, setSuperficieUtil] = useState('');
   const [topografia, setTopografia] = useState('');
   const [orientacion, setOrientacion] = useState('');
   const [cotaMin, setCotaMin] = useState('');
@@ -106,6 +162,248 @@ export function EquipoAdminView({
   const [notas, setNotas] = useState('');
   const [savingLote, setSavingLote] = useState(false);
   const [loteStatusMsg, setLoteStatusMsg] = useState<string | null>(null);
+
+  const [loteStatusIsError, setLoteStatusIsError] = useState(false);
+
+  // Correlative Roles modal & state
+  interface CorrelativeItem {
+    numero_lote: string;
+    rol_actual: string;
+    nuevo_rol: string;
+  }
+  const [correlativeModalOpen, setCorrelativeModalOpen] = useState(false);
+  const [correlativeItems, setCorrelativeItems] = useState<CorrelativeItem[]>([]);
+  const [correlativeError, setCorrelativeError] = useState<string | null>(null);
+  const [correlativeInlineError, setCorrelativeInlineError] = useState<string | null>(null);
+  const [correlativeSaving, setCorrelativeSaving] = useState(false);
+
+  const handleStartCorrelative = () => {
+    setLoteStatusMsg(null);
+    setLoteStatusIsError(false);
+    setCorrelativeError(null);
+    setCorrelativeInlineError(null);
+    const clean = rolSii.trim();
+    if (!clean) {
+      setCorrelativeInlineError(
+        'Ingresa primero un Rol SII en la parcela actual (ejemplo: 1140-367).'
+      );
+      return;
+    }
+
+    let prefix = '';
+    let startNum = NaN;
+    let padLength = 0;
+
+    if (clean.includes('-')) {
+      const dashIdx = clean.lastIndexOf('-');
+      prefix = clean.slice(0, dashIdx + 1);
+      const numPart = clean.slice(dashIdx + 1).trim();
+      if (prefix.slice(0, -1).trim().length > 0 && /^\d+$/.test(numPart)) {
+        startNum = parseInt(numPart, 10);
+        padLength = numPart.length;
+      }
+    } else {
+      const match = clean.match(/^(.*?)(\d+)$/);
+      if (match && match[1].trim().length > 0) {
+        prefix = match[1];
+        startNum = parseInt(match[2], 10);
+        padLength = match[2].length;
+      }
+    }
+
+    if (Number.isNaN(startNum) || !prefix) {
+      setCorrelativeInlineError(
+        'El Rol SII debe incluir un prefijo antes del guion y un número correlativo (ejemplo: 1140-367).'
+      );
+      return;
+    }
+
+    const sortedLotes = [...lotes].sort((a, b) =>
+      a.numero_lote.localeCompare(b.numero_lote, 'es', { numeric: true })
+    );
+
+    const curIdx = sortedLotes.findIndex((l) => l.numero_lote === selectedLote);
+    if (curIdx === -1) return;
+
+    const subsequent = sortedLotes.slice(curIdx + 1);
+    if (subsequent.length === 0) {
+      setCorrelativeInlineError(
+        `La Parcela #${selectedLote} es la última de la lista. No hay parcelas siguientes para autocompletar.`
+      );
+      return;
+    }
+
+    const items: CorrelativeItem[] = subsequent.map((lote, idx) => {
+      const nextNum = startNum + (idx + 1);
+      const formattedNum = String(nextNum).padStart(padLength, '0');
+      return {
+        numero_lote: lote.numero_lote,
+        rol_actual: lote.rol_sii || 'Sin rol',
+        nuevo_rol: `${prefix}${formattedNum}`,
+      };
+    });
+
+    setCorrelativeItems(items);
+    setCorrelativeModalOpen(true);
+  };
+
+  const handleConfirmCorrelatives = async () => {
+    if (correlativeItems.length === 0) return;
+    setCorrelativeSaving(true);
+    setCorrelativeError(null);
+    try {
+      const updates = [
+        { numero_lote: selectedLote, patch: { rol_sii: rolSii.trim() } },
+        ...correlativeItems.map((it) => ({
+          numero_lote: it.numero_lote,
+          patch: { rol_sii: it.nuevo_rol },
+        })),
+      ];
+
+      if (onBatchUpdateLotes) {
+        await onBatchUpdateLotes(updates);
+      } else {
+        for (const u of updates) {
+          await onSaveLote(u.numero_lote, u.patch);
+        }
+      }
+
+      setCorrelativeModalOpen(false);
+      setLoteStatusIsError(false);
+      setLoteStatusMsg(
+        `Se autocompletaron y sincronizaron ${correlativeItems.length} roles correlativos exitosamente (desde ${correlativeItems[0].nuevo_rol} hasta ${correlativeItems[correlativeItems.length - 1].nuevo_rol}).`
+      );
+    } catch (err) {
+      setCorrelativeError(
+        err instanceof Error ? err.message : 'Error al sincronizar roles correlativos.'
+      );
+    } finally {
+      setCorrelativeSaving(false);
+    }
+  };
+
+  // Proportional UF/m² pricing modal & state
+  const [proportionalModalOpen, setProportionalModalOpen] = useState(false);
+  const [proportionalScope, setProportionalScope] = useState<'all' | 'available'>('all');
+  const [proportionalRateUfM2, setProportionalRateUfM2] = useState<number>(0);
+  const [proportionalBaseUf, setProportionalBaseUf] = useState<number>(0);
+  const [proportionalBaseM2, setProportionalBaseM2] = useState<number>(0);
+  const [proportionalInlineError, setProportionalInlineError] = useState<string | null>(null);
+  const [proportionalError, setProportionalError] = useState<string | null>(null);
+  const [proportionalSaving, setProportionalSaving] = useState(false);
+
+  const handleStartProportionalPricing = () => {
+    setLoteStatusMsg(null);
+    setLoteStatusIsError(false);
+    setProportionalError(null);
+    setProportionalInlineError(null);
+
+    const parsedUf = Number(precioUf);
+    const parsedM2 = parseSurfaceDecimal(superficie);
+    const currentLotRecord = lotes.find((l) => l.numero_lote === selectedLote);
+    const effectiveM2 =
+      Number.isFinite(parsedM2) && parsedM2 > 0
+        ? parsedM2
+        : Number(currentLotRecord?.superficie_m2 ?? 0);
+
+    if (!Number.isFinite(parsedUf) || parsedUf <= 0) {
+      setProportionalInlineError(
+        'Ingresa un Precio UF mayor a 0 en la parcela actual para calcular la tarifa UF/m².'
+      );
+      return;
+    }
+
+    if (!Number.isFinite(effectiveM2) || effectiveM2 <= 0) {
+      setProportionalInlineError(
+        'La parcela actual debe tener una Superficie Total mayor a 0 m².'
+      );
+      return;
+    }
+
+    const rate = parsedUf / effectiveM2;
+    setProportionalRateUfM2(rate);
+    setProportionalBaseUf(parsedUf);
+    setProportionalBaseM2(effectiveM2);
+    setProportionalScope('all');
+    setProportionalModalOpen(true);
+  };
+
+  const proportionalTargetLotes = lotes
+    .filter((l) => {
+      if (proportionalScope === 'available' && l.estado !== 'Disponible') return false;
+      const m2 =
+        l.numero_lote === selectedLote && proportionalBaseM2 > 0
+          ? proportionalBaseM2
+          : Number(l.superficie_m2 ?? 0);
+      return Number.isFinite(m2) && m2 > 0;
+    })
+    .sort((a, b) => a.numero_lote.localeCompare(b.numero_lote, 'es', { numeric: true }));
+
+  const proportionalPreviewItems = proportionalTargetLotes.map((l) => {
+    const m2 =
+      l.numero_lote === selectedLote && proportionalBaseM2 > 0
+        ? proportionalBaseM2
+        : roundTo2Decimals(Number(l.superficie_m2 ?? 0));
+    const nuevoUf =
+      l.numero_lote === selectedLote
+        ? roundTo2Decimals(proportionalBaseUf)
+        : roundTo2Decimals(m2 * proportionalRateUfM2);
+    const nuevoClp = Math.round(nuevoUf * activeUfRate);
+    const nuevoUsd = Math.round(nuevoClp / activeDolarRate);
+    return {
+      numero_lote: l.numero_lote,
+      estado: l.estado,
+      superficie_m2: m2,
+      precio_uf_anterior: l.precio_uf,
+      nuevo_uf: nuevoUf,
+      nuevo_clp: nuevoClp,
+      nuevo_usd: nuevoUsd,
+    };
+  });
+
+  const handleConfirmProportionalPricing = async () => {
+    if (proportionalPreviewItems.length === 0) return;
+    setProportionalSaving(true);
+    setProportionalError(null);
+    try {
+      const updates = proportionalPreviewItems.map((item) => ({
+        numero_lote: item.numero_lote,
+        patch: {
+          precio_uf: item.nuevo_uf,
+          precio_clp: item.nuevo_clp,
+          precio_modo_master: 'uf' as const,
+        },
+      }));
+
+      if (onBatchUpdateLotes) {
+        await onBatchUpdateLotes(updates);
+      } else {
+        for (const u of updates) {
+          await onSaveLote(u.numero_lote, u.patch);
+        }
+      }
+
+      setProportionalModalOpen(false);
+      setLoteStatusIsError(false);
+      const formattedRate = proportionalRateUfM2.toLocaleString('es-CL', {
+        minimumFractionDigits: 4,
+        maximumFractionDigits: 4,
+      });
+      setLoteStatusMsg(
+        `Tarifa ${formattedRate} UF/m² aplicada a ${updates.length} ${
+          updates.length === 1 ? 'parcela' : 'parcelas'
+        } (${proportionalScope === 'available' ? 'solo disponibles' : 'todas'}) y sincronizada con Cloudflare D1.`
+      );
+    } catch (err) {
+      setProportionalError(
+        err instanceof Error
+          ? err.message
+          : 'Error al aplicar la valorización proporcional por m².'
+      );
+    } finally {
+      setProportionalSaving(false);
+    }
+  };
 
   // Avance de Obra form state
   const [editingAvanceId, setEditingAvanceId] = useState<string | null>(
@@ -122,10 +420,17 @@ export function EquipoAdminView({
   const avanceFileInputRef = useRef<HTMLInputElement | null>(null);
 
   // Project config form state
+  const DEFAULT_MARQUEE =
+    'Preventa Exclusiva · Parcelas desde 5.000 m² · Rol Propio Individual · Alto Ramírez, Pichilemu';
+  const DEFAULT_HERO_IMG = '/src/assets/images/hero_pichilemu_coast_1797440650210.jpg';
   const [brandName, setBrandName] = useState(config.brand_name);
   const [brandSubtitle, setBrandSubtitle] = useState(config.brand_subtitle);
   const [whatsappNumber, setWhatsappNumber] = useState(config.whatsapp_number);
   const [projectLegal, setProjectLegal] = useState(config.project_legal);
+  const [marqueeText, setMarqueeText] = useState(config.marquee_text || DEFAULT_MARQUEE);
+  const [heroImageUrl, setHeroImageUrl] = useState(config.hero_image_url || DEFAULT_HERO_IMG);
+  const [uploadingHeroImg, setUploadingHeroImg] = useState(false);
+  const heroFileInputRef = useRef<HTMLInputElement | null>(null);
   const [costEscritura, setCostEscritura] = useState(String(config.cost_escritura));
   const [costAgua, setCostAgua] = useState(String(config.cost_agua));
   const [costFosa, setCostFosa] = useState(String(config.cost_fosa));
@@ -133,14 +438,38 @@ export function EquipoAdminView({
   const [savingConfig, setSavingConfig] = useState(false);
   const [configMsg, setConfigMsg] = useState<string | null>(null);
 
+  useEffect(() => {
+    setBrandName(config.brand_name);
+    setBrandSubtitle(config.brand_subtitle);
+    setWhatsappNumber(config.whatsapp_number);
+    setProjectLegal(config.project_legal);
+    setMarqueeText(config.marquee_text || DEFAULT_MARQUEE);
+    setHeroImageUrl(config.hero_image_url || DEFAULT_HERO_IMG);
+    setCostEscritura(String(config.cost_escritura));
+    setCostAgua(String(config.cost_agua));
+    setCostFosa(String(config.cost_fosa));
+    setCostCerco(String(config.cost_cerco));
+  }, [config]);
+
   // GeoJSON upload state
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [uploadMsg, setUploadMsg] = useState<string | null>(null);
   const [uploadErr, setUploadErr] = useState<string | null>(null);
 
-  // Leads state
+  // Leads & Sellers Referral state
   const [leads, setLeads] = useState<ConsultaRecord[]>([]);
   const [leadsError, setLeadsError] = useState<string | null>(null);
+  const [leadSellerFilter, setLeadSellerFilter] = useState<string>('todos');
+  const [teamUsers, setTeamUsers] = useState<AdminUser[]>([]);
+  const [copiedSellerEmail, setCopiedSellerEmail] = useState<string | null>(null);
+  const [newSellerNombre, setNewSellerNombre] = useState('');
+  const [newSellerEmail, setNewSellerEmail] = useState('');
+  const [newSellerPassword, setNewSellerPassword] = useState('');
+  const [newSellerRol, setNewSellerRol] = useState<'vendedor' | 'admin'>('vendedor');
+  const [creatingSeller, setCreatingSeller] = useState(false);
+  const [sellerMsg, setSellerMsg] = useState<string | null>(null);
+  const [sellerErr, setSellerErr] = useState<string | null>(null);
+  const [releasingLote, setReleasingLote] = useState<string | null>(null);
 
   useEffect(() => {
     let active = true;
@@ -150,13 +479,23 @@ export function EquipoAdminView({
       cache: 'no-store',
     })
       .then((r) => r.json())
-      .then((data: { authenticated?: boolean; needsSetup?: boolean; user?: AdminUser | null }) => {
-        if (!active) return;
-        setNeedsSetup(Boolean(data.needsSetup));
-        if (!data.authenticated && authToken) {
-          onLogout();
+      .then(
+        (data: {
+          authenticated?: boolean;
+          needsSetup?: boolean;
+          user?: AdminUser | null;
+          users?: AdminUser[];
+        }) => {
+          if (!active) return;
+          setNeedsSetup(Boolean(data.needsSetup));
+          if (data.authenticated && Array.isArray(data.users)) {
+            setTeamUsers(data.users);
+          }
+          if (!data.authenticated && authToken) {
+            onLogout();
+          }
         }
-      })
+      )
       .catch(() => {
         if (!active) return;
         setNeedsSetup(false);
@@ -178,7 +517,15 @@ export function EquipoAdminView({
     setEstado(current.estado);
     setPrecioClp(String(current.precio_clp));
     setPrecioUf(String(current.precio_uf));
-    setSuperficie(String(current.superficie_m2));
+    setPrecioModoMaster(current.precio_modo_master || 'uf');
+    const totalM2 = roundTo2Decimals(Number(current.superficie_m2 ?? 0));
+    const servM2 = Math.max(0, roundTo2Decimals(Number(current.superficie_servidumbre_m2 ?? 0)));
+    const utilM2 = Number.isFinite(Number(current.superficie_util_m2))
+      ? Math.max(0, roundTo2Decimals(Number(current.superficie_util_m2)))
+      : Math.max(0, roundTo2Decimals(totalM2 - servM2));
+    setSuperficie(formatDecimalForInput(totalM2));
+    setSuperficieServidumbre(formatDecimalForInput(servM2));
+    setSuperficieUtil(formatDecimalForInput(utilM2));
     setTopografia(current.topografia);
     setOrientacion(current.orientacion);
     setCotaMin(String(current.cota_min_m));
@@ -255,13 +602,37 @@ export function EquipoAdminView({
     e.preventDefault();
     setSavingLote(true);
     setLoteStatusMsg(null);
+    setLoteStatusIsError(false);
+    setCorrelativeInlineError(null);
     try {
+      const parsedTotal = parseSurfaceDecimal(superficie);
+      const parsedServRaw = parseSurfaceDecimal(superficieServidumbre);
+      const parsedUtilRaw = parseSurfaceDecimal(superficieUtil);
+
+      if (!Number.isFinite(parsedTotal) || parsedTotal <= 0) {
+        throw new Error('Ingresa una Superficie Total válida (mayor a 0).');
+      }
+      if (superficieServidumbre.trim() !== '' && (!Number.isFinite(parsedServRaw) || parsedServRaw < 0)) {
+        throw new Error('Ingresa una Superficie de Servidumbre válida (0 o mayor).');
+      }
+      if (superficieUtil.trim() !== '' && (!Number.isFinite(parsedUtilRaw) || parsedUtilRaw < 0)) {
+        throw new Error('Ingresa una Superficie Útil válida (0 o mayor).');
+      }
+
+      const finalServ = Number.isFinite(parsedServRaw) ? Math.max(0, parsedServRaw) : 0;
+      const finalUtil = Number.isFinite(parsedUtilRaw)
+        ? Math.max(0, parsedUtilRaw)
+        : Math.max(0, roundTo2Decimals(parsedTotal - finalServ));
+
       await onSaveLote(selectedLote, {
         rol_sii: rolSii,
         estado,
         precio_clp: Number(precioClp),
         precio_uf: Number(precioUf),
-        superficie_m2: Number(superficie),
+        precio_modo_master: precioModoMaster,
+        superficie_m2: parsedTotal,
+        superficie_servidumbre_m2: finalServ,
+        superficie_util_m2: finalUtil,
         topografia,
         orientacion,
         cota_min_m: Number(cotaMin),
@@ -269,11 +640,90 @@ export function EquipoAdminView({
         pendiente_pct: Number(pendiente),
         notas,
       });
+      setLoteStatusIsError(false);
       setLoteStatusMsg(`Parcela #${selectedLote} guardada vía /api/admin/actualizar.`);
     } catch (err) {
+      setLoteStatusIsError(true);
       setLoteStatusMsg(err instanceof Error ? err.message : 'Error al guardar cambios.');
     } finally {
       setSavingLote(false);
+    }
+  };
+
+  const handleReleaseReservation = async (numeroLote: string) => {
+    setReleasingLote(numeroLote);
+    setLoteStatusMsg(null);
+    setLoteStatusIsError(false);
+    try {
+      await onSaveLote(numeroLote, { estado: 'Disponible', fecha_reserva: null });
+      if (selectedLote === numeroLote) {
+        setEstado('Disponible');
+      }
+      setLoteStatusMsg(`Reserva de Parcela #${numeroLote} liberada a Disponible.`);
+    } catch (err) {
+      setLoteStatusIsError(true);
+      setLoteStatusMsg(
+        err instanceof Error ? err.message : 'No se pudo liberar la reserva.'
+      );
+    } finally {
+      setReleasingLote(null);
+    }
+  };
+
+  const handleCopyReferralLink = async (email: string) => {
+    const link = buildSellerReferralLink(email);
+    setSellerErr(null);
+    try {
+      await navigator.clipboard.writeText(link);
+      setCopiedSellerEmail(email);
+      setTimeout(() => {
+        setCopiedSellerEmail((prev) => (prev === email ? null : prev));
+      }, 2600);
+    } catch {
+      setSellerMsg(`Copia este enlace manualmente: ${link}`);
+    }
+  };
+
+  const handleCreateSellerSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!authToken) return;
+    setCreatingSeller(true);
+    setSellerErr(null);
+    setSellerMsg(null);
+    try {
+      const res = await fetch('/api/admin/me', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${authToken}`,
+        },
+        body: JSON.stringify({
+          action: 'create_user',
+          nombre: newSellerNombre.trim(),
+          email: newSellerEmail.trim().toLowerCase(),
+          password: newSellerPassword,
+          rol: newSellerRol,
+        }),
+      });
+      const data = (await res.json()) as {
+        ok?: boolean;
+        users?: AdminUser[];
+        error?: string;
+      };
+      if (!res.ok || !data.ok) {
+        throw new Error(data.error || 'No se pudo registrar el vendedor.');
+      }
+      if (Array.isArray(data.users)) {
+        setTeamUsers(data.users);
+      }
+      setNewSellerNombre('');
+      setNewSellerEmail('');
+      setNewSellerPassword('');
+      setSellerMsg('Usuario registrado y enlace de referido habilitado.');
+    } catch (err) {
+      setSellerErr(err instanceof Error ? err.message : 'Error al registrar usuario.');
+    } finally {
+      setCreatingSeller(false);
     }
   };
 
@@ -339,6 +789,25 @@ export function EquipoAdminView({
     }
   };
 
+  const handleHeroImageFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setUploadingHeroImg(true);
+    setConfigMsg(null);
+    try {
+      const uploadedUrl = await onUploadAvanceMedia(file);
+      setHeroImageUrl(uploadedUrl);
+      setConfigMsg(
+        'Fotografía de portada subida a R2. Haz clic en "Guardar Configuración" para publicarla.'
+      );
+    } catch (err) {
+      setConfigMsg(err instanceof Error ? err.message : 'No se pudo subir la imagen de portada.');
+    } finally {
+      setUploadingHeroImg(false);
+      if (heroFileInputRef.current) heroFileInputRef.current.value = '';
+    }
+  };
+
   const handleSaveConfigSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setSavingConfig(true);
@@ -349,6 +818,8 @@ export function EquipoAdminView({
         brand_subtitle: brandSubtitle,
         whatsapp_number: whatsappNumber,
         project_legal: projectLegal,
+        marquee_text: marqueeText,
+        hero_image_url: heroImageUrl,
         cost_escritura: Number(costEscritura),
         cost_agua: Number(costAgua),
         cost_fosa: Number(costFosa),
@@ -524,9 +995,10 @@ export function EquipoAdminView({
                 ['lotes', 'Lotes y Precios'],
                 ['avances', 'Avance de Obra'],
                 ['dxf', 'Importar Plano CAD (.DXF)'],
+                ['editor', 'Editor Manual de Plano'],
                 ['geojson', 'Polígonos GeoJSON'],
                 ['config', 'Marca y Llave en Mano'],
-                ['consultas', 'Leads Recibidos'],
+                ['consultas', 'Leads y Referidos'],
               ] as const
             ).map(([id, label]) => (
               <button
@@ -544,46 +1016,155 @@ export function EquipoAdminView({
             ))}
           </div>
 
-          {activeTab === 'lotes' && (
-            <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+          {activeTab === 'lotes' && (() => {
+            const expiredReservations = lotes.filter((l) => getReservationStatus(l).expired);
+            const currentLoteRecord = lotes.find((l) => l.numero_lote === selectedLote);
+            const currentResStatus = currentLoteRecord
+              ? getReservationStatus(currentLoteRecord)
+              : null;
+
+            return (
+            <div className="space-y-6">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <h2 className="font-display text-base font-bold text-zinc-900">
+                    Resumen Financiero, Inventario y Precios
+                  </h2>
+                  <p className="text-xs text-zinc-500">
+                    Gestión centralizada con vencimiento automático de reservas (72h) y exportación a Excel.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() =>
+                    exportInventarioExcelCsv(
+                      lotes,
+                      activeUfRate,
+                      activeDolarRate,
+                      config.brand_name
+                    )
+                  }
+                  className="inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold text-white bg-[#2D6A4F] hover:bg-[#1B4332] rounded-lg shadow-xs transition-colors cursor-pointer"
+                >
+                  <FileSpreadsheet className="w-4 h-4" aria-hidden="true" />
+                  <span>📊 Exportar Sábana Excel (.CSV)</span>
+                </button>
+              </div>
+
+              {expiredReservations.length > 0 && (
+                <div className="rounded-xl border border-red-300 bg-red-50 p-4 space-y-3">
+                  <div className="flex items-center gap-2 text-red-900 font-semibold text-sm">
+                    <AlertTriangle className="w-4 h-4 text-red-600 shrink-0" aria-hidden="true" />
+                    <span>
+                      ⚠️ Reserva Vencida (+72h): {expiredReservations.length}{' '}
+                      {expiredReservations.length === 1
+                        ? 'parcela excedió el plazo de reserva'
+                        : 'parcelas excedieron el plazo de reserva'}
+                    </span>
+                  </div>
+                  <div className="flex flex-wrap gap-2">
+                    {expiredReservations.map((exp) => (
+                      <div
+                        key={exp.numero_lote}
+                        className="inline-flex items-center gap-2.5 bg-white border border-red-200 rounded-lg px-3 py-1.5 text-xs"
+                      >
+                        <span className="font-semibold text-zinc-900">
+                          Parcela #{exp.numero_lote}
+                        </span>
+                        <span className="text-red-700 font-medium">⚠️ +72h</span>
+                        <button
+                          type="button"
+                          onClick={() => handleReleaseReservation(exp.numero_lote)}
+                          disabled={releasingLote === exp.numero_lote}
+                          className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-semibold text-white bg-red-600 hover:bg-red-700 disabled:opacity-60 rounded-md transition-colors cursor-pointer"
+                        >
+                          <Unlock className="w-3 h-3" aria-hidden="true" />
+                          <span>
+                            {releasingLote === exp.numero_lote ? 'Liberando...' : 'Liberar Reserva'}
+                          </span>
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              <FinancialSummaryBar
+                lotes={lotes}
+                ufRate={activeUfRate}
+                dolarRate={activeDolarRate}
+              />
+
+              <PdfSurfacesImporterCard
+                lotes={lotes}
+                onBatchUpdateLotes={onBatchUpdateLotes}
+                onSaveLote={onSaveLote}
+              />
+
+              <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
               <div className="lg:col-span-4 rounded-xl border border-zinc-200 bg-white overflow-hidden">
                 <div className="px-4 py-3 border-b border-zinc-200 bg-zinc-50 text-xs font-semibold text-zinc-600">
                   Selecciona una parcela
                 </div>
                 <div className="divide-y divide-zinc-200">
-                  {lotes.map((l) => (
+                  {lotes.map((l) => {
+                    const resStatus = getReservationStatus(l);
+                    return (
                     <button
                       key={l.numero_lote}
                       type="button"
                       onClick={() => {
                         setSelectedLote(l.numero_lote);
                         setLoteStatusMsg(null);
+                        setLoteStatusIsError(false);
+                        setCorrelativeInlineError(null);
                       }}
-                      className={`w-full px-4 py-3 text-left flex items-center justify-between transition-colors cursor-pointer ${
+                      className={`w-full px-4 py-3 text-left flex items-center justify-between gap-2 transition-colors cursor-pointer ${
                         l.numero_lote === selectedLote ? 'bg-emerald-50' : 'hover:bg-zinc-50'
                       }`}
                     >
-                      <div>
+                      <div className="min-w-0">
                         <p className="font-display text-sm font-semibold text-zinc-900">
-                          Parcela #{l.numero_lote}
+                          Parcela #{l.numero_lote}{' '}
+                          <span className="text-xs font-normal font-mono-nums text-zinc-500">
+                            · Rol {l.rol_sii}
+                          </span>
                         </p>
                         <p className="text-xs text-zinc-500 font-mono-nums">
-                          {formatSquareMeters(l.superficie_m2)} · {formatCLP(l.precio_clp)}
+                          {formatSquareMeters(l.superficie_m2)} (Útil{' '}
+                          {formatSquareMeters(
+                            Number.isFinite(l.superficie_util_m2)
+                              ? l.superficie_util_m2
+                              : Math.max(0, l.superficie_m2 - (l.superficie_servidumbre_m2 ?? 0))
+                          )}
+                          ) · {formatCLP(l.precio_clp)}
                         </p>
+                        {resStatus.isReserved && (
+                          <p
+                            className={`text-[11px] font-semibold mt-0.5 ${
+                              resStatus.expired ? 'text-red-700' : 'text-amber-700'
+                            }`}
+                          >
+                            {resStatus.remainingLabel}
+                          </p>
+                        )}
                       </div>
                       <span
-                        className={`text-xs font-semibold ${
+                        className={`text-xs font-semibold shrink-0 ${
                           l.estado === 'Disponible'
                             ? 'text-emerald-700'
                             : l.estado === 'Reservado'
-                            ? 'text-amber-700'
+                            ? resStatus.expired
+                              ? 'text-red-700'
+                              : 'text-amber-700'
                             : 'text-red-700'
                         }`}
                       >
                         {l.estado}
                       </span>
                     </button>
-                  ))}
+                    );
+                  })}
                 </div>
               </div>
 
@@ -592,9 +1173,38 @@ export function EquipoAdminView({
                 className="lg:col-span-8 rounded-xl border border-zinc-200 bg-white p-6 space-y-5"
               >
                 <div className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-zinc-200">
-                  <h2 className="font-display text-lg font-bold text-zinc-900">
-                    Editar Parcela #{selectedLote}
-                  </h2>
+                  <div>
+                    <h2 className="font-display text-lg font-bold text-zinc-900">
+                      Editar Parcela #{selectedLote}
+                    </h2>
+                    {currentResStatus?.isReserved && (
+                      <div className="mt-1 flex flex-wrap items-center gap-2">
+                        <span
+                          className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-xs font-semibold ${
+                            currentResStatus.expired
+                              ? 'bg-red-100 text-red-800 border border-red-200'
+                              : 'bg-amber-100 text-amber-800 border border-amber-200'
+                          }`}
+                        >
+                          <Clock className="w-3 h-3" aria-hidden="true" />
+                          <span>{currentResStatus.remainingLabel}</span>
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => handleReleaseReservation(selectedLote)}
+                          disabled={releasingLote === selectedLote}
+                          className="inline-flex items-center gap-1 px-2.5 py-0.5 text-xs font-semibold text-white bg-red-600 hover:bg-red-700 disabled:opacity-60 rounded-md transition-colors cursor-pointer"
+                        >
+                          <Unlock className="w-3 h-3" aria-hidden="true" />
+                          <span>
+                            {releasingLote === selectedLote
+                              ? 'Liberando...'
+                              : 'Liberar a Disponible'}
+                          </span>
+                        </button>
+                      </div>
+                    )}
+                  </div>
                   <div className="flex gap-1 p-1 bg-zinc-100 rounded-lg border border-zinc-200">
                     {ESTADOS.map((opt) => (
                       <button
@@ -613,55 +1223,183 @@ export function EquipoAdminView({
                   </div>
                 </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-zinc-50 p-3 rounded-lg border border-zinc-200">
                   <div>
-                    <label className="block text-xs font-medium text-zinc-700 mb-1">Rol SII</label>
+                    <span className="text-xs font-semibold text-zinc-900">Moneda Maestra del Lote</span>
+                    <p className="text-[11px] text-zinc-500">
+                      {precioModoMaster === 'uf'
+                        ? 'Fijado en UF: el valor en CLP y USD se recalcula cada día según la UF del Banco Central.'
+                        : 'Fijado en CLP: el valor maestro en pesos se mantiene fijo y la UF es referencial.'}
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <span className="text-[11px] text-zinc-500 hidden sm:inline">
+                      ≈ {formatUSD(Math.round(Number(precioClp || 0) / activeDolarRate))} USD
+                    </span>
+                    <div className="flex gap-1 p-1 bg-zinc-200/80 rounded-lg">
+                      <button
+                        type="button"
+                        onClick={() => setPrecioModoMaster('uf')}
+                        className={`px-3 py-1 text-xs font-semibold rounded-md transition-colors cursor-pointer ${
+                          precioModoMaster === 'uf'
+                            ? 'bg-[#2D6A4F] text-white shadow-xs'
+                            : 'text-zinc-700 hover:text-zinc-900'
+                        }`}
+                      >
+                        Maestro UF
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setPrecioModoMaster('clp')}
+                        className={`px-3 py-1 text-xs font-semibold rounded-md transition-colors cursor-pointer ${
+                          precioModoMaster === 'clp'
+                            ? 'bg-[#2D6A4F] text-white shadow-xs'
+                            : 'text-zinc-700 hover:text-zinc-900'
+                        }`}
+                      >
+                        Maestro CLP ($)
+                      </button>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                  <div className="space-y-1.5">
+                    <label className="block text-xs font-medium text-zinc-700">Rol SII</label>
                     <input
                       type="text"
                       value={rolSii}
-                      onChange={(e) => setRolSii(e.target.value)}
+                      onChange={(e) => {
+                        setRolSii(e.target.value);
+                        if (correlativeInlineError) setCorrelativeInlineError(null);
+                      }}
+                      placeholder="Ej. 1140-367"
                       className="w-full px-3 py-2 text-sm font-mono-nums border border-zinc-300 rounded-lg"
                       required
                     />
+                    <button
+                      type="button"
+                      onClick={handleStartCorrelative}
+                      title="Autocompletar roles correlativos siguientes a partir del Rol actual"
+                      className="w-full inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 text-[11px] font-semibold text-[#2D6A4F] bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 rounded-lg transition-colors cursor-pointer text-center"
+                    >
+                      <ListOrdered className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                      <span>Autocompletar roles correlativos siguientes</span>
+                    </button>
+                    {correlativeInlineError && (
+                      <p className="text-[11px] font-medium text-red-700 leading-snug">
+                        {correlativeInlineError}
+                      </p>
+                    )}
                   </div>
                   <div>
                     <label className="block text-xs font-medium text-zinc-700 mb-1">
-                      Precio CLP
+                      Precio CLP ($) {precioModoMaster === 'clp' ? '· (Maestro)' : '· (Calculado)'}
                     </label>
                     <input
                       type="number"
                       min={0}
-                      step={100000}
+                      step="1"
                       value={precioClp}
-                      onChange={(e) => setPrecioClp(e.target.value)}
-                      className="w-full px-3 py-2 text-sm font-mono-nums border border-zinc-300 rounded-lg"
+                      onChange={(e) => handleClpChange(e.target.value)}
+                      className={`w-full px-3 py-2 text-sm font-mono-nums border rounded-lg ${
+                        precioModoMaster === 'clp' ? 'border-[#2D6A4F] bg-emerald-50/30 font-semibold' : 'border-zinc-300'
+                      }`}
                       required
                     />
                   </div>
-                  <div>
+                  <div className="space-y-1.5">
                     <label className="block text-xs font-medium text-zinc-700 mb-1">
-                      Referencia UF
+                      Precio UF {precioModoMaster === 'uf' ? '· (Maestro)' : '· (Calculado)'}
                     </label>
                     <input
                       type="number"
                       min={0}
-                      step={0.5}
+                      step="0.01"
                       value={precioUf}
-                      onChange={(e) => setPrecioUf(e.target.value)}
+                      onChange={(e) => {
+                        handleUfChange(e.target.value);
+                        if (proportionalInlineError) setProportionalInlineError(null);
+                      }}
+                      className={`w-full px-3 py-2 text-sm font-mono-nums border rounded-lg ${
+                        precioModoMaster === 'uf' ? 'border-[#2D6A4F] bg-emerald-50/30 font-semibold' : 'border-zinc-300'
+                      }`}
+                      required
+                    />
+                    <button
+                      type="button"
+                      onClick={handleStartProportionalPricing}
+                      title="Calcular tarifa UF/m² de esta parcela y aplicarla proporcionalmente"
+                      className="w-full inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 text-[11px] font-semibold text-[#2D6A4F] bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 rounded-lg transition-colors cursor-pointer text-center"
+                    >
+                      <Calculator className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                      <span>Aplicar tarifa UF/m² a todas las parcelas</span>
+                    </button>
+                    {proportionalInlineError && (
+                      <p className="text-[11px] font-medium text-red-700 leading-snug">
+                        {proportionalInlineError}
+                      </p>
+                    )}
+                  </div>
+                  <div>
+                    <label className="block text-xs font-medium text-zinc-700 mb-1">
+                      Superficie Total (m²)
+                    </label>
+                    <input
+                      type="text"
+                      inputMode="decimal"
+                      placeholder="Ej. 5000 o 642,2"
+                      value={superficie}
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        setSuperficie(val);
+                        const parsedTotal = parseSurfaceDecimal(val);
+                        const parsedServ = parseSurfaceDecimal(superficieServidumbre);
+                        const totalNum = Number.isFinite(parsedTotal) ? parsedTotal : 0;
+                        const servNum = Number.isFinite(parsedServ) ? Math.max(0, parsedServ) : 0;
+                        setSuperficieUtil(
+                          formatDecimalForInput(Math.max(0, roundTo2Decimals(totalNum - servNum)))
+                        );
+                      }}
                       className="w-full px-3 py-2 text-sm font-mono-nums border border-zinc-300 rounded-lg"
                       required
                     />
                   </div>
                   <div>
                     <label className="block text-xs font-medium text-zinc-700 mb-1">
-                      Superficie (m²)
+                      Superficie de Servidumbre (m²)
                     </label>
                     <input
-                      type="number"
-                      min={100}
-                      value={superficie}
-                      onChange={(e) => setSuperficie(e.target.value)}
+                      type="text"
+                      inputMode="decimal"
+                      placeholder="Ej. 0 o 642,2"
+                      value={superficieServidumbre}
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        setSuperficieServidumbre(val);
+                        const parsedTotal = parseSurfaceDecimal(superficie);
+                        const parsedServ = parseSurfaceDecimal(val);
+                        const totalNum = Number.isFinite(parsedTotal) ? parsedTotal : 0;
+                        const servNum = Number.isFinite(parsedServ) ? Math.max(0, parsedServ) : 0;
+                        setSuperficieUtil(
+                          formatDecimalForInput(Math.max(0, roundTo2Decimals(totalNum - servNum)))
+                        );
+                      }}
                       className="w-full px-3 py-2 text-sm font-mono-nums border border-zinc-300 rounded-lg"
+                      required
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-medium text-zinc-700 mb-1">
+                      Superficie Útil (m²) · Auto (Total - Serv.)
+                    </label>
+                    <input
+                      type="text"
+                      inputMode="decimal"
+                      placeholder="Ej. 4357,8"
+                      value={superficieUtil}
+                      onChange={(e) => setSuperficieUtil(e.target.value)}
+                      className="w-full px-3 py-2 text-sm font-mono-nums font-semibold text-[#2D6A4F] bg-emerald-50/40 border border-emerald-300 rounded-lg"
                       required
                     />
                   </div>
@@ -751,12 +1489,20 @@ export function EquipoAdminView({
                     <span>{savingLote ? 'Guardando...' : 'Guardar Cambios'}</span>
                   </button>
                   {loteStatusMsg && (
-                    <p className="text-xs font-medium text-emerald-800">{loteStatusMsg}</p>
+                    <p
+                      className={`text-xs font-medium ${
+                        loteStatusIsError ? 'text-red-700' : 'text-emerald-800'
+                      }`}
+                    >
+                      {loteStatusMsg}
+                    </p>
                   )}
                 </div>
               </form>
+              </div>
             </div>
-          )}
+            );
+          })()}
 
           {activeTab === 'avances' && (
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
@@ -971,6 +1717,14 @@ export function EquipoAdminView({
 
           {activeTab === 'dxf' && <CadDxfImporterTab onPublishGeoJson={onUploadGeoJson} />}
 
+          {activeTab === 'editor' && (
+            <ManualPlanEditorTab
+              geojson={geojson}
+              lotes={lotes}
+              onPublishGeoJson={onUploadGeoJson}
+            />
+          )}
+
           {activeTab === 'config' && (
             <div className="space-y-6 max-w-3xl">
               <div className="rounded-xl border border-zinc-200 bg-white p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
@@ -1116,6 +1870,92 @@ export function EquipoAdminView({
                 </div>
               </div>
 
+              <div className="pt-4 border-t border-zinc-200 space-y-4">
+                <div>
+                  <h3 className="font-display text-sm font-bold text-zinc-900">
+                    Portada Editorial (Hero) y Cinta Superior Móvil
+                  </h3>
+                  <p className="text-xs text-zinc-500 mt-0.5">
+                    Personaliza el mensaje promocional de la cinta animada superior y la fotografía aérea de portada.
+                  </p>
+                </div>
+
+                <div>
+                  <label
+                    htmlFor="config-marquee-text"
+                    className="block text-xs font-medium text-zinc-700 mb-1"
+                  >
+                    Texto de la Cinta Superior Móvil (Marquee)
+                  </label>
+                  <input
+                    id="config-marquee-text"
+                    type="text"
+                    maxLength={240}
+                    value={marqueeText}
+                    onChange={(e) => setMarqueeText(e.target.value)}
+                    placeholder={DEFAULT_MARQUEE}
+                    className="w-full px-3 py-2 text-sm border border-zinc-300 rounded-lg"
+                  />
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-[1fr_180px] gap-4 items-start">
+                  <div className="space-y-2.5">
+                    <label
+                      htmlFor="config-hero-image-url"
+                      className="block text-xs font-medium text-zinc-700"
+                    >
+                      Fotografía de Portada (URL o subida a R2)
+                    </label>
+                    <input
+                      id="config-hero-image-url"
+                      type="text"
+                      value={heroImageUrl}
+                      onChange={(e) => setHeroImageUrl(e.target.value)}
+                      placeholder={DEFAULT_HERO_IMG}
+                      className="w-full px-3 py-2 text-sm font-mono-nums border border-zinc-300 rounded-lg"
+                    />
+                    <div className="flex flex-wrap items-center gap-2">
+                      <input
+                        ref={heroFileInputRef}
+                        type="file"
+                        accept="image/jpeg,image/png,image/webp"
+                        onChange={handleHeroImageFile}
+                        className="hidden"
+                      />
+                      <button
+                        type="button"
+                        disabled={uploadingHeroImg}
+                        onClick={() => heroFileInputRef.current?.click()}
+                        className="inline-flex items-center gap-2 px-3.5 py-2 text-xs font-semibold text-zinc-800 bg-zinc-100 hover:bg-zinc-200 border border-zinc-200 rounded-lg cursor-pointer disabled:opacity-60"
+                      >
+                        <Upload className="w-3.5 h-3.5" aria-hidden="true" />
+                        <span>
+                          {uploadingHeroImg
+                            ? 'Subiendo portada...'
+                            : 'Subir foto de portada a R2'}
+                        </span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setHeroImageUrl(DEFAULT_HERO_IMG)}
+                        className="px-3 py-2 text-xs font-medium text-zinc-600 hover:text-zinc-900 hover:bg-zinc-100 rounded-lg cursor-pointer"
+                      >
+                        Restaurar foto por defecto
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="rounded-lg border border-zinc-200 bg-zinc-100 overflow-hidden aspect-[16/9]">
+                    <img
+                      src={heroImageUrl || DEFAULT_HERO_IMG}
+                      alt="Vista previa de fotografía de portada"
+                      referrerPolicy="no-referrer"
+                      className="w-full h-full object-cover"
+                    />
+                  </div>
+                </div>
+              </div>
+
               <div className="flex flex-wrap items-center justify-between gap-4">
                 <button
                   type="submit"
@@ -1130,48 +1970,525 @@ export function EquipoAdminView({
             </div>
           )}
 
-          {activeTab === 'consultas' && (
-            <div className="rounded-xl border border-zinc-200 bg-white overflow-hidden">
-              <div className="px-5 py-3.5 border-b border-zinc-200 bg-zinc-50">
-                <h2 className="font-display text-sm font-semibold text-zinc-800">
-                  Leads Recibidos (/api/leads)
-                </h2>
-              </div>
-              {leadsError ? (
-                <p className="p-6 text-sm text-red-700">{leadsError}</p>
-              ) : leads.length === 0 ? (
-                <p className="p-8 text-center text-sm text-zinc-500">
-                  Aún no hay leads registrados desde el portal público.
-                </p>
-              ) : (
-                <div className="divide-y divide-zinc-200">
-                  {leads.map((c) => (
-                    <div
-                      key={c.id}
-                      className="p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
-                    >
-                      <div>
-                        <p className="font-semibold text-sm text-zinc-900">
-                          {c.nombre} · Parcela #{c.numero_lote} ·{' '}
-                          <span className="text-xs font-mono-nums text-[#2D6A4F]">
-                            {c.accion_origen || 'WEB'}
-                          </span>
-                        </p>
-                        <p className="text-xs text-zinc-600 mt-0.5">
-                          {c.telefono}
-                          {c.email ? ` · ${c.email}` : ''}
-                        </p>
-                        {c.mensaje && <p className="text-xs text-zinc-700 mt-1.5">{c.mensaje}</p>}
-                      </div>
-                      <span className="text-xs font-mono-nums text-zinc-500 shrink-0">
-                        {new Date(c.created_at).toLocaleString('es-CL')}
-                      </span>
+          {activeTab === 'consultas' && (() => {
+            const sellersList: AdminUser[] =
+              teamUsers.length > 0 ? teamUsers : adminUser ? [adminUser] : [];
+            const referredSet = new Set<string>(
+              leads
+                .map((l) => (l.vendedor_referido_email || '').trim().toLowerCase())
+                .filter(Boolean)
+            );
+            sellersList.forEach((u) => {
+              if (u.email) referredSet.add(u.email.trim().toLowerCase());
+            });
+            const sellerOptions = Array.from(referredSet).sort();
+
+            const filteredLeads = leads.filter((c) => {
+              const ref = (c.vendedor_referido_email || '').trim().toLowerCase();
+              if (leadSellerFilter === 'todos') return true;
+              if (leadSellerFilter === 'organico') return !ref;
+              return ref === leadSellerFilter;
+            });
+
+            return (
+              <div className="space-y-6">
+                <div className="rounded-xl border border-zinc-200 bg-white overflow-hidden">
+                  <div className="px-5 py-3.5 border-b border-zinc-200 bg-zinc-50 flex flex-wrap items-center justify-between gap-3">
+                    <div className="flex items-center gap-2">
+                      <Link2 className="w-4 h-4 text-[#2D6A4F]" aria-hidden="true" />
+                      <h2 className="font-display text-sm font-semibold text-zinc-800">
+                        Enlaces de Seguimiento por Vendedor (?ref=email_vendedor)
+                      </h2>
                     </div>
-                  ))}
+                    {adminUser && (
+                      <button
+                        type="button"
+                        onClick={() => void handleCopyReferralLink(adminUser.email)}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white bg-[#2D6A4F] hover:bg-[#1B4332] rounded-lg transition-colors cursor-pointer"
+                      >
+                        {copiedSellerEmail === adminUser.email ? (
+                          <Check className="w-3.5 h-3.5" aria-hidden="true" />
+                        ) : (
+                          <Copy className="w-3.5 h-3.5" aria-hidden="true" />
+                        )}
+                        <span>
+                          {copiedSellerEmail === adminUser.email
+                            ? '✓ Enlace copiado'
+                            : '🔗 Copiar mi enlace de vendedor'}
+                        </span>
+                      </button>
+                    )}
+                  </div>
+
+                  <div className="p-5 space-y-5">
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                      {sellersList.map((u) => {
+                        const url = buildSellerReferralLink(u.email);
+                        const count = leads.filter(
+                          (l) =>
+                            (l.vendedor_referido_email || '').trim().toLowerCase() ===
+                            u.email.trim().toLowerCase()
+                        ).length;
+                        return (
+                          <div
+                            key={u.email}
+                            className="rounded-lg border border-zinc-200 bg-zinc-50/70 p-3.5 flex flex-col justify-between gap-2.5"
+                          >
+                            <div className="flex items-start justify-between gap-2">
+                              <div className="min-w-0">
+                                <p className="text-xs font-bold text-zinc-900 truncate">
+                                  {u.nombre}{' '}
+                                  <span className="font-normal text-zinc-500">({u.rol})</span>
+                                </p>
+                                <p className="text-[11px] font-mono-nums text-zinc-600 truncate">
+                                  {u.email}
+                                </p>
+                              </div>
+                              <span className="px-2 py-0.5 rounded-md bg-emerald-100 text-emerald-800 text-[11px] font-semibold shrink-0">
+                                {count} {count === 1 ? 'lead' : 'leads'}
+                              </span>
+                            </div>
+                            <div className="flex items-center justify-between gap-2 bg-white border border-zinc-200 rounded-md px-2.5 py-1.5">
+                              <span className="text-[11px] font-mono-nums text-zinc-500 truncate">
+                                {url}
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() => void handleCopyReferralLink(u.email)}
+                                className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-semibold text-[#2D6A4F] hover:bg-emerald-50 rounded-md shrink-0 cursor-pointer"
+                              >
+                                {copiedSellerEmail === u.email ? (
+                                  <Check className="w-3 h-3" aria-hidden="true" />
+                                ) : (
+                                  <Copy className="w-3 h-3" aria-hidden="true" />
+                                )}
+                                <span>
+                                  {copiedSellerEmail === u.email ? 'Copiado' : 'Copiar'}
+                                </span>
+                              </button>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+
+                    <form
+                      onSubmit={handleCreateSellerSubmit}
+                      className="rounded-lg border border-zinc-200 bg-zinc-50 p-4 space-y-3"
+                    >
+                      <div className="flex items-center gap-2 text-xs font-semibold text-zinc-800">
+                        <UserPlus className="w-4 h-4 text-[#2D6A4F]" aria-hidden="true" />
+                        <span>Registrar Vendedor o Miembro del Equipo</span>
+                      </div>
+                      <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
+                        <input
+                          type="text"
+                          required
+                          placeholder="Nombre completo"
+                          value={newSellerNombre}
+                          onChange={(e) => setNewSellerNombre(e.target.value)}
+                          className="px-3 py-2 text-xs bg-white border border-zinc-300 rounded-lg"
+                        />
+                        <input
+                          type="email"
+                          required
+                          placeholder="vendedor@parcelasamuley.cl"
+                          value={newSellerEmail}
+                          onChange={(e) => setNewSellerEmail(e.target.value)}
+                          className="px-3 py-2 text-xs bg-white border border-zinc-300 rounded-lg"
+                        />
+                        <input
+                          type="password"
+                          required
+                          minLength={8}
+                          placeholder="Contraseña (mín. 8 car.)"
+                          value={newSellerPassword}
+                          onChange={(e) => setNewSellerPassword(e.target.value)}
+                          className="px-3 py-2 text-xs bg-white border border-zinc-300 rounded-lg"
+                        />
+                        <div className="flex gap-2">
+                          <select
+                            aria-label="Rol del nuevo usuario"
+                            value={newSellerRol}
+                            onChange={(e) =>
+                              setNewSellerRol(
+                                e.target.value === 'admin' ? 'admin' : 'vendedor'
+                              )
+                            }
+                            className="px-2.5 py-2 text-xs bg-white border border-zinc-300 rounded-lg"
+                          >
+                            <option value="vendedor">Vendedor</option>
+                            <option value="admin">Admin</option>
+                          </select>
+                          <button
+                            type="submit"
+                            disabled={creatingSeller}
+                            className="flex-1 px-3 py-2 text-xs font-semibold text-white bg-[#2D6A4F] hover:bg-[#1B4332] disabled:opacity-60 rounded-lg cursor-pointer whitespace-nowrap"
+                          >
+                            {creatingSeller ? 'Guardando...' : 'Agregar'}
+                          </button>
+                        </div>
+                      </div>
+                      {sellerMsg && (
+                        <p className="text-xs font-medium text-emerald-800">{sellerMsg}</p>
+                      )}
+                      {sellerErr && (
+                        <p className="text-xs font-medium text-red-700">{sellerErr}</p>
+                      )}
+                    </form>
+                  </div>
+                </div>
+
+                <div className="rounded-xl border border-zinc-200 bg-white overflow-hidden">
+                  <div className="px-5 py-3.5 border-b border-zinc-200 bg-zinc-50 flex flex-wrap items-center justify-between gap-3">
+                    <h2 className="font-display text-sm font-semibold text-zinc-800">
+                      Leads y Referidos (/api/leads) · {filteredLeads.length} registrados
+                    </h2>
+                    <div className="flex items-center gap-2">
+                      <label
+                        htmlFor="filter-lead-seller"
+                        className="text-xs font-medium text-zinc-600"
+                      >
+                        Filtrar por vendedor:
+                      </label>
+                      <select
+                        id="filter-lead-seller"
+                        value={leadSellerFilter}
+                        onChange={(e) => setLeadSellerFilter(e.target.value)}
+                        className="px-3 py-1.5 text-xs bg-white border border-zinc-300 rounded-lg"
+                      >
+                        <option value="todos">Todos ({leads.length})</option>
+                        <option value="organico">Orgánico / Directo</option>
+                        {sellerOptions.map((email) => (
+                          <option key={email} value={email}>
+                            {email}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  </div>
+                  {leadsError ? (
+                    <p className="p-6 text-sm text-red-700">{leadsError}</p>
+                  ) : filteredLeads.length === 0 ? (
+                    <p className="p-8 text-center text-sm text-zinc-500">
+                      No hay leads registrados para el filtro seleccionado.
+                    </p>
+                  ) : (
+                    <div className="divide-y divide-zinc-200">
+                      {filteredLeads.map((c) => (
+                        <div
+                          key={c.id}
+                          className="p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                        >
+                          <div className="space-y-1">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <p className="font-semibold text-sm text-zinc-900">
+                                {c.nombre} · Parcela #{c.numero_lote}
+                              </p>
+                              <span className="px-2 py-0.5 rounded-md bg-zinc-100 border border-zinc-200 text-[11px] font-mono-nums font-semibold text-[#2D6A4F]">
+                                {c.accion_origen || 'WEB'}
+                              </span>
+                              {c.vendedor_referido_email ? (
+                                <span className="px-2 py-0.5 rounded-md bg-emerald-100 border border-emerald-200 text-[11px] font-semibold text-emerald-900">
+                                  Referido por: {c.vendedor_referido_email}
+                                </span>
+                              ) : (
+                                <span className="px-2 py-0.5 rounded-md bg-zinc-100 text-[11px] text-zinc-500">
+                                  Orgánico / Directo
+                                </span>
+                              )}
+                            </div>
+                            <p className="text-xs text-zinc-600">
+                              {c.telefono}
+                              {c.email ? ` · ${c.email}` : ''}
+                            </p>
+                            {c.mensaje && <p className="text-xs text-zinc-700">{c.mensaje}</p>}
+                          </div>
+                          <span className="text-xs font-mono-nums text-zinc-500 shrink-0">
+                            {new Date(c.created_at).toLocaleString('es-CL')}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              </div>
+            );
+          })()}
+        </div>
+      )}
+
+      {correlativeModalOpen && correlativeItems.length > 0 && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs">
+          <div className="w-full max-w-lg rounded-2xl bg-white shadow-2xl border border-zinc-200 overflow-hidden flex flex-col max-h-[85vh]">
+            <div className="px-6 py-4 bg-[#2D6A4F] text-white flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <ListOrdered className="w-5 h-5 text-emerald-200" aria-hidden="true" />
+                <h3 className="font-display font-bold text-base">
+                  Confirmar Roles Correlativos
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setCorrelativeModalOpen(false)}
+                className="p-1 text-white/80 hover:text-white rounded-md cursor-pointer"
+                aria-label="Cerrar modal"
+              >
+                <X className="w-5 h-5" aria-hidden="true" />
+              </button>
+            </div>
+
+            <div className="p-6 space-y-4 overflow-y-auto flex-1 text-sm text-zinc-700">
+              <div className="bg-emerald-50 border border-emerald-200 rounded-xl p-3.5 space-y-1">
+                <p className="font-semibold text-emerald-950">
+                  Rol base actual (Parcela #{selectedLote}):{' '}
+                  <span className="font-mono-nums text-[#2D6A4F] font-bold text-base">
+                    {rolSii}
+                  </span>
+                </p>
+                <p className="text-xs text-emerald-900 leading-relaxed">
+                  Se conservará el prefijo y se asignará automáticamente el número correlativo incrementado en +1 a las siguientes <strong>{correlativeItems.length} parcelas</strong> ordenadas por número de lote (desde <strong>{correlativeItems[0].nuevo_rol}</strong> hasta <strong>{correlativeItems[correlativeItems.length - 1].nuevo_rol}</strong>).
+                </p>
+              </div>
+
+              <div>
+                <p className="text-xs font-semibold uppercase tracking-wider text-zinc-500 mb-2">
+                  Vista previa de asignación ({correlativeItems.length} parcelas)
+                </p>
+                <div className="border border-zinc-200 rounded-lg overflow-hidden max-h-56 overflow-y-auto">
+                  <table className="w-full text-xs text-left">
+                    <thead className="bg-zinc-50 text-zinc-500 border-b border-zinc-200 sticky top-0">
+                      <tr>
+                        <th className="py-2 px-3">Parcela</th>
+                        <th className="py-2 px-3">Rol Anterior</th>
+                        <th className="py-2 px-3 text-[#2D6A4F]">Nuevo Rol Asignado</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-zinc-200">
+                      {correlativeItems.map((item) => (
+                        <tr key={item.numero_lote} className="hover:bg-zinc-50">
+                          <td className="py-2 px-3 font-semibold text-zinc-900">
+                            Parcela #{item.numero_lote}
+                          </td>
+                          <td className="py-2 px-3 text-zinc-400 font-mono-nums">
+                            {item.rol_actual}
+                          </td>
+                          <td className="py-2 px-3 font-bold text-[#2D6A4F] font-mono-nums">
+                            {item.nuevo_rol}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+
+              {correlativeError && (
+                <div className="p-3 bg-red-50 border border-red-200 rounded-lg text-xs text-red-700 flex items-center gap-2">
+                  <AlertCircle className="w-4 h-4 shrink-0" aria-hidden="true" />
+                  <span>{correlativeError}</span>
                 </div>
               )}
             </div>
-          )}
+
+            <div className="px-6 py-3.5 bg-zinc-50 border-t border-zinc-200 flex items-center justify-end gap-3">
+              <button
+                type="button"
+                onClick={() => setCorrelativeModalOpen(false)}
+                disabled={correlativeSaving}
+                className="px-4 py-2 text-xs font-medium text-zinc-700 hover:bg-zinc-200 rounded-lg transition-colors cursor-pointer"
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                onClick={handleConfirmCorrelatives}
+                disabled={correlativeSaving}
+                className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-[#2D6A4F] hover:bg-[#1B4332] rounded-lg transition-colors cursor-pointer disabled:opacity-50"
+              >
+                <Check className="w-4 h-4" aria-hidden="true" />
+                <span>
+                  {correlativeSaving
+                    ? 'Sincronizando con base de datos...'
+                    : `Confirmar y Sincronizar (${correlativeItems.length} parcelas)`}
+                </span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+      {proportionalModalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs">
+          <div className="w-full max-w-2xl rounded-2xl bg-white shadow-2xl border border-zinc-200 overflow-hidden flex flex-col max-h-[88vh]">
+            <div className="px-6 py-4 bg-[#2D6A4F] text-white flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <Calculator className="w-5 h-5 text-emerald-200" aria-hidden="true" />
+                <h3 className="font-display font-bold text-base">
+                  Valorización Proporcional Automática por m²
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setProportionalModalOpen(false)}
+                className="p-1 text-white/80 hover:text-white rounded-md cursor-pointer"
+                aria-label="Cerrar modal"
+              >
+                <X className="w-5 h-5" aria-hidden="true" />
+              </button>
+            </div>
+
+            <div className="p-6 space-y-4 overflow-y-auto flex-1 text-sm text-zinc-700">
+              <div className="bg-emerald-50 border border-emerald-200 rounded-xl p-4 space-y-1.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <p className="font-semibold text-emerald-950">
+                    Parcela base #{selectedLote}:{' '}
+                    <span className="font-mono-nums">
+                      {formatUF(proportionalBaseUf)} / {formatSquareMeters(proportionalBaseM2)}
+                    </span>
+                  </p>
+                  <span className="px-2.5 py-1 rounded-md bg-white border border-emerald-300 font-mono-nums text-xs font-bold text-[#2D6A4F]">
+                    Tarifa:{' '}
+                    {proportionalRateUfM2.toLocaleString('es-CL', {
+                      minimumFractionDigits: 4,
+                      maximumFractionDigits: 4,
+                    })}{' '}
+                    UF/m²
+                  </span>
+                </div>
+                <p className="text-xs text-emerald-900 leading-relaxed">
+                  Cada lote seleccionado actualizará su <strong>Precio UF (Maestro)</strong>{' '}
+                  multiplicando su superficie por esta tarifa unitaria, junto con su equivalente
+                  exacto en CLP y USD (UF hoy: {formatCLP(activeUfRate)} · Dólar:{' '}
+                  {formatCLP(activeDolarRate)}).
+                </p>
+              </div>
+
+              <div className="space-y-1.5">
+                <span className="block text-xs font-semibold text-zinc-700">
+                  ¿A qué parcelas deseas aplicar esta tarifa?
+                </span>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  <button
+                    type="button"
+                    onClick={() => setProportionalScope('all')}
+                    className={`px-3.5 py-2.5 rounded-lg border text-left transition-colors cursor-pointer ${
+                      proportionalScope === 'all'
+                        ? 'border-[#2D6A4F] bg-emerald-50/70 text-emerald-950'
+                        : 'border-zinc-200 bg-white hover:bg-zinc-50 text-zinc-700'
+                    }`}
+                  >
+                    <p className="text-xs font-semibold">
+                      Todas las parcelas ({lotes.filter((l) => l.superficie_m2 > 0).length})
+                    </p>
+                    <p className="text-[11px] text-zinc-500">
+                      Incluye Disponibles, Reservadas y Vendidas.
+                    </p>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setProportionalScope('available')}
+                    className={`px-3.5 py-2.5 rounded-lg border text-left transition-colors cursor-pointer ${
+                      proportionalScope === 'available'
+                        ? 'border-[#2D6A4F] bg-emerald-50/70 text-emerald-950'
+                        : 'border-zinc-200 bg-white hover:bg-zinc-50 text-zinc-700'
+                    }`}
+                  >
+                    <p className="text-xs font-semibold">
+                      Solo parcelas Disponibles (
+                      {
+                        lotes.filter(
+                          (l) => l.estado === 'Disponible' && l.superficie_m2 > 0
+                        ).length
+                      }
+                      )
+                    </p>
+                    <p className="text-[11px] text-zinc-500">
+                      Mantiene intactos los valores de lotes Reservados o Vendidos.
+                    </p>
+                  </button>
+                </div>
+              </div>
+
+              <div>
+                <p className="text-xs font-semibold uppercase tracking-wider text-zinc-500 mb-2">
+                  Vista previa de valorización ({proportionalPreviewItems.length} parcelas)
+                </p>
+                {proportionalPreviewItems.length === 0 ? (
+                  <p className="text-xs text-amber-700 bg-amber-50 border border-amber-200 rounded-lg p-3">
+                    No hay parcelas dentro del filtro seleccionado para actualizar.
+                  </p>
+                ) : (
+                  <div className="border border-zinc-200 rounded-lg overflow-hidden max-h-60 overflow-y-auto">
+                    <table className="w-full text-xs text-left">
+                      <thead className="bg-zinc-50 text-zinc-500 border-b border-zinc-200 sticky top-0">
+                        <tr>
+                          <th className="py-2 px-3">Parcela</th>
+                          <th className="py-2 px-3">Estado</th>
+                          <th className="py-2 px-3 text-right">Superficie</th>
+                          <th className="py-2 px-3 text-right text-[#2D6A4F]">Nuevo UF</th>
+                          <th className="py-2 px-3 text-right">Nuevo CLP</th>
+                          <th className="py-2 px-3 text-right">Equiv. USD</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-zinc-200">
+                        {proportionalPreviewItems.map((item) => (
+                          <tr key={item.numero_lote} className="hover:bg-zinc-50">
+                            <td className="py-2 px-3 font-semibold text-zinc-900">
+                              Parcela #{item.numero_lote}
+                            </td>
+                            <td className="py-2 px-3 text-zinc-600">{item.estado}</td>
+                            <td className="py-2 px-3 text-right font-mono-nums text-zinc-700">
+                              {formatSquareMeters(item.superficie_m2)}
+                            </td>
+                            <td className="py-2 px-3 text-right font-bold text-[#2D6A4F] font-mono-nums">
+                              {formatUF(item.nuevo_uf)}
+                            </td>
+                            <td className="py-2 px-3 text-right font-mono-nums text-zinc-800">
+                              {formatCLP(item.nuevo_clp)}
+                            </td>
+                            <td className="py-2 px-3 text-right font-mono-nums text-zinc-500">
+                              {formatUSD(item.nuevo_usd)}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </div>
+
+              {proportionalError && (
+                <div className="p-3 bg-red-50 border border-red-200 rounded-lg text-xs text-red-700 flex items-center gap-2">
+                  <AlertCircle className="w-4 h-4 shrink-0" aria-hidden="true" />
+                  <span>{proportionalError}</span>
+                </div>
+              )}
+            </div>
+
+            <div className="px-6 py-3.5 bg-zinc-50 border-t border-zinc-200 flex items-center justify-end gap-3">
+              <button
+                type="button"
+                onClick={() => setProportionalModalOpen(false)}
+                disabled={proportionalSaving}
+                className="px-4 py-2 text-xs font-medium text-zinc-700 hover:bg-zinc-200 rounded-lg transition-colors cursor-pointer"
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                onClick={handleConfirmProportionalPricing}
+                disabled={proportionalSaving || proportionalPreviewItems.length === 0}
+                className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-[#2D6A4F] hover:bg-[#1B4332] rounded-lg transition-colors cursor-pointer disabled:opacity-50"
+              >
+                <Check className="w-4 h-4" aria-hidden="true" />
+                <span>
+                  {proportionalSaving
+                    ? 'Sincronizando precios...'
+                    : `Confirmar y Aplicar (${proportionalPreviewItems.length} parcelas)`}
+                </span>
+              </button>
+            </div>
+          </div>
         </div>
       )}
     </div>

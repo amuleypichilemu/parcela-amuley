@@ -1,13 +1,21 @@
 import { useMemo, useState } from 'react';
 import { ArrowUpDown, Search } from 'lucide-react';
 import type { EstadoLote, LoteRecord, TipoParcelaFilter } from '../types/parcela';
-import { formatCLP, formatSquareMeters, formatUF, getEstadoColors } from '../utils/formatters';
+import {
+  formatCLP,
+  formatSquareMeters,
+  formatUF,
+  formatUSD,
+  getEstadoColors,
+} from '../utils/formatters';
 import { matchesTipoParcela } from '../utils/parcelFilters';
 
 interface ParcelTableSectionProps {
   lotes: LoteRecord[];
   selectedLoteNumber: string | null;
   tipoFilter: TipoParcelaFilter;
+  ufRate?: number;
+  dolarRate?: number;
   onResetTipoFilter: () => void;
   onSelectLoteAndFocusMap: (numeroLote: string) => void;
 }
@@ -18,6 +26,8 @@ export function ParcelTableSection({
   lotes,
   selectedLoteNumber,
   tipoFilter,
+  ufRate,
+  dolarRate,
   onResetTipoFilter,
   onSelectLoteAndFocusMap,
 }: ParcelTableSectionProps) {
@@ -25,6 +35,9 @@ export function ParcelTableSection({
   const [estadoFilter, setEstadoFilter] = useState<'Todos' | EstadoLote>('Todos');
   const [sortKey, setSortKey] = useState<SortKey>('numero_lote');
   const [sortAsc, setSortAsc] = useState(true);
+
+  const activeUf = ufRate || 38500;
+  const activeDolar = dolarRate || 950;
 
   const filteredLotes = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -43,12 +56,16 @@ export function ParcelTableSection({
         let cmp = 0;
         if (sortKey === 'numero_lote') {
           cmp = a.numero_lote.localeCompare(b.numero_lote, 'es', { numeric: true });
+        } else if (sortKey === 'precio_clp') {
+          const clpA = a.precio_modo_master === 'clp' ? a.precio_clp : Math.round(a.precio_uf * activeUf);
+          const clpB = b.precio_modo_master === 'clp' ? b.precio_clp : Math.round(b.precio_uf * activeUf);
+          cmp = clpA - clpB;
         } else {
           cmp = a[sortKey] - b[sortKey];
         }
         return sortAsc ? cmp : -cmp;
       });
-  }, [lotes, query, estadoFilter, tipoFilter, sortKey, sortAsc]);
+  }, [lotes, query, estadoFilter, tipoFilter, sortKey, sortAsc, activeUf]);
 
   const toggleSort = (key: SortKey) => {
     if (sortKey === key) {
@@ -149,13 +166,14 @@ export function ParcelTableSection({
                       <ArrowUpDown className="w-3.5 h-3.5" aria-hidden="true" />
                     </button>
                   </th>
+                  <th className="py-3.5 px-5 text-right">Valor USD</th>
                   <th className="py-3.5 px-5 text-right">Plano</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-zinc-200 text-sm">
                 {filteredLotes.length === 0 ? (
                   <tr>
-                    <td colSpan={7} className="py-10 px-5 text-center text-zinc-500">
+                    <td colSpan={8} className="py-10 px-5 text-center text-zinc-500">
                       No hay parcelas que coincidan con el filtro aplicado.
                     </td>
                   </tr>
@@ -163,6 +181,13 @@ export function ParcelTableSection({
                   filteredLotes.map((lote) => {
                     const isSelected = lote.numero_lote === selectedLoteNumber;
                     const colors = getEstadoColors(lote.estado);
+
+                    const effectiveUf = lote.precio_uf;
+                    const effectiveClp =
+                      lote.precio_modo_master === 'clp'
+                        ? lote.precio_clp
+                        : Math.round(effectiveUf * activeUf);
+                    const effectiveUsd = Math.round(effectiveClp / activeDolar);
 
                     return (
                       <tr
@@ -186,13 +211,30 @@ export function ParcelTableSection({
                           <span>{lote.topografia}</span>
                         </td>
                         <td className="py-3.5 px-5 text-right font-mono-nums text-zinc-800">
-                          {formatSquareMeters(lote.superficie_m2)}
+                          <div>{formatSquareMeters(lote.superficie_m2)}</div>
+                          <div className="text-[11px] text-zinc-500">
+                            Útil{' '}
+                            {formatSquareMeters(
+                              Number.isFinite(lote.superficie_util_m2)
+                                ? lote.superficie_util_m2
+                                : Math.max(
+                                    0,
+                                    lote.superficie_m2 - (lote.superficie_servidumbre_m2 ?? 0)
+                                  )
+                            )}
+                            {(lote.superficie_servidumbre_m2 ?? 0) > 0
+                              ? ` · Serv. ${formatSquareMeters(lote.superficie_servidumbre_m2)}`
+                              : ''}
+                          </div>
                         </td>
-                        <td className="py-3.5 px-5 text-right font-mono-nums text-zinc-600">
-                          {formatUF(lote.precio_uf)}
+                        <td className="py-3.5 px-5 text-right font-mono-nums text-zinc-600 font-medium">
+                          {formatUF(effectiveUf)}
                         </td>
                         <td className="py-3.5 px-5 text-right font-mono-nums font-semibold text-zinc-900">
-                          {formatCLP(lote.precio_clp)}
+                          {formatCLP(effectiveClp)}
+                        </td>
+                        <td className="py-3.5 px-5 text-right font-mono-nums text-xs text-zinc-500">
+                          {formatUSD(effectiveUsd)}
                         </td>
                         <td className="py-3.5 px-5 text-right">
                           <button

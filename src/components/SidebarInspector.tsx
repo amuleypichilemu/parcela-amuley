@@ -1,11 +1,15 @@
 import { useMemo, useState } from 'react';
 import {
   Camera,
+  CheckCircle2,
+  Clock,
   Compass,
   Download,
   FileText,
   MapPin,
   MessageCircle,
+  Scale,
+  Send,
   Sun,
 } from 'lucide-react';
 import type {
@@ -18,6 +22,7 @@ import {
   formatCLP,
   formatSquareMeters,
   formatUF,
+  formatUSD,
   getEstadoColors,
 } from '../utils/formatters';
 import {
@@ -27,7 +32,9 @@ import {
   simularTrayectoriaSolar,
   type GpsEvaluationResult,
 } from '../utils/herramientas';
-import type { UserGpsPosition } from './LeafletMap';
+import { getStoredReferralEmail } from '../utils/referral';
+import { getReservationStatus } from '../utils/reservations';
+import type { UserGpsPosition } from './MapLibreMap';
 
 interface SidebarInspectorProps {
   lotes: LoteRecord[];
@@ -39,10 +46,15 @@ interface SidebarInspectorProps {
   userPosition: UserGpsPosition | null;
   gpsEvaluation: GpsEvaluationResult | null;
   guidedLoteNumber: string | null;
+  compareLoteNumbers: string[];
+  ufRate?: number;
+  dolarRate?: number;
   onSelectLote: (numeroLote: string) => void;
   onOpen360: () => void;
   onToggleGuideToLote: (numeroLote: string) => void;
   onSimulateFieldGps: () => void;
+  onToggleCompareLote: (numeroLote: string) => void;
+  onOpenCotizacionPdf: () => void;
   onOpenWhatsAppModal: () => void;
   onScrollToContactForm: (numeroLote: string) => void;
 }
@@ -57,10 +69,15 @@ export function SidebarInspector({
   userPosition,
   gpsEvaluation,
   guidedLoteNumber,
+  compareLoteNumbers,
+  ufRate,
+  dolarRate,
   onSelectLote,
   onOpen360,
   onToggleGuideToLote,
   onSimulateFieldGps,
+  onToggleCompareLote,
+  onOpenCotizacionPdf,
   onOpenWhatsAppModal,
   onScrollToContactForm,
 }: SidebarInspectorProps) {
@@ -69,6 +86,11 @@ export function SidebarInspector({
   const [includeFosa, setIncludeFosa] = useState(true);
   const [includeCerco, setIncludeCerco] = useState(false);
   const [solarTemporada, setSolarTemporada] = useState<'verano' | 'invierno'>('verano');
+  const [kitNombre, setKitNombre] = useState('');
+  const [kitTelefono, setKitTelefono] = useState('');
+  const [kitSubmitting, setKitSubmitting] = useState(false);
+  const [kitError, setKitError] = useState<string | null>(null);
+  const [kitSent, setKitSent] = useState(false);
 
   const centroid = computeFeatureCentroid(selectedFeature);
   const lat = centroid?.[0] ?? -34.415;
@@ -79,8 +101,18 @@ export function SidebarInspector({
     [lat, lng, solarTemporada]
   );
 
+  const activeUf = ufRate || 38500;
+  const activeDolar = dolarRate || 950;
+  const effectiveUf = selectedLote ? selectedLote.precio_uf : 0;
+  const effectiveClp = selectedLote
+    ? selectedLote.precio_modo_master === 'clp'
+      ? selectedLote.precio_clp
+      : Math.round(effectiveUf * activeUf)
+    : 0;
+  const effectiveUsd = Math.round(effectiveClp / activeDolar);
+
   const totalLlaveEnMano = selectedLote
-    ? selectedLote.precio_clp +
+    ? effectiveClp +
       config.cost_escritura +
       (includeAgua ? config.cost_agua : 0) +
       (includeFosa ? config.cost_fosa : 0) +
@@ -184,28 +216,80 @@ export function SidebarInspector({
             </span>
           </div>
 
-          <div className="flex items-baseline gap-2.5">
-            <span
-              className={`font-mono-nums text-2xl font-bold ${
-                getEstadoColors(selectedLote.estado).textClass
-              }`}
-            >
-              {formatCLP(selectedLote.precio_clp)}
-            </span>
-            <span className="font-mono-nums text-xs text-zinc-500">
-              {formatUF(selectedLote.precio_uf)}
-            </span>
+          {selectedLote.estado === 'Reservado' && (() => {
+            const resStatus = getReservationStatus(selectedLote);
+            return (
+              <div
+                className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-semibold border ${
+                  resStatus.expired
+                    ? 'bg-red-50 text-red-800 border-red-200'
+                    : 'bg-amber-50 text-amber-900 border-amber-200'
+                }`}
+              >
+                <Clock className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                <span>{resStatus.remainingLabel}</span>
+              </div>
+            );
+          })()}
+
+          <div className="space-y-1">
+            <div className="flex flex-wrap items-baseline gap-3">
+              <span
+                className={`font-mono-nums text-2xl font-bold ${
+                  getEstadoColors(selectedLote.estado).textClass
+                }`}
+              >
+                {formatCLP(effectiveClp)}
+              </span>
+              <span className="font-mono-nums text-sm font-semibold text-zinc-700">
+                {formatUF(effectiveUf)}
+              </span>
+            </div>
+            <p className="font-mono-nums text-xs text-zinc-500">
+              ≈ {formatUSD(effectiveUsd)} USD <span className="text-[11px] text-zinc-400">(T/C ref. ${activeDolar.toLocaleString('es-CL')})</span>
+            </p>
           </div>
 
-          {/* 4-cell Stats Grid */}
-          <div className="grid grid-cols-2 gap-2.5">
-            <div className="bg-[#F8F9FA] p-2.5 rounded-lg border border-zinc-200">
-              <p className="text-[11px] text-zinc-500">Superficie</p>
-              <p className="text-sm font-semibold text-zinc-900 font-mono-nums mt-0.5">
-                {formatSquareMeters(selectedLote.superficie_m2)}
-              </p>
+          {/* Desglose de Superficies (Total, Útil y Servidumbre) */}
+          <div className="rounded-lg border border-zinc-200 bg-[#F8F9FA] p-3 space-y-2">
+            <div className="flex items-center justify-between">
+              <span className="text-[11px] font-medium text-zinc-500">Desglose de Superficie</span>
+              <span className="text-[11px] font-semibold text-[#2D6A4F] font-mono-nums">
+                Total {formatSquareMeters(selectedLote.superficie_m2)}
+              </span>
             </div>
-            <div className="bg-[#F8F9FA] p-2.5 rounded-lg border border-zinc-200">
+            <div className="grid grid-cols-3 gap-2 pt-1 border-t border-zinc-200">
+              <div>
+                <p className="text-[10px] uppercase tracking-wide text-zinc-500">Total</p>
+                <p className="text-xs sm:text-sm font-bold text-zinc-900 font-mono-nums">
+                  {formatSquareMeters(selectedLote.superficie_m2)}
+                </p>
+              </div>
+              <div>
+                <p className="text-[10px] uppercase tracking-wide text-zinc-500">Útil</p>
+                <p className="text-xs sm:text-sm font-bold text-[#2D6A4F] font-mono-nums">
+                  {formatSquareMeters(
+                    Number.isFinite(selectedLote.superficie_util_m2)
+                      ? selectedLote.superficie_util_m2
+                      : Math.max(
+                          0,
+                          selectedLote.superficie_m2 - (selectedLote.superficie_servidumbre_m2 ?? 0)
+                        )
+                  )}
+                </p>
+              </div>
+              <div>
+                <p className="text-[10px] uppercase tracking-wide text-zinc-500">Servidumbre</p>
+                <p className="text-xs sm:text-sm font-semibold text-zinc-700 font-mono-nums">
+                  {formatSquareMeters(selectedLote.superficie_servidumbre_m2 ?? 0)}
+                </p>
+              </div>
+            </div>
+          </div>
+
+          {/* 3-cell Technical Stats Grid */}
+          <div className="grid grid-cols-2 gap-2.5">
+            <div className="bg-[#F8F9FA] p-2.5 rounded-lg border border-zinc-200 col-span-2 sm:col-span-1">
               <p className="text-[11px] text-zinc-500">Topografía</p>
               <p className="text-sm font-semibold text-zinc-900 truncate mt-0.5">
                 {selectedLote.topografia}
@@ -217,7 +301,7 @@ export function SidebarInspector({
                 {selectedLote.cota_min_m}–{selectedLote.cota_max_m} m · {selectedLote.pendiente_pct}%
               </p>
             </div>
-            <div className="bg-[#F8F9FA] p-2.5 rounded-lg border border-zinc-200">
+            <div className="bg-[#F8F9FA] p-2.5 rounded-lg border border-zinc-200 col-span-2">
               <p className="text-[11px] text-zinc-500">Orientación Solar</p>
               <p className="text-sm font-semibold text-zinc-900 truncate mt-0.5">
                 {selectedLote.orientacion}
@@ -225,7 +309,7 @@ export function SidebarInspector({
             </div>
           </div>
 
-          {/* Multimedia & Field Guidance */}
+          {/* Multimedia, Comparador & Field Guidance */}
           <div className="grid grid-cols-2 gap-2">
             <button
               type="button"
@@ -251,6 +335,42 @@ export function SidebarInspector({
                   : 'Guiarme al Lote'}
               </span>
             </button>
+            {(() => {
+              const isInCompare = compareLoteNumbers.includes(selectedLote.numero_lote);
+              const isCompareFull = !isInCompare && compareLoteNumbers.length >= 6;
+              return (
+                <button
+                  type="button"
+                  disabled={isCompareFull}
+                  onClick={() => onToggleCompareLote(selectedLote.numero_lote)}
+                  title={
+                    isCompareFull
+                      ? 'Máximo 6 lotes en comparativa'
+                      : 'Agregar o quitar lote del comparador lado a lado'
+                  }
+                  className={`inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-semibold rounded-lg border transition-colors whitespace-nowrap cursor-pointer disabled:opacity-50 ${
+                    selectedLote.estado === 'Disponible' ? '' : 'col-span-2'
+                  } ${
+                    isInCompare
+                      ? 'bg-[#2D6A4F] text-white border-[#2D6A4F]'
+                      : 'bg-white text-zinc-800 border-zinc-300 hover:bg-zinc-50'
+                  }`}
+                >
+                  <Scale className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>{isInCompare ? 'En Comparativa ✓' : '⚖️ Comparar Lote'}</span>
+                </button>
+              );
+            })()}
+            {selectedLote.estado === 'Disponible' && (
+              <button
+                type="button"
+                onClick={onOpenCotizacionPdf}
+                className="inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-semibold text-[#2D6A4F] bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 rounded-lg transition-colors whitespace-nowrap cursor-pointer"
+              >
+                <FileText className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                <span>📄 Cotización Formal (PDF)</span>
+              </button>
+            )}
           </div>
 
           {/* Tool Tabs */}
@@ -407,43 +527,133 @@ export function SidebarInspector({
 
             {/* Tab 3: Kit Técnico DEM */}
             {activeTab === 'dem' && (
-              <div className="pt-3.5 space-y-2">
+              <div className="pt-3.5 space-y-3">
                 <p className="text-xs text-zinc-500">
                   Descarga los archivos georreferenciados preliminares de este polígono:
                 </p>
-                <button
-                  type="button"
-                  onClick={() => descargarFichaPDF(selectedLote, selectedFeature, config)}
-                  className="w-full inline-flex items-center justify-between px-3 py-2 text-xs font-medium text-zinc-800 bg-white border border-zinc-300 hover:bg-zinc-50 rounded-lg transition-colors cursor-pointer"
-                >
-                  <span className="inline-flex items-center gap-2">
-                    <FileText className="w-3.5 h-3.5 text-[#2D6A4F]" aria-hidden="true" />
-                    <span>Ficha Técnica + Plano (PDF)</span>
-                  </span>
-                  <Download className="w-3.5 h-3.5 text-zinc-400" aria-hidden="true" />
-                </button>
-                <button
-                  type="button"
-                  onClick={() => descargarKML(selectedLote, selectedFeature)}
-                  className="w-full inline-flex items-center justify-between px-3 py-2 text-xs font-medium text-zinc-800 bg-white border border-zinc-300 hover:bg-zinc-50 rounded-lg transition-colors cursor-pointer"
-                >
-                  <span className="inline-flex items-center gap-2">
-                    <MapPin className="w-3.5 h-3.5 text-[#2D6A4F]" aria-hidden="true" />
-                    <span>Polígono Google Earth (KML)</span>
-                  </span>
-                  <Download className="w-3.5 h-3.5 text-zinc-400" aria-hidden="true" />
-                </button>
-                <button
-                  type="button"
-                  onClick={() => descargarDXF(selectedLote, selectedFeature)}
-                  className="w-full inline-flex items-center justify-between px-3 py-2 text-xs font-medium text-zinc-800 bg-white border border-zinc-300 hover:bg-zinc-50 rounded-lg transition-colors cursor-pointer"
-                >
-                  <span className="inline-flex items-center gap-2">
-                    <Compass className="w-3.5 h-3.5 text-[#2D6A4F]" aria-hidden="true" />
-                    <span>Polígono con Cota Z AutoCAD (DXF)</span>
-                  </span>
-                  <Download className="w-3.5 h-3.5 text-zinc-400" aria-hidden="true" />
-                </button>
+                <div className="space-y-2">
+                  <button
+                    type="button"
+                    onClick={() => descargarFichaPDF(selectedLote, selectedFeature, config)}
+                    className="w-full inline-flex items-center justify-between px-3 py-2 text-xs font-medium text-zinc-800 bg-white border border-zinc-300 hover:bg-zinc-50 rounded-lg transition-colors cursor-pointer"
+                  >
+                    <span className="inline-flex items-center gap-2">
+                      <FileText className="w-3.5 h-3.5 text-[#2D6A4F]" aria-hidden="true" />
+                      <span>Ficha Técnica + Plano (PDF)</span>
+                    </span>
+                    <Download className="w-3.5 h-3.5 text-zinc-400" aria-hidden="true" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => descargarKML(selectedLote, selectedFeature)}
+                    className="w-full inline-flex items-center justify-between px-3 py-2 text-xs font-medium text-zinc-800 bg-white border border-zinc-300 hover:bg-zinc-50 rounded-lg transition-colors cursor-pointer"
+                  >
+                    <span className="inline-flex items-center gap-2">
+                      <MapPin className="w-3.5 h-3.5 text-[#2D6A4F]" aria-hidden="true" />
+                      <span>Polígono Google Earth (KML)</span>
+                    </span>
+                    <Download className="w-3.5 h-3.5 text-zinc-400" aria-hidden="true" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => descargarDXF(selectedLote, selectedFeature)}
+                    className="w-full inline-flex items-center justify-between px-3 py-2 text-xs font-medium text-zinc-800 bg-white border border-zinc-300 hover:bg-zinc-50 rounded-lg transition-colors cursor-pointer"
+                  >
+                    <span className="inline-flex items-center gap-2">
+                      <Compass className="w-3.5 h-3.5 text-[#2D6A4F]" aria-hidden="true" />
+                      <span>Polígono con Cota Z AutoCAD (DXF)</span>
+                    </span>
+                    <Download className="w-3.5 h-3.5 text-zinc-400" aria-hidden="true" />
+                  </button>
+                </div>
+
+                <div className="rounded-lg border border-zinc-200 bg-[#F8F9FA] p-3 space-y-2.5">
+                  <p className="text-[11px] font-semibold text-zinc-800">
+                    Solicitar Kit Técnico Completo (Planos + Factibilidad)
+                  </p>
+                  {kitSent ? (
+                    <div className="space-y-1.5 text-xs text-emerald-900">
+                      <div className="inline-flex items-center gap-1.5 font-semibold">
+                        <CheckCircle2 className="w-4 h-4 text-emerald-700" aria-hidden="true" />
+                        <span>Kit técnico registrado y descargado</span>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setKitSent(false)}
+                        className="block text-[11px] text-[#2D6A4F] underline underline-offset-4 cursor-pointer"
+                      >
+                        Enviar otra solicitud
+                      </button>
+                    </div>
+                  ) : (
+                    <form
+                      onSubmit={async (e) => {
+                        e.preventDefault();
+                        setKitError(null);
+                        setKitSubmitting(true);
+                        try {
+                          const res = await fetch('/api/leads', {
+                            method: 'POST',
+                            headers: { 'Content-Type': 'application/json' },
+                            body: JSON.stringify({
+                              nombre: kitNombre.trim(),
+                              telefono: kitTelefono.trim(),
+                              email: '',
+                              numero_lote: selectedLote.numero_lote,
+                              mensaje: `Solicitó Kit Técnico DEM/KML/DXF de Parcela #${selectedLote.numero_lote}`,
+                              origen: 'kit_tecnico',
+                              accion_origen: 'KIT_TECNICO',
+                              vendedor_referido_email: getStoredReferralEmail(),
+                            }),
+                          });
+                          const data = (await res.json()) as { error?: string };
+                          if (!res.ok) {
+                            throw new Error(data.error || 'No se pudo registrar la solicitud.');
+                          }
+                          descargarFichaPDF(selectedLote, selectedFeature, config);
+                          setKitSent(true);
+                          setKitNombre('');
+                          setKitTelefono('');
+                        } catch (err) {
+                          setKitError(
+                            err instanceof Error ? err.message : 'Error al solicitar Kit Técnico.'
+                          );
+                        } finally {
+                          setKitSubmitting(false);
+                        }
+                      }}
+                      className="space-y-2"
+                    >
+                      <input
+                        type="text"
+                        required
+                        minLength={2}
+                        value={kitNombre}
+                        onChange={(e) => setKitNombre(e.target.value)}
+                        placeholder="Tu nombre"
+                        className="w-full px-2.5 py-1.5 text-xs bg-white border border-zinc-300 rounded-md"
+                      />
+                      <input
+                        type="tel"
+                        required
+                        minLength={7}
+                        value={kitTelefono}
+                        onChange={(e) => setKitTelefono(e.target.value)}
+                        placeholder="WhatsApp (+56 9 ...)"
+                        className="w-full px-2.5 py-1.5 text-xs bg-white border border-zinc-300 rounded-md"
+                      />
+                      {kitError && <p className="text-[11px] font-medium text-red-700">{kitError}</p>}
+                      <button
+                        type="submit"
+                        disabled={kitSubmitting}
+                        className="w-full inline-flex items-center justify-center gap-1.5 py-1.5 px-3 text-xs font-semibold text-white bg-[#2D6A4F] hover:bg-[#1B4332] disabled:opacity-60 rounded-md transition-colors cursor-pointer"
+                      >
+                        <Send className="w-3 h-3" aria-hidden="true" />
+                        <span>{kitSubmitting ? 'Registrando...' : 'Solicitar Kit Técnico'}</span>
+                      </button>
+                    </form>
+                  )}
+                </div>
               </div>
             )}
           </div>

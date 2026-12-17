@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { CheckCircle2, Send } from 'lucide-react';
 import type { LoteRecord } from '../types/parcela';
+import { getStoredReferralEmail } from '../utils/referral';
 
 interface ContactSectionProps {
   lotes: LoteRecord[];
@@ -38,6 +39,8 @@ export function ContactSection({ lotes, preselectedLote }: ContactSectionProps) 
           numero_lote: numeroLote,
           mensaje,
           origen: 'web',
+          accion_origen: 'WEB',
+          vendedor_referido_email: getStoredReferralEmail(),
         }),
       });
       const data = (await res.json()) as { error?: string };

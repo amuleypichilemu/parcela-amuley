@@ -69,8 +69,54 @@
   display: none;
 }
 
-.leaflet-control-attribution {
+.leaflet-control-attribution,
+.amuley-map-container .maplibregl-ctrl-attrib {
   font-size: 10px !important;
   background: rgba(255, 255, 255, 0.85) !important;
   backdrop-filter: blur(4px);
 }
+
+.amuley-maplibre-popup .maplibregl-popup-content {
+  background-color: rgba(24, 24, 27, 0.94);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 6px;
+  color: #fafafa;
+  font-family: var(--font-sans);
+  font-size: 12px;
+  font-weight: 500;
+  padding: 4px 9px;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.25);
+  white-space: nowrap;
+}
+
+.amuley-maplibre-popup .maplibregl-popup-tip {
+  border-top-color: rgba(24, 24, 27, 0.94);
+  border-bottom-color: rgba(24, 24, 27, 0.94);
+}
+
+@keyframes amuley-marquee-scroll {
+  0% {
+    transform: translate3d(0, 0, 0);
+  }
+  100% {
+    transform: translate3d(-50%, 0, 0);
+  }
+}
+
+.amuley-marquee-track {
+  display: flex;
+  width: max-content;
+  will-change: transform;
+  animation: amuley-marquee-scroll 34s linear infinite;
+}
+
+.amuley-marquee-wrapper:hover .amuley-marquee-track {
+  animation-play-state: paused;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .amuley-marquee-track {
+    animation: none;
+  }
+}
+

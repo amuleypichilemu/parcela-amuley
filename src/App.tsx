@@ -3,15 +3,20 @@ import { Crosshair, Layers, LocateFixed } from 'lucide-react';
 import { AdminAuthModal, type AdminUser } from './components/AdminAuthModal';
 import { AmuleyLogo } from './components/AmuleyLogo';
 import { AvancesObraSection } from './components/AvancesObraSection';
+import { ComparadorLotesModal } from './components/ComparadorLotesModal';
+import { CompareBar } from './components/CompareBar';
 import { ConfianzaPagoSection } from './components/ConfianzaPagoSection';
 import { ContactSection } from './components/ContactSection';
+import { CotizacionPdfModal } from './components/CotizacionPdfModal';
 import { EntornoFilterStrip } from './components/EntornoFilterStrip';
 import { EquipoAdminView } from './components/EquipoAdminView';
-import { LeafletMap, type BaseLayerMode, type UserGpsPosition } from './components/LeafletMap';
+import { HeroSection } from './components/HeroSection';
+import { MapLibreMap, type BaseLayerMode, type UserGpsPosition } from './components/MapLibreMap';
 import { LocationSection } from './components/LocationSection';
 import { LogoDownloadModal } from './components/LogoDownloadModal';
 import { ParcelTableSection } from './components/ParcelTableSection';
 import { SidebarInspector } from './components/SidebarInspector';
+import { TopMarqueeStrip } from './components/TopMarqueeStrip';
 import { Visor360Modal } from './components/Visor360Modal';
 import { WhatsAppLeadModal } from './components/WhatsAppLeadModal';
 import {
@@ -31,6 +36,7 @@ import type {
 import { evaluarPosicionEnLoteo } from './utils/herramientas';
 import { downloadAmuleyEps, downloadAmuleySvg } from './utils/logoExport';
 import { matchesTipoParcela } from './utils/parcelFilters';
+import { captureReferralFromUrl } from './utils/referral';
 
 const FILTER_OPTIONS: readonly ('Todos' | EstadoLote)[] = [
   'Todos',
@@ -50,9 +56,14 @@ export default function App() {
   const [statusFilter, setStatusFilter] = useState<'Todos' | EstadoLote>('Todos');
   const [tipoFilter, setTipoFilter] = useState<TipoParcelaFilter>('Todas');
   const [baseLayer, setBaseLayer] = useState<BaseLayerMode>('satellite');
+  const [viewMode3D, setViewMode3D] = useState(false);
   const [fitTrigger, setFitTrigger] = useState(0);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [indicators, setIndicators] = useState<{
+    uf: { valor: number; fecha: string };
+    dolar: { valor: number; fecha: string };
+  } | null>(null);
 
   // In-memory admin auth session (never persisted in localStorage)
   const [authToken, setAuthToken] = useState<string | null>(null);
@@ -65,9 +76,14 @@ export default function App() {
   const [guidedLoteNumber, setGuidedLoteNumber] = useState<string | null>(null);
   const watchIdRef = useRef<number | null>(null);
 
-  // Modals state
+  // Modals & comparator state
   const [modal360Open, setModal360Open] = useState(false);
   const [whatsappModalOpen, setWhatsappModalOpen] = useState(false);
+  const [activeWhatsAppLoteNumber, setActiveWhatsAppLoteNumber] = useState<string | null>(null);
+  const [cotizacionModalOpen, setCotizacionModalOpen] = useState(false);
+  const [activeQuoteLoteNumber, setActiveQuoteLoteNumber] = useState<string | null>(null);
+  const [compareLoteNumbers, setCompareLoteNumbers] = useState<string[]>([]);
+  const [comparadorOpen, setComparadorOpen] = useState(false);
   const [logoModalOpen, setLogoModalOpen] = useState(false);
   const [adminAuthModalOpen, setAdminAuthModalOpen] = useState(false);
   const logoClicksRef = useRef<number[]>([]);
@@ -146,8 +162,20 @@ export default function App() {
   }, [loadFallbackData]);
 
   useEffect(() => {
+    captureReferralFromUrl();
     fetchAllData();
+    fetch('/api/indicadores', { cache: 'no-store' })
+      .then((r) => r.json())
+      .then((data: any) => {
+        if (data && data.uf && data.dolar) {
+          setIndicators({ uf: data.uf, dolar: data.dolar });
+        }
+      })
+      .catch(() => {});
   }, [fetchAllData]);
+
+  const ufRate = indicators?.uf?.valor ?? 38500;
+  const dolarRate = indicators?.dolar?.valor ?? 950;
 
   // Cleanup geolocation watcher on unmount
   useEffect(() => {
@@ -244,6 +272,38 @@ export default function App() {
     (f) => String(f.properties?.numero_lote ?? '').trim() === selectedLoteNumber
   );
 
+  const compareLotes = useMemo(
+    () =>
+      compareLoteNumbers
+        .map((num) => lotesMap.get(num))
+        .filter((l): l is LoteRecord => Boolean(l)),
+    [compareLoteNumbers, lotesMap]
+  );
+
+  const activeWhatsAppLote = activeWhatsAppLoteNumber
+    ? lotesMap.get(activeWhatsAppLoteNumber) ?? selectedLote
+    : selectedLote;
+
+  const activeQuoteLote = activeQuoteLoteNumber
+    ? lotesMap.get(activeQuoteLoteNumber) ?? selectedLote
+    : selectedLote;
+
+  const activeQuoteFeature = geojson?.features.find(
+    (f) => String(f.properties?.numero_lote ?? '').trim() === activeQuoteLote?.numero_lote
+  );
+
+  const handleToggleCompareLote = useCallback((numeroLote: string) => {
+    setCompareLoteNumbers((prev) => {
+      if (prev.includes(numeroLote)) {
+        return prev.filter((n) => n !== numeroLote);
+      }
+      if (prev.length >= 6) {
+        return prev;
+      }
+      return [...prev, numeroLote];
+    });
+  }, []);
+
   const gpsEvaluation = useMemo(() => {
     if (!userPosition) return null;
     return evaluarPosicionEnLoteo(
@@ -279,6 +339,40 @@ export default function App() {
     setLotes((prev) => prev.map((l) => (l.numero_lote === numeroLote ? data.lote! : l)));
   };
 
+  const handleBatchUpdateLotes = async (
+    updates: Array<{ numero_lote: string; patch: Partial<LoteRecord> }>
+  ): Promise<number> => {
+    const res = await fetch('/api/admin/actualizar', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        ...(authToken ? { Authorization: `Bearer ${authToken}` } : {}),
+      },
+      body: JSON.stringify({
+        tipo: 'lotes_batch',
+        updates,
+      }),
+    });
+    const data = (await res.json()) as {
+      updatedCount?: number;
+      lotes?: LoteRecord[];
+      error?: string;
+    };
+    if (res.ok && data.lotes && Array.isArray(data.lotes)) {
+      setLotes(data.lotes);
+      return data.updatedCount ?? updates.length;
+    }
+
+    if (res.status === 400 && data.error?.includes('no soportado')) {
+      for (const item of updates) {
+        await handleSaveLote(item.numero_lote, item.patch);
+      }
+      return updates.length;
+    }
+
+    throw new Error(data.error || 'Error al sincronizar actualización masiva de lotes.');
+  };
+
   const handleSaveConfig = async (patch: Partial<ProjectConfig>) => {
     const res = await fetch('/api/admin/actualizar', {
       method: 'POST',
@@ -300,7 +394,7 @@ export default function App() {
 
   const handleUploadGeoJson = async (
     payload: ParcelaFeatureCollection,
-    options?: { syncSuperficie?: boolean }
+    options?: { syncSuperficie?: boolean; pruneMissing?: boolean }
   ): Promise<number> => {
     const res = await fetch('/api/admin/actualizar', {
       method: 'POST',
@@ -312,6 +406,7 @@ export default function App() {
         tipo: 'geojson',
         geojson: payload,
         sync_superficie: Boolean(options?.syncSuperficie),
+        prune_missing: Boolean(options?.pruneMissing),
       }),
     });
     const data = (await res.json()) as {
@@ -320,9 +415,13 @@ export default function App() {
       geojson?: ParcelaFeatureCollection;
       lotes?: LoteRecord[];
       error?: string;
+      detail?: string;
     };
     if (!res.ok || !data.geojson || !data.lotes) {
-      throw new Error(data.error || 'Error al procesar el archivo GeoJSON.');
+      const msg = data.detail && !data.error?.includes(data.detail)
+        ? `${data.error || 'Error'} (${data.detail})`
+        : data.error || 'Error al procesar el archivo GeoJSON.';
+      throw new Error(msg);
     }
     setGeojson(data.geojson);
     setLotes(data.lotes);
@@ -440,6 +539,8 @@ export default function App() {
           config={config}
           authToken={authToken}
           adminUser={adminUser}
+          ufRate={ufRate}
+          dolarRate={dolarRate}
           onAuthSuccess={(token, user) => {
             setAuthToken(token);
             setAdminUser(user);
@@ -447,6 +548,7 @@ export default function App() {
           onLogout={handleLogout}
           onBackToMap={() => setViewMode('public')}
           onSaveLote={handleSaveLote}
+          onBatchUpdateLotes={handleBatchUpdateLotes}
           onSaveConfig={handleSaveConfig}
           onUploadGeoJson={handleUploadGeoJson}
           onSaveAvance={handleSaveAvance}
@@ -461,6 +563,8 @@ export default function App() {
 
   return (
     <div className="min-h-screen flex flex-col bg-[#F8F9FA] text-zinc-900">
+      <TopMarqueeStrip text={config.marquee_text} />
+
       <header className="sticky top-0 z-[1000] bg-[#2D6A4F] text-white border-b border-[#1B4332]">
         <div className="max-w-full mx-auto px-5 h-16 flex items-center justify-between gap-8">
           <div className="inline-flex items-center gap-3 shrink-0">
@@ -508,7 +612,14 @@ export default function App() {
             </a>
           </nav>
 
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex items-center gap-3 shrink-0">
+            {indicators && (
+              <div className="hidden lg:flex items-center gap-2.5 text-xs bg-white/10 px-3 py-1.5 rounded-lg border border-white/15">
+                <span>UF: <strong className="font-mono-nums">${indicators.uf.valor.toLocaleString('es-CL')}</strong></span>
+                <span className="text-white/40">|</span>
+                <span>USD: <strong className="font-mono-nums">${indicators.dolar.valor.toLocaleString('es-CL')}</strong></span>
+              </div>
+            )}
             <button
               type="button"
               onClick={handleToggleGps}
@@ -526,6 +637,19 @@ export default function App() {
       </header>
 
       <main className="flex-1">
+        <HeroSection
+          config={config}
+          lotes={lotes}
+          ufRate={ufRate}
+          onScrollToMasterplan={() => scrollToSection('plano')}
+          onOpenWhatsApp={() => {
+            setActiveWhatsAppLoteNumber(
+              selectedLote?.numero_lote ?? lotes[0]?.numero_lote ?? null
+            );
+            setWhatsappModalOpen(true);
+          }}
+        />
+
         <section
           id="plano"
           className="grid grid-cols-1 lg:grid-cols-[1fr_410px] lg:h-[calc(100vh-64px)] border-b border-zinc-200"
@@ -536,13 +660,14 @@ export default function App() {
                 Cargando plano satelital y polígonos...
               </div>
             ) : (
-              <LeafletMap
+              <MapLibreMap
                 geojson={geojson}
                 lotesMap={lotesMap}
                 selectedLoteNumber={selectedLoteNumber}
                 statusFilter={statusFilter}
                 tipoFilter={tipoFilter}
                 baseLayer={baseLayer}
+                viewMode3D={viewMode3D}
                 fitTrigger={fitTrigger}
                 userPosition={userPosition}
                 guidedLoteNumber={guidedLoteNumber}
@@ -550,7 +675,22 @@ export default function App() {
               />
             )}
 
-            <div className="absolute top-3 right-3 z-[900] flex flex-wrap items-center justify-end gap-2 max-w-[calc(100%-60px)]">
+            <div className="absolute top-3 left-3 z-[900]">
+              <button
+                type="button"
+                onClick={() => setViewMode3D((prev) => !prev)}
+                aria-pressed={viewMode3D}
+                className={`inline-flex items-center gap-2 px-3.5 py-2 text-xs sm:text-sm font-bold rounded-lg border shadow-md transition-all whitespace-nowrap cursor-pointer ${
+                  viewMode3D
+                    ? 'bg-[#1B4332] hover:bg-[#143326] text-white border-[#2D6A4F]'
+                    : 'bg-white/95 hover:bg-white text-zinc-900 border-zinc-200'
+                }`}
+              >
+                <span>{viewMode3D ? '🗺️ Vista 2D Plano' : '🏔️ Vista 3D Relieve'}</span>
+              </button>
+            </div>
+
+            <div className="absolute top-3 right-3 z-[900] flex flex-wrap items-center justify-end gap-2 max-w-[calc(100%-190px)] sm:max-w-[calc(100%-220px)]">
               <div className="hidden sm:flex items-center gap-1 p-1 bg-white/95 backdrop-blur-xs rounded-lg border border-zinc-200 shadow-sm">
                 {FILTER_OPTIONS.map((option) => (
                   <button
@@ -621,11 +761,24 @@ export default function App() {
             userPosition={userPosition}
             gpsEvaluation={gpsEvaluation}
             guidedLoteNumber={guidedLoteNumber}
+            compareLoteNumbers={compareLoteNumbers}
+            ufRate={ufRate}
+            dolarRate={dolarRate}
             onSelectLote={(num) => setSelectedLoteNumber(num)}
             onOpen360={() => setModal360Open(true)}
             onToggleGuideToLote={handleToggleGuideToLote}
             onSimulateFieldGps={handleSimulateFieldGps}
-            onOpenWhatsAppModal={() => setWhatsappModalOpen(true)}
+            onToggleCompareLote={handleToggleCompareLote}
+            onOpenCotizacionPdf={() => {
+              if (selectedLote) {
+                setActiveQuoteLoteNumber(selectedLote.numero_lote);
+                setCotizacionModalOpen(true);
+              }
+            }}
+            onOpenWhatsAppModal={() => {
+              setActiveWhatsAppLoteNumber(selectedLote?.numero_lote ?? null);
+              setWhatsappModalOpen(true);
+            }}
             onScrollToContactForm={(num) => {
               setPreselectedInquiryLote(num);
               scrollToSection('visita');
@@ -645,6 +798,8 @@ export default function App() {
           lotes={lotes}
           selectedLoteNumber={selectedLoteNumber}
           tipoFilter={tipoFilter}
+          ufRate={ufRate}
+          dolarRate={dolarRate}
           onResetTipoFilter={() => handleSelectTipoFilter('Todas')}
           onSelectLoteAndFocusMap={(num) => {
             setSelectedLoteNumber(num);
@@ -724,9 +879,56 @@ export default function App() {
       {/* 4. Modal Inteligente de Captura Previa a WhatsApp */}
       <WhatsAppLeadModal
         open={whatsappModalOpen}
-        lote={selectedLote}
+        lote={activeWhatsAppLote}
         config={config}
-        onClose={() => setWhatsappModalOpen(false)}
+        onClose={() => {
+          setWhatsappModalOpen(false);
+          setActiveWhatsAppLoteNumber(null);
+        }}
+      />
+
+      <CotizacionPdfModal
+        open={cotizacionModalOpen}
+        lote={activeQuoteLote}
+        feature={activeQuoteFeature}
+        config={config}
+        ufRate={ufRate}
+        dolarRate={dolarRate}
+        onClose={() => {
+          setCotizacionModalOpen(false);
+          setActiveQuoteLoteNumber(null);
+        }}
+      />
+
+      <CompareBar
+        selectedLotes={compareLoteNumbers}
+        onRemoveLote={(num) =>
+          setCompareLoteNumbers((prev) => prev.filter((n) => n !== num))
+        }
+        onClearAll={() => {
+          setCompareLoteNumbers([]);
+          setComparadorOpen(false);
+        }}
+        onOpenComparator={() => setComparadorOpen(true)}
+      />
+
+      <ComparadorLotesModal
+        open={comparadorOpen}
+        lotes={compareLotes}
+        ufRate={ufRate}
+        dolarRate={dolarRate}
+        onClose={() => setComparadorOpen(false)}
+        onRemoveLote={(num) =>
+          setCompareLoteNumbers((prev) => prev.filter((n) => n !== num))
+        }
+        onOpenWhatsAppForLote={(num) => {
+          setActiveWhatsAppLoteNumber(num);
+          setWhatsappModalOpen(true);
+        }}
+        onOpenCotizacionForLote={(num) => {
+          setActiveQuoteLoteNumber(num);
+          setCotizacionModalOpen(true);
+        }}
       />
 
       <LogoDownloadModal open={logoModalOpen} onClose={() => setLogoModalOpen(false)} />

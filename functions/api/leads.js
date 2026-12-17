@@ -1,5 +1,28 @@
 import { jsonResponse } from '../_utils/auth.js';
 
+const NO_EMAIL_ACTIONS = new Set(['WHATSAPP', 'COTIZACION_PDF', 'KIT_TECNICO']);
+
+async function ensureLeadsSchema(db) {
+  try {
+    const info = await db.prepare(`PRAGMA table_info(leads)`).all();
+    const cols = new Set((info.results || []).map((c) => String(c.name || '')));
+    if (!cols.has('accion_origen')) {
+      await db
+        .prepare(`ALTER TABLE leads ADD COLUMN accion_origen TEXT NOT NULL DEFAULT 'WEB'`)
+        .run();
+    }
+    if (!cols.has('vendedor_referido_email')) {
+      await db
+        .prepare(
+          `ALTER TABLE leads ADD COLUMN vendedor_referido_email TEXT NOT NULL DEFAULT ''`
+        )
+        .run();
+    }
+  } catch {
+    // Continuar con esquema disponible
+  }
+}
+
 export async function onRequestGet(context) {
   const { env, data } = context;
 
@@ -10,13 +33,16 @@ export async function onRequestGet(context) {
     return jsonResponse({ error: 'Binding DB de Cloudflare D1 no configurado.' }, 503);
   }
 
+  await ensureLeadsSchema(env.DB);
+
   try {
     const result = await env.DB.prepare(
-      `SELECT id, nombre, email, telefono, numero_lote, mensaje, origen, accion_origen, created_at
+      `SELECT id, nombre, email, telefono, numero_lote, mensaje, origen, accion_origen,
+              vendedor_referido_email, created_at
        FROM leads
        WHERE proyecto_id = 1
        ORDER BY id DESC
-       LIMIT 100`
+       LIMIT 200`
     ).all();
     return jsonResponse({ leads: result.results || [] });
   } catch {
@@ -25,7 +51,7 @@ export async function onRequestGet(context) {
        FROM leads
        WHERE proyecto_id = 1
        ORDER BY id DESC
-       LIMIT 100`
+       LIMIT 200`
     ).all();
     return jsonResponse({ leads: result.results || [] });
   }
@@ -45,6 +71,8 @@ export async function onRequestPost(context) {
     return jsonResponse({ error: 'Cuerpo JSON inválido.' }, 400);
   }
 
+  await ensureLeadsSchema(env.DB);
+
   const nombre = String(body?.nombre || '').trim();
   const email = String(body?.email || '').trim();
   const telefono = String(body?.telefono || '').trim();
@@ -54,6 +82,10 @@ export async function onRequestPost(context) {
     String(body?.accion_origen || body?.origen || 'WEB').trim().toUpperCase().slice(0, 40) ||
     'WEB';
   const origen = String(body?.origen || accion_origen.toLowerCase()).trim().slice(0, 40);
+  const vendedor_referido_email = String(body?.vendedor_referido_email || '')
+    .trim()
+    .toLowerCase()
+    .slice(0, 140);
 
   if (!nombre || nombre.length < 2) {
     return jsonResponse({ error: 'Por favor ingresa tu nombre completo.' }, 400);
@@ -61,7 +93,7 @@ export async function onRequestPost(context) {
   if (!telefono || telefono.length < 7) {
     return jsonResponse({ error: 'Ingresa un número de teléfono o WhatsApp válido.' }, 400);
   }
-  if (accion_origen !== 'WHATSAPP') {
+  if (!NO_EMAIL_ACTIONS.has(accion_origen)) {
     if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
       return jsonResponse({ error: 'Ingresa un correo electrónico válido.' }, 400);
     }
@@ -74,8 +106,10 @@ export async function onRequestPost(context) {
 
   try {
     const info = await env.DB.prepare(
-      `INSERT INTO leads (proyecto_id, nombre, email, telefono, numero_lote, mensaje, origen, accion_origen, created_at)
-       VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?)`
+      `INSERT INTO leads (
+         proyecto_id, nombre, email, telefono, numero_lote, mensaje,
+         origen, accion_origen, vendedor_referido_email, created_at
+       ) VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
     )
       .bind(
         nombre.slice(0, 120),
@@ -85,6 +119,7 @@ export async function onRequestPost(context) {
         mensaje,
         origen,
         accion_origen,
+        vendedor_referido_email,
         createdAt
       )
       .run();
@@ -119,6 +154,7 @@ export async function onRequestPost(context) {
         mensaje,
         origen,
         accion_origen,
+        vendedor_referido_email,
         created_at: createdAt,
       },
     },

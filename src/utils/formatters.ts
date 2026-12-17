@@ -10,13 +10,87 @@ export function formatCLP(value: number): string {
 
 export function formatUF(value: number): string {
   return `${new Intl.NumberFormat('es-CL', {
-    minimumFractionDigits: value % 1 === 0 ? 0 : 1,
-    maximumFractionDigits: 1,
+    minimumFractionDigits: value % 1 === 0 ? 0 : (Math.round(value * 10) / 10 === value ? 1 : 2),
+    maximumFractionDigits: 2,
   }).format(value)} UF`;
 }
 
+export function formatUSD(valueUSD: number): string {
+  return new Intl.NumberFormat('en-US', {
+    style: 'currency',
+    currency: 'USD',
+    maximumFractionDigits: 0,
+  }).format(valueUSD);
+}
+
+export function calculateConvertedPrices(
+  inputVal: number,
+  mode: 'uf' | 'clp',
+  ufRate: number,
+  dolarRate: number
+): { precio_uf: number; precio_clp: number; precio_usd: number } {
+  const uf = Number.isFinite(ufRate) && ufRate > 0 ? ufRate : 38500;
+  const dolar = Number.isFinite(dolarRate) && dolarRate > 0 ? dolarRate : 950;
+  const val = Number.isFinite(inputVal) && inputVal > 0 ? inputVal : 0;
+
+  if (mode === 'clp') {
+    const clp = Math.round(val);
+    const calculatedUf = Math.round((clp / uf) * 100) / 100;
+    const usd = Math.round(clp / dolar);
+    return { precio_uf: calculatedUf, precio_clp: clp, precio_usd: usd };
+  } else {
+    const ufs = Math.round((val + Number.EPSILON) * 100) / 100;
+    const clp = Math.round(ufs * uf);
+    const usd = Math.round(clp / dolar);
+    return { precio_uf: ufs, precio_clp: clp, precio_usd: usd };
+  }
+}
+
+export function roundTo2Decimals(value: number): number {
+  if (!Number.isFinite(value)) return 0;
+  return Math.round((value + Number.EPSILON) * 100) / 100;
+}
+
+export function parseSurfaceDecimal(raw: unknown): number {
+  if (typeof raw === 'number') {
+    return Number.isFinite(raw) ? roundTo2Decimals(raw) : NaN;
+  }
+  if (typeof raw !== 'string') return NaN;
+  let cleaned = raw.trim().replace(/\s+/g, '');
+  if (!cleaned) return NaN;
+
+  // Handle thousands separators if both dot and comma are present (e.g. "5.000,25" or "5,000.25")
+  const hasComma = cleaned.includes(',');
+  const hasDot = cleaned.includes('.');
+  if (hasComma && hasDot) {
+    if (cleaned.lastIndexOf(',') > cleaned.lastIndexOf('.')) {
+      cleaned = cleaned.replace(/\./g, '').replace(/,/g, '.');
+    } else {
+      cleaned = cleaned.replace(/,/g, '');
+    }
+  } else if (hasComma) {
+    cleaned = cleaned.replace(/,/g, '.');
+  }
+
+  const parsed = parseFloat(cleaned);
+  return Number.isFinite(parsed) ? roundTo2Decimals(parsed) : NaN;
+}
+
+export function formatDecimalForInput(value: number): string {
+  if (!Number.isFinite(value)) return '';
+  return String(roundTo2Decimals(value)).replace('.', ',');
+}
+
+export function formatSurfaceNumber(value: number): string {
+  const num = Number.isFinite(value) ? roundTo2Decimals(value) : 0;
+  return num.toLocaleString('es-CL', {
+    minimumFractionDigits: 0,
+    maximumFractionDigits: 2,
+  });
+}
+
 export function formatSquareMeters(value: number): string {
-  return `${new Intl.NumberFormat('es-CL').format(Math.round(value))} m²`;
+  return `${formatSurfaceNumber(value)} m²`;
 }
 
 export function getEstadoColors(estado: EstadoLote): {
@@ -79,7 +153,7 @@ export function computeGeoJsonAreaM2(feature?: ParcelaFeature): number | null {
     for (let i = 1; i < rings.length; i++) {
       area -= ringArea(rings[i]);
     }
-    return Math.round(Math.max(0, area));
+    return roundTo2Decimals(Math.max(0, area));
   }
 
   if (feature.geometry.type === 'MultiPolygon') {
@@ -93,7 +167,7 @@ export function computeGeoJsonAreaM2(feature?: ParcelaFeature): number | null {
       }
       total += Math.max(0, area);
     }
-    return Math.round(total);
+    return roundTo2Decimals(total);
   }
 
   return null;

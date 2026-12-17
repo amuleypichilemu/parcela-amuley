@@ -7,7 +7,7 @@ import type {
   ParcelaFeatureCollection,
   ProjectConfig,
 } from '../types/parcela';
-import { formatCLP, formatSquareMeters, formatUF } from './formatters';
+import { formatCLP, formatSquareMeters, formatUF, formatUSD, roundTo2Decimals } from './formatters';
 
 export interface SolarSimulationResult {
   temporada: 'verano' | 'invierno';
@@ -148,15 +148,17 @@ export function evaluarPosicionEnLoteo(
   };
 }
 
-function getExteriorRing(feature?: ParcelaFeature): number[][] {
+function getAllExteriorRings(feature?: ParcelaFeature): number[][][] {
   if (!feature?.geometry) return [];
   if (feature.geometry.type === 'Polygon') {
     const coords = feature.geometry.coordinates as number[][][];
-    return coords[0] ?? [];
+    return coords[0] && coords[0].length >= 3 ? [coords[0]] : [];
   }
   if (feature.geometry.type === 'MultiPolygon') {
     const coords = feature.geometry.coordinates as number[][][][];
-    return coords[0]?.[0] ?? [];
+    return coords
+      .map((poly) => poly[0] ?? [])
+      .filter((ring) => ring.length >= 3);
   }
   return [];
 }
@@ -210,8 +212,16 @@ export function descargarFichaPDF(
   doc.setDrawColor(228, 228, 231);
   doc.line(16, 65, 194, 65);
 
+  const servidumbreM2 = Math.max(0, Number(lote.superficie_servidumbre_m2 ?? 0));
+  const utilM2 =
+    Number.isFinite(Number(lote.superficie_util_m2))
+      ? Math.max(0, Number(lote.superficie_util_m2))
+      : Math.max(0, lote.superficie_m2 - servidumbreM2);
+
   const specs: Array<[string, string]> = [
     ['Superficie Total', formatSquareMeters(lote.superficie_m2)],
+    ['Superficie Útil', formatSquareMeters(utilM2)],
+    ['Superficie Servidumbre', formatSquareMeters(servidumbreM2)],
     ['Topografía', lote.topografia],
     ['Altitud / Pendiente', `${lote.cota_min_m}–${lote.cota_max_m} m s.n.m. · ${lote.pendiente_pct}%`],
     ['Orientación Solar', lote.orientacion],
@@ -241,7 +251,7 @@ export function descargarFichaPDF(
   doc.text(splitNotes, 16, y + 10);
 
   // Vector Polygon Preview
-  const ring = getExteriorRing(feature);
+  const rings = getAllExteriorRings(feature);
   const boxY = 140;
   doc.setDrawColor(212, 212, 216);
   doc.setFillColor(248, 250, 252);
@@ -252,9 +262,10 @@ export function descargarFichaPDF(
   doc.setTextColor(63, 63, 70);
   doc.text('Esquema Vectorial del Polígono (WGS84)', 22, boxY + 9);
 
-  if (ring.length >= 3) {
-    const lons = ring.map((c) => c[0]);
-    const lats = ring.map((c) => c[1]);
+  if (rings.length > 0) {
+    const allCoords = rings.flat();
+    const lons = allCoords.map((c) => c[0]);
+    const lats = allCoords.map((c) => c[1]);
     const minLon = Math.min(...lons);
     const maxLon = Math.max(...lons);
     const minLat = Math.min(...lats);
@@ -268,19 +279,21 @@ export function descargarFichaPDF(
     const offsetX = 28 + (drawW - spanLon * scale) / 2;
     const offsetY = boxY + 18 + (drawH - spanLat * scale) / 2;
 
-    const pts = ring.map(([lon, lat]) => [
-      offsetX + (lon - minLon) * scale,
-      offsetY + (maxLat - lat) * scale,
-    ]);
+    for (const ring of rings) {
+      const pts = ring.map(([lon, lat]) => [
+        offsetX + (lon - minLon) * scale,
+        offsetY + (maxLat - lat) * scale,
+      ]);
 
-    doc.setDrawColor(45, 106, 79);
-    doc.setLineWidth(0.8);
-    for (let i = 0; i < pts.length - 1; i++) {
-      doc.line(pts[i][0], pts[i][1], pts[i + 1][0], pts[i + 1][1]);
-    }
-    doc.setFillColor(45, 106, 79);
-    for (let i = 0; i < pts.length - 1; i++) {
-      doc.circle(pts[i][0], pts[i][1], 1.1, 'F');
+      doc.setDrawColor(45, 106, 79);
+      doc.setLineWidth(0.8);
+      for (let i = 0; i < pts.length - 1; i++) {
+        doc.line(pts[i][0], pts[i][1], pts[i + 1][0], pts[i + 1][1]);
+      }
+      doc.setFillColor(45, 106, 79);
+      for (let i = 0; i < pts.length - 1; i++) {
+        doc.circle(pts[i][0], pts[i][1], 1.1, 'F');
+      }
     }
 
     // Coordinates list on right side of diagram
@@ -288,7 +301,7 @@ export function descargarFichaPDF(
     doc.setFontSize(8);
     doc.setTextColor(82, 82, 91);
     doc.text('Vértices (Lat, Lng):', 144, boxY + 20);
-    ring.slice(0, 6).forEach(([lon, lat], idx) => {
+    rings[0].slice(0, 6).forEach(([lon, lat], idx) => {
       doc.text(`V${idx + 1}: ${lat.toFixed(5)}, ${lon.toFixed(5)}`, 144, boxY + 27 + idx * 6);
     });
   }
@@ -307,10 +320,26 @@ export function descargarFichaPDF(
 }
 
 export function descargarKML(lote: LoteRecord, feature: ParcelaFeature | undefined): void {
-  const ring = getExteriorRing(feature);
-  const coordStr = ring
-    .map(([lng, lat]) => `${lng},${lat},${lote.cota_min_m}`)
-    .join(' ');
+  const rings = getAllExteriorRings(feature);
+  const polygonXml = rings
+    .map((ring) => {
+      const coordStr = ring
+        .map(([lng, lat]) => `${lng},${lat},${lote.cota_min_m}`)
+        .join(' ');
+      return `      <Polygon>
+        <outerBoundaryIs>
+          <LinearRing>
+            <coordinates>${coordStr}</coordinates>
+          </LinearRing>
+        </outerBoundaryIs>
+      </Polygon>`;
+    })
+    .join('\n');
+
+  const geometryXml =
+    rings.length > 1
+      ? `      <MultiGeometry>\n${polygonXml}\n      </MultiGeometry>`
+      : polygonXml;
 
   const kml = `<?xml version="1.0" encoding="UTF-8"?>
 <kml xmlns="http://www.opengis.net/kml/2.2">
@@ -328,13 +357,7 @@ export function descargarKML(lote: LoteRecord, feature: ParcelaFeature | undefin
         <LineStyle><color>ff4f6a2d</color><width>3</width></LineStyle>
         <PolyStyle><color>5522c55e</color></PolyStyle>
       </Style>
-      <Polygon>
-        <outerBoundaryIs>
-          <LinearRing>
-            <coordinates>${coordStr}</coordinates>
-          </LinearRing>
-        </outerBoundaryIs>
-      </Polygon>
+${geometryXml}
     </Placemark>
   </Document>
 </kml>`;
@@ -347,27 +370,48 @@ export function descargarKML(lote: LoteRecord, feature: ParcelaFeature | undefin
 }
 
 export function descargarDXF(lote: LoteRecord, feature: ParcelaFeature | undefined): void {
-  const ring = getExteriorRing(feature);
-  if (ring.length < 3) return;
+  const rings = getAllExteriorRings(feature);
+  if (rings.length === 0) return;
 
-  // Local tangent-plane projection in meters relative to first vertex
-  const [lon0, lat0] = ring[0];
+  // Local tangent-plane projection in meters relative to first vertex of first ring
+  const [lon0, lat0] = rings[0][0];
   const metersPerDegLat = 111132;
   const metersPerDegLon = 111320 * Math.cos((lat0 * Math.PI) / 180);
 
-  const lats = ring.map((c) => c[1]);
-  const minLat = Math.min(...lats);
-  const maxLat = Math.max(...lats);
+  const allLats = rings.flat().map((c) => c[1]);
+  const minLat = Math.min(...allLats);
+  const maxLat = Math.max(...allLats);
   const spanLat = Math.max(1e-7, maxLat - minLat);
 
-  const verticesDxf = ring
-    .map(([lon, lat]) => {
-      const x = ((lon - lon0) * metersPerDegLon).toFixed(3);
-      const y = ((lat - lat0) * metersPerDegLat).toFixed(3);
-      // Interpolate elevation Z between cota_min_m and cota_max_m along north-south slope
-      const t = (lat - minLat) / spanLat;
-      const z = (lote.cota_min_m + t * (lote.cota_max_m - lote.cota_min_m)).toFixed(2);
-      return `0\nVERTEX\n8\nPARCELA_${lote.numero_lote}\n70\n32\n10\n${x}\n20\n${y}\n30\n${z}`;
+  const polylinesDxf = rings
+    .map((ring) => {
+      const verticesDxf = ring
+        .map(([lon, lat]) => {
+          const x = ((lon - lon0) * metersPerDegLon).toFixed(3);
+          const y = ((lat - lat0) * metersPerDegLat).toFixed(3);
+          const t = (lat - minLat) / spanLat;
+          const z = (lote.cota_min_m + t * (lote.cota_max_m - lote.cota_min_m)).toFixed(2);
+          return `0\nVERTEX\n8\nPARCELA_${lote.numero_lote}\n70\n32\n10\n${x}\n20\n${y}\n30\n${z}`;
+        })
+        .join('\n');
+
+      return `0
+POLYLINE
+8
+PARCELA_${lote.numero_lote}
+66
+1
+70
+9
+10
+0.0
+20
+0.0
+30
+${lote.cota_min_m}
+${verticesDxf}
+0
+SEQEND`;
     })
     .join('\n');
 
@@ -385,27 +429,327 @@ ENDSEC
 SECTION
 2
 ENTITIES
-0
-POLYLINE
-8
-PARCELA_${lote.numero_lote}
-66
-1
-70
-9
-10
-0.0
-20
-0.0
-30
-${lote.cota_min_m}
-${verticesDxf}
-0
-SEQEND
+${polylinesDxf}
 0
 ENDSEC
 0
 EOF`;
 
   triggerDownload(`Amuley_Parcela_${lote.numero_lote}_3D.dxf`, dxf, 'application/dxf');
+}
+
+async function rasterizeAmuleyLogoDataUrl(): Promise<string | null> {
+  try {
+    const res = await fetch('/amuley-logo.svg', { cache: 'force-cache' });
+    if (!res.ok) return null;
+    const svgText = await res.text();
+    const svgBlob = new Blob([svgText], { type: 'image/svg+xml;charset=utf-8' });
+    const url = URL.createObjectURL(svgBlob);
+
+    return await new Promise<string | null>((resolve) => {
+      const img = new Image();
+      img.onload = () => {
+        try {
+          const canvas = document.createElement('canvas');
+          canvas.width = 240;
+          canvas.height = 240;
+          const ctx = canvas.getContext('2d');
+          if (!ctx) {
+            URL.revokeObjectURL(url);
+            resolve(null);
+            return;
+          }
+          ctx.drawImage(img, 0, 0, 240, 240);
+          const dataUrl = canvas.toDataURL('image/png');
+          URL.revokeObjectURL(url);
+          resolve(dataUrl);
+        } catch {
+          URL.revokeObjectURL(url);
+          resolve(null);
+        }
+      };
+      img.onerror = () => {
+        URL.revokeObjectURL(url);
+        resolve(null);
+      };
+      img.src = url;
+    });
+  } catch {
+    return null;
+  }
+}
+
+export interface CotizacionPdfOptions {
+  lote: LoteRecord;
+  feature: ParcelaFeature | undefined;
+  config: ProjectConfig;
+  clienteNombre: string;
+  clienteWhatsapp: string;
+  ufRate: number;
+  dolarRate: number;
+  vendedorReferido?: string;
+}
+
+export async function descargarCotizacionFormalPDF({
+  lote,
+  feature,
+  config,
+  clienteNombre,
+  clienteWhatsapp,
+  ufRate,
+  dolarRate,
+  vendedorReferido,
+}: CotizacionPdfOptions): Promise<void> {
+  const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
+  const logoPng = await rasterizeAmuleyLogoDataUrl();
+
+  const activeUf = ufRate > 0 ? ufRate : 38500;
+  const activeDolar = dolarRate > 0 ? dolarRate : 950;
+  const isMasterClp = lote.precio_modo_master === 'clp';
+
+  const effectiveClp = isMasterClp
+    ? Math.round(Number(lote.precio_clp || 0))
+    : Math.round(Number(lote.precio_uf || 0) * activeUf);
+  const effectiveUf = isMasterClp
+    ? roundTo2Decimals(effectiveClp / activeUf)
+    : roundTo2Decimals(Number(lote.precio_uf || 0));
+  const effectiveUsd = Math.round(effectiveClp / activeDolar);
+
+  const issueDate = new Date();
+  const expirationDate = new Date(issueDate.getTime() + 14 * 24 * 60 * 60 * 1000);
+  const formatFechaLarga = (d: Date) =>
+    d.toLocaleDateString('es-CL', {
+      day: '2-digit',
+      month: '2-digit',
+      year: 'numeric',
+    });
+
+  // Encabezado Institucional
+  doc.setFillColor(45, 106, 79);
+  doc.rect(0, 0, 210, 34, 'F');
+
+  if (logoPng) {
+    doc.addImage(logoPng, 'PNG', 14, 4, 26, 26);
+  }
+
+  const textStartX = logoPng ? 45 : 16;
+  doc.setTextColor(255, 255, 255);
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(16);
+  doc.text('COTIZACIÓN FORMAL DE PARCELA', textStartX, 13);
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(9.5);
+  doc.text(`${config.brand_name} · ${config.brand_subtitle}`, textStartX, 20);
+  doc.text(
+    `Emisión: ${formatFechaLarga(issueDate)}   |   Válida precio contado hasta: ${formatFechaLarga(
+      expirationDate
+    )}`,
+    textStartX,
+    27
+  );
+
+  // Datos del Interesado y Lote
+  doc.setFillColor(248, 250, 252);
+  doc.setDrawColor(226, 232, 240);
+  doc.roundedRect(14, 40, 182, 26, 2.5, 2.5, 'FD');
+
+  doc.setTextColor(24, 24, 27);
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(13);
+  doc.text(`Parcela #${lote.numero_lote}`, 19, 49);
+
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(9.5);
+  doc.setTextColor(63, 63, 70);
+  doc.text(`Rol SII: ${lote.rol_sii}   ·   Estado: ${lote.estado.toUpperCase()}`, 19, 55.5);
+  doc.text(
+    `Situación legal: ${lote.rol_propio ? 'Rol propio individual' : 'En subdivisión'}`,
+    19,
+    61.5
+  );
+
+  doc.setFont('helvetica', 'bold');
+  doc.setTextColor(24, 24, 27);
+  doc.text('Preparada para:', 114, 48.5);
+  doc.setFont('helvetica', 'normal');
+  doc.text(`${clienteNombre}`, 114, 54.5);
+  doc.text(`WhatsApp: ${clienteWhatsapp}`, 114, 60.5);
+
+  // Bloque de Valorización Oficial
+  doc.setFillColor(236, 253, 245);
+  doc.setDrawColor(167, 243, 208);
+  doc.roundedRect(14, 71, 182, 22, 2.5, 2.5, 'FD');
+
+  doc.setTextColor(20, 83, 45);
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(9);
+  doc.text('VALOR OFICIAL EN UF (ESCRITURACIÓN)', 19, 78);
+  doc.setFontSize(15);
+  doc.text(formatUF(effectiveUf), 19, 87);
+
+  doc.setFontSize(9);
+  doc.setTextColor(63, 63, 70);
+  doc.text(`EQUIVALENTE CONTADO HOY (UF ${formatCLP(activeUf)})`, 102, 78);
+  doc.setFontSize(13);
+  doc.setTextColor(24, 24, 27);
+  doc.text(`${formatCLP(effectiveClp)}`, 102, 86.5);
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(8.5);
+  doc.setTextColor(82, 82, 91);
+  doc.text(`≈ ${formatUSD(effectiveUsd)} USD`, 162, 86.5);
+
+  // Cuadro Desglosado de Superficies
+  const totalM2 = roundTo2Decimals(Number(lote.superficie_m2 ?? 0));
+  const servM2 = Math.max(0, roundTo2Decimals(Number(lote.superficie_servidumbre_m2 ?? 0)));
+  const utilM2 = Number.isFinite(Number(lote.superficie_util_m2))
+    ? Math.max(0, roundTo2Decimals(Number(lote.superficie_util_m2)))
+    : Math.max(0, roundTo2Decimals(totalM2 - servM2));
+
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(10);
+  doc.setTextColor(24, 24, 27);
+  doc.text('Cuadro Desglosado de Superficies y Ficha Técnica', 14, 102);
+
+  doc.setDrawColor(212, 212, 216);
+  doc.setFillColor(244, 244, 245);
+  doc.rect(14, 105, 182, 8, 'FD');
+
+  doc.setFontSize(8.8);
+  doc.setTextColor(63, 63, 70);
+  doc.text('Superficie Útil', 18, 110.5);
+  doc.text('Superficie de Servidumbre', 76, 110.5);
+  doc.text('Superficie Total', 146, 110.5);
+
+  doc.setFillColor(255, 255, 255);
+  doc.rect(14, 113, 182, 10, 'FD');
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(10.5);
+  doc.setTextColor(45, 106, 79);
+  doc.text(formatSquareMeters(utilM2), 18, 119.5);
+  doc.setTextColor(63, 63, 70);
+  doc.text(formatSquareMeters(servM2), 76, 119.5);
+  doc.setTextColor(24, 24, 27);
+  doc.text(formatSquareMeters(totalM2), 146, 119.5);
+
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(8.8);
+  doc.setTextColor(63, 63, 70);
+  doc.text(
+    `Topografía: ${lote.topografia}   |   Orientación: ${lote.orientacion}   |   Pendiente: ${lote.pendiente_pct}%`,
+    14,
+    130
+  );
+
+  // Croquis Vectorial del Polígono
+  const rings = getAllExteriorRings(feature);
+  const boxY = 135;
+  doc.setDrawColor(212, 212, 216);
+  doc.setFillColor(248, 250, 252);
+  doc.roundedRect(14, boxY, 182, 74, 2.5, 2.5, 'FD');
+
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(9.5);
+  doc.setTextColor(63, 63, 70);
+  doc.text('Croquis Vectorial del Polígono Georreferenciado (WGS84)', 19, boxY + 8);
+
+  if (rings.length > 0) {
+    const allCoords = rings.flat();
+    const lons = allCoords.map((c) => c[0]);
+    const lats = allCoords.map((c) => c[1]);
+    const minLon = Math.min(...lons);
+    const maxLon = Math.max(...lons);
+    const minLat = Math.min(...lats);
+    const maxLat = Math.max(...lats);
+    const spanLon = Math.max(1e-7, maxLon - minLon);
+    const spanLat = Math.max(1e-7, maxLat - minLat);
+
+    const drawW = 104;
+    const drawH = 52;
+    const scale = Math.min(drawW / spanLon, drawH / spanLat);
+    const offsetX = 24 + (drawW - spanLon * scale) / 2;
+    const offsetY = boxY + 14 + (drawH - spanLat * scale) / 2;
+
+    for (const ring of rings) {
+      const pts = ring.map(([lon, lat]) => [
+        offsetX + (lon - minLon) * scale,
+        offsetY + (maxLat - lat) * scale,
+      ]);
+
+      doc.setDrawColor(45, 106, 79);
+      doc.setLineWidth(0.75);
+      for (let i = 0; i < pts.length - 1; i++) {
+        doc.line(pts[i][0], pts[i][1], pts[i + 1][0], pts[i + 1][1]);
+      }
+      doc.setFillColor(45, 106, 79);
+      for (let i = 0; i < pts.length - 1; i++) {
+        doc.circle(pts[i][0], pts[i][1], 1.0, 'F');
+      }
+    }
+
+    doc.setFont('courier', 'normal');
+    doc.setFontSize(7.5);
+    doc.setTextColor(82, 82, 91);
+    doc.text('Vértices (Lat, Lng):', 138, boxY + 17);
+    rings[0].slice(0, 7).forEach(([lon, lat], idx) => {
+      doc.text(`V${idx + 1}: ${lat.toFixed(5)}, ${lon.toFixed(5)}`, 138, boxY + 23 + idx * 5.5);
+    });
+  } else {
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(9);
+    doc.setTextColor(113, 113, 122);
+    doc.text('Polígono disponible en plano interactivo.', 20, boxY + 38);
+  }
+
+  // Reglas Comerciales Obligatorias (UF y 14 días contado)
+  const rulesY = 216;
+  doc.setFillColor(255, 251, 235);
+  doc.setDrawColor(252, 211, 77);
+  doc.roundedRect(14, rulesY, 182, 48, 2.5, 2.5, 'FD');
+
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(10);
+  doc.setTextColor(146, 64, 14);
+  doc.text('CONDICIONES COMERCIALES Y VIGENCIA DE LA COTIZACIÓN', 19, rulesY + 8);
+
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(8.8);
+  doc.setTextColor(63, 63, 70);
+  const reglaA = doc.splitTextToSize(
+    `a) Regla de Valor en UF: El precio oficial de la Parcela #${lote.numero_lote} está expresado en Unidades de Fomento (${formatUF(
+      effectiveUf
+    )}) y se pagará según el valor oficial de la UF vigente al día de la firma de la escritura de compraventa.`,
+    172
+  );
+  doc.text(reglaA, 19, rulesY + 15);
+
+  const reglaB = doc.splitTextToSize(
+    `b) Congelamiento Contado (14 días corridos): Se respetará el precio fijo en pesos chilenos (${formatCLP(
+      effectiveClp
+    )}) calculado con la UF de hoy (${formatCLP(
+      activeUf
+    )}) únicamente si el comprador realiza las gestiones de compra al contado en un plazo máximo de 2 semanas / 14 días corridos desde la fecha de emisión. Fecha de vencimiento improrrogable: ${formatFechaLarga(
+      expirationDate
+    )}.`,
+    172
+  );
+  doc.text(reglaB, 19, rulesY + 28);
+
+  // Pie de página
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(8);
+  doc.setTextColor(113, 113, 122);
+  doc.text(
+    `${config.brand_name} · ${config.project_legal}${
+      vendedorReferido ? ` · Ejecutivo: ${vendedorReferido}` : ''
+    }`,
+    14,
+    276
+  );
+  doc.text(
+    `Emitido el ${formatFechaLarga(issueDate)} · WhatsApp contacto: +${config.whatsapp_number}`,
+    14,
+    281
+  );
+
+  doc.save(`Amuley_Cotizacion_Parcela_${lote.numero_lote}.pdf`);
 }

@@ -54,6 +54,9 @@ const DEFAULT_CONFIG: ProjectConfig = {
   project_desc:
     'Selecciona cualquier parcela en el mapa satelital para ver su precio en tiempo real, topografía, recorrido 360°, trayectoria solar y costos llave en mano.',
   project_legal: 'Rol propio individual, listas para escriturar.',
+  marquee_text:
+    'Preventa Exclusiva · Parcelas desde 5.000 m² · Rol Propio Individual · Alto Ramírez, Pichilemu',
+  hero_image_url: '/src/assets/images/hero_pichilemu_coast_1797440650210.jpg',
   cost_escritura: 690000,
   cost_agua: 3500000,
   cost_fosa: 1800000,
@@ -67,6 +70,8 @@ const DEFAULT_LOTES: Record<string, Omit<LoteRecord, 'numero_lote' | 'updated_at
     precio_clp: 24900000,
     precio_uf: 645,
     superficie_m2: 5000,
+    superficie_util_m2: 5000,
+    superficie_servidumbre_m2: 0,
     orientacion: 'Norte · Vista al mar',
     topografia: 'Planicie suave',
     cota_min_m: 142,
@@ -82,6 +87,8 @@ const DEFAULT_LOTES: Record<string, Omit<LoteRecord, 'numero_lote' | 'updated_at
     precio_clp: 27500000,
     precio_uf: 712,
     superficie_m2: 5050,
+    superficie_util_m2: 5050,
+    superficie_servidumbre_m2: 0,
     orientacion: 'Norponiente',
     topografia: 'Loma suave con boldos',
     cota_min_m: 146,
@@ -97,6 +104,8 @@ const DEFAULT_LOTES: Record<string, Omit<LoteRecord, 'numero_lote' | 'updated_at
     precio_clp: 23900000,
     precio_uf: 619,
     superficie_m2: 5120,
+    superficie_util_m2: 5120,
+    superficie_servidumbre_m2: 0,
     orientacion: 'Poniente',
     topografia: 'Terraza alta semiplana',
     cota_min_m: 138,
@@ -237,6 +246,35 @@ function readGeoJson(): ParcelaFeatureCollection {
   return JSON.parse(fs.readFileSync(GEOJSON_PATH, 'utf-8')) as ParcelaFeatureCollection;
 }
 
+function round2(value: number): number {
+  if (!Number.isFinite(value)) return 0;
+  return Math.round((value + Number.EPSILON) * 100) / 100;
+}
+
+function parseSurfaceDecimal(raw: unknown): number {
+  if (typeof raw === 'number') {
+    return Number.isFinite(raw) ? round2(raw) : NaN;
+  }
+  if (typeof raw !== 'string') return NaN;
+  let cleaned = raw.trim().replace(/\s+/g, '');
+  if (!cleaned) return NaN;
+
+  const hasComma = cleaned.includes(',');
+  const hasDot = cleaned.includes('.');
+  if (hasComma && hasDot) {
+    if (cleaned.lastIndexOf(',') > cleaned.lastIndexOf('.')) {
+      cleaned = cleaned.replace(/\./g, '').replace(/,/g, '.');
+    } else {
+      cleaned = cleaned.replace(/,/g, '');
+    }
+  } else if (hasComma) {
+    cleaned = cleaned.replace(/,/g, '.');
+  }
+
+  const parsed = parseFloat(cleaned);
+  return Number.isFinite(parsed) ? round2(parsed) : NaN;
+}
+
 function normalizeLote(raw: Partial<LoteRecord> & { numero_lote: string }): {
   lote: LoteRecord;
   changed: boolean;
@@ -256,13 +294,34 @@ function normalizeLote(raw: Partial<LoteRecord> & { numero_lote: string }): {
     return raw[key] as LoteRecord[K];
   };
 
+  const totalSuperficie = round2(
+    Number(ensureField('superficie_m2', fallback?.superficie_m2 ?? 5000))
+  );
+  const servidumbreSuperficie = Math.max(
+    0,
+    round2(Number(ensureField('superficie_servidumbre_m2', fallback?.superficie_servidumbre_m2 ?? 0)))
+  );
+  const utilSuperficie = Math.max(
+    0,
+    round2(
+      Number(
+        ensureField(
+          'superficie_util_m2',
+          Math.max(0, round2(totalSuperficie - servidumbreSuperficie))
+        )
+      )
+    )
+  );
+
   const lote: LoteRecord = {
     numero_lote: num,
     rol_sii: ensureField('rol_sii', fallback?.rol_sii ?? `1234-${num}`),
     estado: ensureField('estado', fallback?.estado ?? 'Disponible'),
     precio_clp: ensureField('precio_clp', fallback?.precio_clp ?? 25900000),
     precio_uf: ensureField('precio_uf', fallback?.precio_uf ?? 670),
-    superficie_m2: ensureField('superficie_m2', fallback?.superficie_m2 ?? 5000),
+    superficie_m2: totalSuperficie,
+    superficie_util_m2: utilSuperficie,
+    superficie_servidumbre_m2: servidumbreSuperficie,
     orientacion: ensureField('orientacion', fallback?.orientacion ?? 'Norte'),
     topografia: ensureField('topografia', fallback?.topografia ?? 'Planicie suave'),
     cota_min_m: ensureField('cota_min_m', fallback?.cota_min_m ?? 140),
@@ -271,6 +330,14 @@ function normalizeLote(raw: Partial<LoteRecord> & { numero_lote: string }): {
     rol_propio:
       typeof raw.rol_propio === 'boolean' ? raw.rol_propio : fallback?.rol_propio ?? true,
     vista_360_url: ensureField('vista_360_url', fallback?.vista_360_url ?? DEFAULT_360_IMAGE),
+    precio_modo_master: ensureField('precio_modo_master', 'uf'),
+    fecha_reserva:
+      (raw.estado ?? fallback?.estado) === 'Reservado'
+        ? (raw.fecha_reserva as string) ||
+          fallback?.fecha_reserva ||
+          (raw.updated_at as string) ||
+          new Date().toISOString()
+        : null,
     notas: ensureField(
       'notas',
       fallback?.notas ?? 'Parcela sincronizada desde polígono GeoJSON.'
@@ -371,12 +438,35 @@ async function startServer() {
   app.use(express.json({ limit: '5mb' }));
 
   // Endpoint principal compatible con Cloudflare Pages Functions (/api/proyecto)
-  app.get('/api/proyecto', (_req, res) => {
+  app.get('/api/proyecto', (req, res) => {
     try {
       res.setHeader('Cache-Control', 'no-store');
+      let lotes = readLotes();
+      if (req.query.auto_release === '1') {
+        const cutoffMs = Date.now() - 72 * 60 * 60 * 1000;
+        const nowIso = new Date().toISOString();
+        let changed = false;
+        lotes = lotes.map((l) => {
+          if (l.estado === 'Reservado') {
+            const ts = Date.parse(l.fecha_reserva || l.updated_at);
+            if (Number.isFinite(ts) && ts < cutoffMs) {
+              changed = true;
+              return {
+                ...l,
+                estado: 'Disponible' as EstadoLote,
+                fecha_reserva: null,
+                updated_at: nowIso,
+              };
+            }
+          }
+          return l;
+        });
+        if (changed) writeLotes(lotes);
+      }
+
       res.json({
         config: readConfig(),
-        lotes: readLotes(),
+        lotes,
         avances: readAvances(),
         geojson: readGeoJson(),
         source: 'local-express',
@@ -408,6 +498,10 @@ async function startServer() {
       const accion_origen =
         String(body.accion_origen || body.origen || 'WEB').trim().toUpperCase().slice(0, 40) ||
         'WEB';
+      const vendedor_referido_email = String(body.vendedor_referido_email || '')
+        .trim()
+        .toLowerCase()
+        .slice(0, 140);
 
       if (!nombre || nombre.length < 2) {
         res.status(400).json({ error: 'Por favor ingresa tu nombre completo.' });
@@ -417,7 +511,8 @@ async function startServer() {
         res.status(400).json({ error: 'Ingresa un número de teléfono o WhatsApp válido.' });
         return;
       }
-      if (accion_origen !== 'WHATSAPP') {
+      const noEmailActions = new Set(['WHATSAPP', 'COTIZACION_PDF', 'KIT_TECNICO']);
+      if (!noEmailActions.has(accion_origen)) {
         if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
           res.status(400).json({ error: 'Ingresa un correo electrónico válido.' });
           return;
@@ -435,17 +530,49 @@ async function startServer() {
         numero_lote: numero_lote.slice(0, 20),
         mensaje: mensaje.slice(0, 600),
         accion_origen,
+        vendedor_referido_email,
         created_at: new Date().toISOString(),
       };
 
       const leads = readLeads();
       leads.unshift(lead);
-      writeLeads(leads.slice(0, 100));
+      writeLeads(leads.slice(0, 200));
 
       res.status(201).json({ ok: true, lead });
     } catch (error) {
       console.error('Error saving lead:', error);
       res.status(500).json({ error: 'Error al registrar tu solicitud.' });
+    }
+  });
+
+  let cachedIndicatorsNode: any = null;
+  let lastCacheNodeTime = 0;
+  app.get('/api/indicadores', async (req, res) => {
+    const now = Date.now();
+    if (cachedIndicatorsNode && now - lastCacheNodeTime < 6 * 60 * 60 * 1000) {
+      res.json({ ok: true, ...cachedIndicatorsNode, cached: true });
+      return;
+    }
+    try {
+      const response = await fetch('https://mindicador.cl/api', {
+        headers: { Accept: 'application/json' },
+      });
+      if (!response.ok) throw new Error('mindicador error');
+      const data = await response.json() as any;
+      const ufValor = Number(data?.uf?.valor) || 38500;
+      const dolarValor = Number(data?.dolar?.valor) || 950;
+      cachedIndicatorsNode = {
+        uf: { valor: ufValor, fecha: data?.uf?.fecha || new Date().toISOString() },
+        dolar: { valor: dolarValor, fecha: data?.dolar?.fecha || new Date().toISOString() },
+      };
+      lastCacheNodeTime = now;
+      res.json({ ok: true, ...cachedIndicatorsNode, cached: false });
+    } catch (err) {
+      const fallback = cachedIndicatorsNode || {
+        uf: { valor: 38500, fecha: new Date().toISOString() },
+        dolar: { valor: 950, fecha: new Date().toISOString() },
+      };
+      res.json({ ok: true, ...fallback, fallback: true });
     }
   });
 
@@ -458,10 +585,21 @@ async function startServer() {
     );
     const needsSetup = users.length === 0 && !hasEnvPasscode;
 
+    const publicUsers = user
+      ? (() => {
+          const list = users.map((u) => ({ email: u.email, nombre: u.nombre, rol: u.rol }));
+          if (!list.some((u) => u.email.toLowerCase() === user.email.toLowerCase())) {
+            list.unshift({ email: user.email, nombre: user.nombre, rol: user.rol });
+          }
+          return list;
+        })()
+      : [];
+
     res.json({
       authenticated: Boolean(user),
       needsSetup,
       user: user ? { email: user.email, nombre: user.nombre, rol: user.rol } : null,
+      users: publicUsers,
     });
   });
 
@@ -471,6 +609,7 @@ async function startServer() {
       email?: string;
       nombre?: string;
       password?: string;
+      rol?: string;
     };
     const action = String(body.action || 'login');
 
@@ -480,6 +619,52 @@ async function startServer() {
     }
 
     const users = readUsers();
+
+    if (action === 'create_user') {
+      const activeUser = getBearerUser(req);
+      if (!activeUser) {
+        res.status(401).json({ error: 'Sesión administrativa requerida.' });
+        return;
+      }
+      const email = String(body.email || '').trim().toLowerCase();
+      const nombre = String(body.nombre || '').trim();
+      const password = String(body.password || '');
+      const rol = body.rol === 'admin' ? 'admin' : 'vendedor';
+
+      if (!nombre || nombre.length < 2) {
+        res.status(400).json({ error: 'Ingresa el nombre del vendedor.' });
+        return;
+      }
+      if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+        res.status(400).json({ error: 'Ingresa un correo electrónico válido.' });
+        return;
+      }
+      if (password.length < 6) {
+        res.status(400).json({ error: 'La contraseña debe tener al menos 6 caracteres.' });
+        return;
+      }
+      if (users.some((u) => u.email.toLowerCase() === email)) {
+        res.status(409).json({ error: 'Ya existe un usuario con ese correo.' });
+        return;
+      }
+
+      const newUser: StoredUser = {
+        email: email.slice(0, 140),
+        nombre: nombre.slice(0, 100),
+        rol,
+        password_hash: hashPasswordNode(password),
+        created_at: new Date().toISOString(),
+      };
+      users.push(newUser);
+      writeUsers(users);
+
+      res.status(201).json({
+        ok: true,
+        users: users.map((u) => ({ email: u.email, nombre: u.nombre, rol: u.rol })),
+      });
+      return;
+    }
+
     const envPasscode = process.env.ADMIN_PASSCODE ? process.env.ADMIN_PASSCODE.trim() : '';
 
     if (action === 'setup') {
@@ -579,12 +764,27 @@ async function startServer() {
           return;
         }
 
+        const nextPrecioModoMaster =
+          body.precio_modo_master === 'clp' || body.precio_modo_master === 'uf'
+            ? body.precio_modo_master
+            : current.precio_modo_master || 'uf';
+
         const nextPrecioClp =
           body.precio_clp !== undefined ? Number(body.precio_clp) : current.precio_clp;
         const nextPrecioUf =
           body.precio_uf !== undefined ? Number(body.precio_uf) : current.precio_uf;
         const nextSuperficie =
-          body.superficie_m2 !== undefined ? Number(body.superficie_m2) : current.superficie_m2;
+          body.superficie_m2 !== undefined
+            ? parseSurfaceDecimal(body.superficie_m2)
+            : parseSurfaceDecimal(current.superficie_m2);
+        const nextServidumbre =
+          body.superficie_servidumbre_m2 !== undefined
+            ? parseSurfaceDecimal(body.superficie_servidumbre_m2)
+            : parseSurfaceDecimal(current.superficie_servidumbre_m2 ?? 0);
+        const nextUtil =
+          body.superficie_util_m2 !== undefined
+            ? parseSurfaceDecimal(body.superficie_util_m2)
+            : Math.max(0, round2(nextSuperficie - nextServidumbre));
         const nextCotaMin =
           body.cota_min_m !== undefined ? Number(body.cota_min_m) : current.cota_min_m;
         const nextCotaMax =
@@ -598,10 +798,26 @@ async function startServer() {
           !Number.isFinite(nextPrecioUf) ||
           nextPrecioUf < 0 ||
           !Number.isFinite(nextSuperficie) ||
-          nextSuperficie <= 0
+          nextSuperficie <= 0 ||
+          !Number.isFinite(nextServidumbre) ||
+          nextServidumbre < 0 ||
+          !Number.isFinite(nextUtil) ||
+          nextUtil < 0
         ) {
           res.status(400).json({ error: 'Valores numéricos inválidos.' });
           return;
+        }
+
+        const nowIso = new Date().toISOString();
+        let nextFechaReserva: string | null = null;
+        if (nextEstado === 'Reservado') {
+          if (typeof body.fecha_reserva === 'string' && body.fecha_reserva.trim()) {
+            nextFechaReserva = body.fecha_reserva.trim();
+          } else if (current.estado !== 'Reservado') {
+            nextFechaReserva = nowIso;
+          } else {
+            nextFechaReserva = current.fecha_reserva || nowIso;
+          }
         }
 
         const updated: LoteRecord = {
@@ -612,8 +828,11 @@ async function startServer() {
               : current.rol_sii,
           estado: nextEstado,
           precio_clp: Math.round(nextPrecioClp),
-          precio_uf: Math.round(nextPrecioUf * 10) / 10,
-          superficie_m2: Math.round(nextSuperficie),
+          precio_uf: Math.round(nextPrecioUf * 100) / 100,
+          precio_modo_master: nextPrecioModoMaster,
+          superficie_m2: round2(nextSuperficie),
+          superficie_servidumbre_m2: Math.max(0, round2(nextServidumbre)),
+          superficie_util_m2: Math.max(0, round2(nextUtil)),
           cota_min_m: Math.round(nextCotaMin),
           cota_max_m: Math.round(nextCotaMax),
           pendiente_pct: Math.round(nextPendiente * 10) / 10,
@@ -631,7 +850,8 @@ async function startServer() {
               : current.vista_360_url,
           notas:
             typeof body.notas === 'string' ? body.notas.trim().slice(0, 500) : current.notas,
-          updated_at: new Date().toISOString(),
+          fecha_reserva: nextFechaReserva,
+          updated_at: nowIso,
         };
 
         lotes[idx] = updated;
@@ -640,8 +860,131 @@ async function startServer() {
         return;
       }
 
+      if (tipo === 'lotes_batch') {
+        const updates = Array.isArray(body.updates)
+          ? (body.updates as Array<{ numero_lote: string; patch: Partial<LoteRecord> }>)
+          : [];
+        if (updates.length === 0) {
+          res.status(400).json({ error: 'Lista de actualizaciones vacía.' });
+          return;
+        }
+        const lotes = readLotes();
+        const now = new Date().toISOString();
+        let updatedCount = 0;
+
+        for (const item of updates) {
+          const num = String(item.numero_lote || '').trim();
+          const idx = lotes.findIndex(
+            (l) => l.numero_lote.toLowerCase() === num.toLowerCase()
+          );
+          if (idx === -1) continue;
+
+          const cur = lotes[idx];
+          const patch = item.patch || {};
+          const next = { ...cur };
+          let touched = false;
+
+          if (patch.rol_sii !== undefined && String(patch.rol_sii).trim()) {
+            next.rol_sii = String(patch.rol_sii).trim().slice(0, 40);
+            touched = true;
+          }
+
+          if (patch.superficie_m2 !== undefined) {
+            const val = parseSurfaceDecimal(patch.superficie_m2);
+            if (!Number.isFinite(val) || val <= 0) {
+              res.status(400).json({
+                error: `Superficie total inválida para Parcela #${cur.numero_lote}.`,
+              });
+              return;
+            }
+            next.superficie_m2 = round2(val);
+            touched = true;
+          }
+
+          if (patch.superficie_util_m2 !== undefined) {
+            const val = parseSurfaceDecimal(patch.superficie_util_m2);
+            if (!Number.isFinite(val) || val < 0) {
+              res.status(400).json({
+                error: `Superficie útil inválida para Parcela #${cur.numero_lote}.`,
+              });
+              return;
+            }
+            next.superficie_util_m2 = Math.max(0, round2(val));
+            touched = true;
+          }
+
+          if (patch.superficie_servidumbre_m2 !== undefined) {
+            const val = parseSurfaceDecimal(patch.superficie_servidumbre_m2);
+            if (!Number.isFinite(val) || val < 0) {
+              res.status(400).json({
+                error: `Superficie de servidumbre inválida para Parcela #${cur.numero_lote}.`,
+              });
+              return;
+            }
+            next.superficie_servidumbre_m2 = Math.max(0, round2(val));
+            touched = true;
+          }
+
+          if (patch.precio_clp !== undefined) {
+            const val = Number(patch.precio_clp);
+            if (!Number.isFinite(val) || val < 0) {
+              res.status(400).json({
+                error: `Precio CLP inválido para Parcela #${cur.numero_lote}.`,
+              });
+              return;
+            }
+            next.precio_clp = Math.round(val);
+            touched = true;
+          }
+
+          if (patch.precio_uf !== undefined) {
+            const val = Number(patch.precio_uf);
+            if (!Number.isFinite(val) || val < 0) {
+              res.status(400).json({
+                error: `Precio UF inválido para Parcela #${cur.numero_lote}.`,
+              });
+              return;
+            }
+            next.precio_uf = round2(val);
+            touched = true;
+          }
+
+          if (patch.precio_modo_master === 'uf' || patch.precio_modo_master === 'clp') {
+            next.precio_modo_master = patch.precio_modo_master;
+            touched = true;
+          }
+
+          if (touched) {
+            next.updated_at = now;
+            lotes[idx] = next;
+            updatedCount += 1;
+          }
+        }
+
+        const sorted = lotes.sort((a, b) =>
+          a.numero_lote.localeCompare(b.numero_lote, 'es', { numeric: true })
+        );
+        writeLotes(sorted);
+        res.json({ ok: true, updatedCount, lotes: sorted });
+        return;
+      }
+
       if (tipo === 'proyecto') {
         const current = readConfig();
+        const heroUrlCandidate =
+          typeof body.hero_image_url === 'string'
+            ? body.hero_image_url.trim().slice(0, 400) || DEFAULT_CONFIG.hero_image_url!
+            : current.hero_image_url || DEFAULT_CONFIG.hero_image_url!;
+        if (
+          heroUrlCandidate &&
+          !heroUrlCandidate.startsWith('/') &&
+          !heroUrlCandidate.startsWith('https://') &&
+          !heroUrlCandidate.startsWith('http://')
+        ) {
+          res.status(400).json({ error: 'URL de fotografía de portada inválida.' });
+          return;
+        }
+
         const updated: ProjectConfig = {
           brand_name:
             typeof body.brand_name === 'string' && body.brand_name.trim()
@@ -668,6 +1011,11 @@ async function startServer() {
             typeof body.project_legal === 'string' && body.project_legal.trim()
               ? body.project_legal.trim().slice(0, 200)
               : current.project_legal,
+          marquee_text:
+            typeof body.marquee_text === 'string'
+              ? body.marquee_text.trim().slice(0, 240) || DEFAULT_CONFIG.marquee_text
+              : current.marquee_text || DEFAULT_CONFIG.marquee_text,
+          hero_image_url: heroUrlCandidate,
           cost_escritura:
             body.cost_escritura !== undefined && Number.isFinite(Number(body.cost_escritura))
               ? Math.max(0, Math.round(Number(body.cost_escritura)))
@@ -705,11 +1053,22 @@ async function startServer() {
         }
 
         const syncSuperficie = body.sync_superficie === true;
+        const pruneMissing = body.prune_missing === true;
         const lotes = readLotes();
         const lotesByNum = new Map<string, LoteRecord>(lotes.map((l) => [l.numero_lote, l]));
         const now = new Date().toISOString();
 
-        const normalizedFeatures: ParcelaFeature[] = [];
+        interface GroupedGeoLot {
+          numeroLote: string;
+          baseProps: Record<string, unknown>;
+          polygons: number[][][][];
+          superficieSum: number;
+          hasValidSuperficie: boolean;
+          servidumbreSum: number;
+          hasExplicitServidumbre: boolean;
+        }
+
+        const groupedByLot = new Map<string, GroupedGeoLot>();
         for (let i = 0; i < payload.features.length; i++) {
           const feat = payload.features[i];
           if (
@@ -726,37 +1085,119 @@ async function startServer() {
             props.Name ??
             props.name ??
             props.lote ??
-            String(normalizedFeatures.length + 1);
+            String(groupedByLot.size + 1);
           const numeroLote =
-            String(rawNumber).replace(/^Lote\s*/i, '').trim() || String(i + 1);
+            String(rawNumber)
+              .replace(/^(?:Lote|Parcela)\s*/i, '')
+              .trim() || String(i + 1);
+          const lotKey = numeroLote.toLowerCase();
+
+          const polyParts: number[][][][] =
+            feat.geometry.type === 'Polygon'
+              ? [feat.geometry.coordinates as number[][][]]
+              : (feat.geometry.coordinates as number[][][][]);
+
+          const superficieFromProps = parseSurfaceDecimal(props.superficie_m2);
+          const hasValidSuperficie =
+            Number.isFinite(superficieFromProps) && superficieFromProps > 0;
+
+          const servidumbreParsed = parseSurfaceDecimal(props.superficie_servidumbre_m2);
+          const hasExplicitServidumbre =
+            props.superficie_servidumbre_m2 !== undefined &&
+            props.superficie_servidumbre_m2 !== null &&
+            Number.isFinite(servidumbreParsed) &&
+            servidumbreParsed >= 0;
+
+          const existingGroup = groupedByLot.get(lotKey);
+          if (!existingGroup) {
+            groupedByLot.set(lotKey, {
+              numeroLote,
+              baseProps: { ...props },
+              polygons: [...polyParts],
+              superficieSum: hasValidSuperficie ? round2(superficieFromProps) : 0,
+              hasValidSuperficie,
+              servidumbreSum: hasExplicitServidumbre ? round2(servidumbreParsed) : 0,
+              hasExplicitServidumbre,
+            });
+          } else {
+            existingGroup.polygons.push(...polyParts);
+            if (hasValidSuperficie) {
+              existingGroup.superficieSum = round2(
+                existingGroup.superficieSum + round2(superficieFromProps)
+              );
+              existingGroup.hasValidSuperficie = true;
+            }
+            if (hasExplicitServidumbre) {
+              existingGroup.servidumbreSum = round2(
+                existingGroup.servidumbreSum + round2(servidumbreParsed)
+              );
+              existingGroup.hasExplicitServidumbre = true;
+            }
+          }
+        }
+
+        const normalizedFeatures: ParcelaFeature[] = [];
+        const activeLotNumbers = new Set<string>();
+
+        for (const group of groupedByLot.values()) {
+          if (group.polygons.length === 0) continue;
+          const numeroLote = group.numeroLote;
+          activeLotNumbers.add(numeroLote);
+
+          const validSuperficie = group.hasValidSuperficie
+            ? round2(group.superficieSum)
+            : null;
+          const explicitServidumbre = group.hasExplicitServidumbre
+            ? round2(group.servidumbreSum)
+            : 0;
+
+          const nextProps: ParcelaFeature['properties'] = {
+            ...group.baseProps,
+            numero_lote: numeroLote,
+          };
+          if (validSuperficie !== null) {
+            nextProps.superficie_m2 = validSuperficie;
+            nextProps.superficie_util_m2 = Math.max(
+              0,
+              round2(validSuperficie - explicitServidumbre)
+            );
+          }
+          if (group.hasExplicitServidumbre) {
+            nextProps.superficie_servidumbre_m2 = explicitServidumbre;
+          }
 
           normalizedFeatures.push({
             type: 'Feature',
-            properties: { ...props, numero_lote: numeroLote },
-            geometry: feat.geometry,
+            properties: nextProps,
+            geometry:
+              group.polygons.length === 1
+                ? { type: 'Polygon', coordinates: group.polygons[0] }
+                : { type: 'MultiPolygon', coordinates: group.polygons },
           });
-
-          const superficieFromProps = Number(props.superficie_m2);
-          const validSuperficie =
-            Number.isFinite(superficieFromProps) && superficieFromProps > 0
-              ? Math.round(superficieFromProps)
-              : null;
 
           const existing = lotesByNum.get(numeroLote);
           if (!existing) {
+            const total = validSuperficie ?? 5000;
             lotesByNum.set(
               numeroLote,
               normalizeLote({
                 numero_lote: numeroLote,
-                superficie_m2: validSuperficie ?? 5000,
+                superficie_m2: total,
+                superficie_servidumbre_m2: explicitServidumbre,
+                superficie_util_m2: Math.max(0, round2(total - explicitServidumbre)),
                 notas: 'Parcela sincronizada desde plano georreferenciado.',
                 updated_at: now,
               }).lote
             );
           } else if (syncSuperficie && validSuperficie !== null) {
+            const nextServ = group.hasExplicitServidumbre
+              ? explicitServidumbre
+              : round2(existing.superficie_servidumbre_m2 ?? 0);
             lotesByNum.set(numeroLote, {
               ...existing,
               superficie_m2: validSuperficie,
+              superficie_servidumbre_m2: nextServ,
+              superficie_util_m2: Math.max(0, round2(validSuperficie - nextServ)),
               updated_at: now,
             });
           }
@@ -778,9 +1219,11 @@ async function startServer() {
         }
         fs.writeFileSync(GEOJSON_PATH, JSON.stringify(cleanGeoJson, null, 2), 'utf-8');
 
-        const updatedLotes = Array.from(lotesByNum.values()).sort((a, b) =>
-          a.numero_lote.localeCompare(b.numero_lote, 'es', { numeric: true })
-        );
+        const updatedLotes = Array.from(lotesByNum.values())
+          .filter((l) => !pruneMissing || activeLotNumbers.has(l.numero_lote))
+          .sort((a, b) =>
+            a.numero_lote.localeCompare(b.numero_lote, 'es', { numeric: true })
+          );
         writeLotes(updatedLotes);
 
         res.json({

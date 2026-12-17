@@ -18,23 +18,43 @@ function timingSafeStringMatch(a, b) {
 export async function onRequestGet(context) {
   const { env, data } = context;
   let needsSetup = false;
+  let users = [];
 
   if (env.DB) {
     const countRow = await env.DB.prepare('SELECT COUNT(*) AS total FROM usuarios').first();
     const userCount = Number(countRow?.total ?? 0);
     const hasEnvPasscode = Boolean(env.ADMIN_PASSCODE && String(env.ADMIN_PASSCODE).trim());
     needsSetup = userCount === 0 && !hasEnvPasscode;
+
+    if (data.user) {
+      const listResult = await env.DB.prepare(
+        `SELECT email, nombre, rol, created_at FROM usuarios ORDER BY id ASC`
+      ).all();
+      users = (listResult.results || []).map((u) => ({
+        email: String(u.email),
+        nombre: String(u.nombre),
+        rol: String(u.rol || 'admin'),
+      }));
+      if (!users.some((u) => u.email.toLowerCase() === String(data.user.email).toLowerCase())) {
+        users.unshift({
+          email: String(data.user.email),
+          nombre: String(data.user.nombre || 'Equipo Amuley'),
+          rol: String(data.user.rol || 'admin'),
+        });
+      }
+    }
   }
 
   return jsonResponse({
     authenticated: Boolean(data.user),
     needsSetup,
     user: data.user || null,
+    users,
   });
 }
 
 export async function onRequestPost(context) {
-  const { request, env } = context;
+  const { request, env, data } = context;
 
   if (!env.DB) {
     return jsonResponse({ error: 'Binding DB de Cloudflare D1 no configurado.' }, 503);
@@ -51,6 +71,58 @@ export async function onRequestPost(context) {
 
   if (action === 'logout') {
     return jsonResponse({ authenticated: false, user: null });
+  }
+
+  if (action === 'create_user') {
+    if (!data?.user) {
+      return jsonResponse({ error: 'Sesión administrativa requerida.' }, 401);
+    }
+    const email = String(body?.email || '').trim().toLowerCase();
+    const nombre = String(body?.nombre || '').trim();
+    const password = String(body?.password || '');
+    const rol = body?.rol === 'admin' ? 'admin' : 'vendedor';
+
+    if (!nombre || nombre.length < 2) {
+      return jsonResponse({ error: 'Ingresa el nombre del vendedor.' }, 400);
+    }
+    if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      return jsonResponse({ error: 'Ingresa un correo electrónico válido.' }, 400);
+    }
+    if (password.length < 6) {
+      return jsonResponse(
+        { error: 'La contraseña debe tener al menos 6 caracteres.' },
+        400
+      );
+    }
+
+    const existing = await env.DB.prepare(
+      `SELECT id FROM usuarios WHERE LOWER(email) = ? LIMIT 1`
+    )
+      .bind(email)
+      .first();
+    if (existing) {
+      return jsonResponse({ error: 'Ya existe un usuario con ese correo.' }, 409);
+    }
+
+    const passwordHash = await hashPassword(password);
+    const createdAt = new Date().toISOString();
+    await env.DB.prepare(
+      `INSERT INTO usuarios (email, nombre, rol, password_hash, created_at)
+       VALUES (?, ?, ?, ?, ?)`
+    )
+      .bind(email.slice(0, 140), nombre.slice(0, 100), rol, passwordHash, createdAt)
+      .run();
+
+    const listResult = await env.DB.prepare(
+      `SELECT email, nombre, rol FROM usuarios ORDER BY id ASC`
+    ).all();
+    const users = (listResult.results || []).map((u) => ({
+      email: String(u.email),
+      nombre: String(u.nombre),
+      rol: String(u.rol || 'admin'),
+    }));
+
+    return jsonResponse({ ok: true, users }, 201);
   }
 
   const countRow = await env.DB.prepare('SELECT COUNT(*) AS total FROM usuarios').first();

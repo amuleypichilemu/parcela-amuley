@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { CheckCircle2, ExternalLink, MessageCircle, X } from 'lucide-react';
 import type { LoteRecord, ProjectConfig } from '../types/parcela';
 import { formatCLP } from '../utils/formatters';
+import { getStoredReferralEmail } from '../utils/referral';
 
 interface WhatsAppLeadModalProps {
   open: boolean;
@@ -60,6 +61,7 @@ export function WhatsAppLeadModal({
           mensaje,
           origen: 'whatsapp',
           accion_origen: 'WHATSAPP',
+          vendedor_referido_email: getStoredReferralEmail(),
         }),
       });
       const data = (await res.json()) as { error?: string };

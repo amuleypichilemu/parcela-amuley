@@ -129,6 +129,8 @@ export function LeafletMap({
       features: filteredFeatures as unknown as GeoJSON.Feature[],
     };
 
+    const layersByLot = new Map<string, L.Path[]>();
+
     const geoLayer = L.geoJSON(filteredCollection, {
       style: (feature) => {
         const num = String(feature?.properties?.numero_lote ?? '').trim();
@@ -152,6 +154,11 @@ export function LeafletMap({
         const estado: EstadoLote = lote?.estado ?? 'Disponible';
         const priceLabel = lote ? formatCLP(lote.precio_clp) : 'Consultar';
 
+        const pathLayer = layer as L.Path;
+        const list = layersByLot.get(num) ?? [];
+        list.push(pathLayer);
+        layersByLot.set(num, list);
+
         layer.bindTooltip(`#${num}`, {
           permanent: true,
           direction: 'center',
@@ -159,13 +166,15 @@ export function LeafletMap({
         });
 
         layer.on({
-          mouseover: (e) => {
-            const target = e.target as L.Path;
-            target.setStyle({
-              weight: 3.5,
-              fillOpacity: 0.58,
-            });
-            target.bringToFront();
+          mouseover: () => {
+            const siblings = layersByLot.get(num) ?? [pathLayer];
+            for (const sib of siblings) {
+              sib.setStyle({
+                weight: 3.5,
+                fillOpacity: 0.58,
+              });
+              sib.bringToFront();
+            }
             layer.unbindTooltip();
             layer.bindTooltip(`Parcela #${num} · ${estado} · ${priceLabel}`, {
               sticky: true,
@@ -175,7 +184,10 @@ export function LeafletMap({
             layer.openTooltip();
           },
           mouseout: () => {
-            geoLayer.resetStyle(layer as L.Path);
+            const siblings = layersByLot.get(num) ?? [pathLayer];
+            for (const sib of siblings) {
+              geoLayer.resetStyle(sib);
+            }
             layer.unbindTooltip();
             layer.bindTooltip(`#${num}`, {
               permanent: true,

@@ -13,6 +13,8 @@ export interface LoteRecord {
   precio_clp: number;
   precio_uf: number;
   superficie_m2: number;
+  superficie_util_m2: number;
+  superficie_servidumbre_m2: number;
   orientacion: string;
   topografia: string;
   cota_min_m: number;
@@ -21,6 +23,8 @@ export interface LoteRecord {
   rol_propio: boolean;
   vista_360_url: string;
   notas: string;
+  precio_modo_master?: 'uf' | 'clp';
+  fecha_reserva?: string | null;
   updated_at: string;
 }
 
@@ -41,6 +45,8 @@ export interface ProjectConfig {
   whatsapp_number: string;
   project_desc: string;
   project_legal: string;
+  marquee_text?: string;
+  hero_image_url?: string;
   cost_escritura: number;
   cost_agua: number;
   cost_fosa: number;
@@ -76,5 +82,6 @@ export interface ConsultaRecord {
   numero_lote: string;
   mensaje: string;
   accion_origen?: string;
+  vendedor_referido_email?: string;
   created_at: string;
 }
