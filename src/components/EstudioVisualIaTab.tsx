@@ -244,41 +244,64 @@ export function EstudioVisualIaTab({
       ? config.hero_image_url || ''
       : activeParcel?.vista_360_url || '';
 
-  const handleGenerate = () => {
+  const handleGenerate = async () => {
     setErrorMsg(null);
     setStatusMsg(null);
     setGenerating(true);
+    setPollinationsUrl(null);
 
-    const prompt = buildClientGeoreferencedPrompt({
-      comuna,
-      region,
-      sector,
-      lat: georefParams.lat,
-      lng: georefParams.lng,
-      cota_m: georefParams.cota_m,
-      pendiente_pct: georefParams.pendiente_pct,
-      orientacion: georefParams.orientacion,
-      entorno_topografia: georefParams.entorno_topografia,
-      estilo_escena: estiloEscena,
-      objetivo: targetMode,
-      numero_lote: targetMode === 'parcela' ? activeParcel?.numero_lote || '' : '',
-      instruccion_extra: instruccionExtra,
-    });
+    try {
+      const res = await fetch('/api/admin/generar-imagen', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          ...(authToken ? { Authorization: `Bearer ${authToken}` } : {}),
+        },
+        body: JSON.stringify({
+          action: 'generate',
+          objetivo: targetMode,
+          numero_lote: targetMode === 'parcela' ? activeParcel?.numero_lote || '' : '',
+          comuna,
+          region,
+          sector,
+          lat: georefParams.lat,
+          lng: georefParams.lng,
+          cota_m: georefParams.cota_m,
+          pendiente_pct: georefParams.pendiente_pct,
+          orientacion: georefParams.orientacion,
+          entorno_topografia: georefParams.entorno_topografia,
+          estilo_escena: estiloEscena,
+          instruccion_extra: instruccionExtra,
+        }),
+      });
 
-    setPromptUsado(prompt);
-    const seed = Math.floor(Math.random() * 1000000);
-    const url = `https://pollinations.ai/prompt/${encodeURIComponent(prompt)}?width=1280&height=720&model=flux&nologo=true&seed=${seed}`;
-    setPollinationsUrl(url);
+      const data = (await res.json()) as {
+        ok?: boolean;
+        imageBase64?: string;
+        mimeType?: string;
+        dataUrl?: string;
+        prompt?: string;
+        error?: string;
+      };
 
-    // Timeout safety fallback (15s)
-    const timeout = setTimeout(() => {
-      if (generating) {
-        setGenerating(false);
-        setFallbackToSatellite('Servidor de Pollinations ocupado; usando respaldo satelital georreferenciado de alta resolución.');
+      if (!res.ok || !data.imageBase64 || !data.dataUrl) {
+        throw new Error(data.error || 'No se pudo generar la imagen con Cloudflare Workers AI.');
       }
-    }, 15000);
 
-    return () => clearTimeout(timeout);
+      setPreviewDataUrl(data.dataUrl);
+      setPreviewBase64(data.imageBase64);
+      setPreviewMimeType(data.mimeType || 'image/jpeg');
+      setPromptUsado(data.prompt || null);
+      setStatusMsg(
+        '✓ Visualización generada con Cloudflare Workers AI (Flux). Lista para subir a R2 y D1.'
+      );
+    } catch (err) {
+      setErrorMsg(
+        err instanceof Error ? err.message : 'Error al generar visualización con Cloudflare Workers AI.'
+      );
+    } finally {
+      setGenerating(false);
+    }
   };
 
   const handleSaveToR2AndAssign = async () => {

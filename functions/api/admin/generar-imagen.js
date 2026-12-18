@@ -2,13 +2,13 @@ import { jsonResponse } from '../../_utils/auth.js';
 
 const SCENE_DESCRIPTIONS = {
   'Vista Aérea Panorámica':
-    'Elevated high-angle drone aerial photography capturing rolling coastal hills, native Chilean forest patches (boldos, quillayes, peumos, coastal espino), natural compacted gravel access roads, clear rural boundaries without invasive fences, and distant Pacific Ocean horizon on the western skyline under crisp afternoon coastal sunlight.',
+    'Elevated drone aerial photography of rolling coastal hills, native Chilean forest (boldos, quillayes), gravel road, Pacific ocean horizon, sunny.',
   'Terreno Natural y Flora Nativa':
-    'Eye-level landscape architectural photograph standing directly on the parcel terrain, showcasing untouched native central-south Chilean coastal flora (boldos, quillayes, peumos, wild coastal grasses), rich loam soil contours matching the real ground slope, expansive open horizon view, and soft natural daylight.',
+    'Eye-level architecture landscape photo on parcel terrain, native Chilean coastal flora, rich soil slope, open horizon view, soft daylight.',
   'Casa Sustentable con Paneles Solares':
-    'Architectural photorealistic exterior view of a contemporary low-impact Chilean timber-and-dark-steel country home harmoniously nestled into the natural terrain contour, featuring sleek rooftop monocrystalline solar panels angled toward the northern sun, natural wood terrace deck overlooking the coastal valley, native drought-tolerant garden, and subtle off-grid sustainability.',
+    'Photorealistic exterior view of low-impact Chilean timber country home on terrain contour, rooftop solar panels, wood deck, valley view.',
   'Luz de Atardecer y Vista':
-    'Golden hour sunset coastal photograph bathed in warm amber and rose-gold Chilean Pacific light casting long soft shadows across gentle coastal hills, native evergreen trees, tall coastal grasses, and an unobstructed panoramic view toward the ocean and valley.',
+    'Golden hour sunset coastal photograph, warm amber light, shadows on coastal hills, evergreen trees, ocean panorama.',
 };
 
 function clampText(val, maxLen, fallback = '') {
@@ -22,46 +22,16 @@ function clampNumber(val, fallback, min, max) {
   return Math.max(min, Math.min(max, n));
 }
 
-function buildGeoreferencedPrompt(params) {
-  const comuna = clampText(params.comuna, 80, 'Pichilemu');
-  const region = clampText(params.region, 80, "Región de O'Higgins");
-  const sector = clampText(params.sector, 80, 'Alto Ramírez');
-  const lat = clampNumber(params.lat, -34.415, -56, -17);
-  const lng = clampNumber(params.lng, -71.9857, -76, -66);
+function buildConcisePrompt(params) {
+  const sector = clampText(params.sector, 40, 'Pichilemu');
   const cotaM = Math.round(clampNumber(params.cota_m, 145, 0, 5000));
-  const pendientePct = Math.round(clampNumber(params.pendiente_pct, 5, 0, 90) * 10) / 10;
-  const orientacion = clampText(params.orientacion, 100, 'Norte · Vista abierta');
-  const entornoTopografia = clampText(
-    params.entorno_topografia,
-    120,
-    'Lomas costeras suaves y bosque nativo'
-  );
-  const estiloEscena = SCENE_DESCRIPTIONS[params.estilo_escena]
-    ? params.estilo_escena
-    : 'Vista Aérea Panorámica';
-  const sceneDirective = SCENE_DESCRIPTIONS[estiloEscena];
-  const objetivo = params.objetivo === 'parcela' ? 'parcela' : 'portada';
-  const numeroLote = clampText(params.numero_lote, 24, '');
-  const instruccionExtra = clampText(params.instruccion_extra, 360, '');
+  const pendientePct = Math.round(clampNumber(params.pendiente_pct, 5, 0, 90));
+  const rawScene = String(params.estilo_escena || 'Vista Aérea Panorámica');
+  const desc = SCENE_DESCRIPTIONS[rawScene] || SCENE_DESCRIPTIONS['Vista Aérea Panorámica'];
+  const extra = clampText(params.instruccion_extra, 80, '');
 
-  const subjectLine =
-    objetivo === 'parcela' && numeroLote
-      ? `Rural 5,000 m² countryside land parcel #${numeroLote} visualization in Sector ${sector}, Comuna of ${comuna}, ${region}, Chile.`
-      : `Panoramic real-estate hero landscape of countryside land subdivision in Sector ${sector}, Comuna of ${comuna}, ${region}, Chile.`;
-
-  const extraSection = instruccionExtra
-    ? ` Specific visual direction: ${instruccionExtra}.`
-    : '';
-
-  return [
-    subjectLine,
-    sceneDirective,
-    `Exact geographic and topographic context (coordinates ${lat.toFixed(5)}, ${lng.toFixed(
-      5
-    )}): elevation approximately ${cotaM} meters above sea level (m.s.n.m.), natural terrain slope around ${pendientePct}%, topography "${entornoTopografia}", solar exposure & orientation "${orientacion}".`,
-    'Authentic central-southern Chilean coastal flora, realistic coastal light, natural earthy tones, 35mm full-frame DSLR real-estate photography, sharp focus, high dynamic range, ultra-realistic textures.',
-    'Strict rule: no text overlays, no watermarks, no property boundary lines, no labels, no logos, no UI elements.',
-  ].join(' ') + extraSection;
+  const prompt = `Chilean rural land in ${sector}, elevation ${cotaM}m, slope ${pendientePct}%, ${desc}${extra ? ` ${extra}` : ''}. Photorealistic, 8k, no text, no watermarks.`;
+  return prompt.slice(0, 350);
 }
 
 export async function onRequestPost(context) {
@@ -184,31 +154,55 @@ export async function onRequestPost(context) {
     });
   }
 
-  // Generation via Pollinations.ai
-  const prompt = buildGeoreferencedPrompt(body || {});
-  const seed = Math.floor(Math.random() * 1000000);
-  const pollinationsUrl = `https://pollinations.ai/prompt/${encodeURIComponent(prompt)}?width=1280&height=720&nologo=true&seed=${seed}`;
+  // Generation via Cloudflare Workers AI (@cf/black-forest-labs/flux-1-schnell)
+  if (!env.AI) {
+    return jsonResponse({ error: 'Binding AI de Cloudflare Workers AI no configurado.' }, 503);
+  }
+
+  const prompt = buildConcisePrompt(body || {});
 
   try {
-    const imgRes = await fetch(pollinationsUrl, {
-      headers: { 'User-Agent': 'AmuleyPichilemuApp/2.5' },
-    });
+    const aiRes = await env.AI.run('@cf/black-forest-labs/flux-1-schnell', { prompt });
 
-    if (!imgRes.ok) {
-      throw new Error(`Pollinations.ai error HTTP ${imgRes.status}`);
+    let buffer;
+    if (aiRes instanceof ArrayBuffer) {
+      buffer = aiRes;
+    } else if (ArrayBuffer.isView(aiRes)) {
+      buffer = aiRes.buffer;
+    } else if (aiRes && typeof aiRes.getReader === 'function') {
+      const reader = aiRes.getReader();
+      const chunks = [];
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        chunks.push(value);
+      }
+      const totalLength = chunks.reduce((acc, c) => acc + c.length, 0);
+      const combined = new Uint8Array(totalLength);
+      let offset = 0;
+      for (const c of chunks) {
+        combined.set(c, offset);
+        offset += c.length;
+      }
+      buffer = combined.buffer;
+    } else if (aiRes && aiRes.image) {
+      const bin = atob(aiRes.image);
+      const bytes = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+      buffer = bytes.buffer;
+    } else {
+      throw new Error('Respuesta inválida de Workers AI.');
     }
 
-    const arrayBuffer = await imgRes.arrayBuffer();
-    const mimeType = imgRes.headers.get('content-type') || 'image/jpeg';
-    const uint8Array = new Uint8Array(arrayBuffer);
-
+    const uint8 = new Uint8Array(buffer);
     let binary = '';
     const chunkSize = 8192;
-    for (let i = 0; i < uint8Array.length; i += chunkSize) {
-      const chunk = uint8Array.subarray(i, i + chunkSize);
+    for (let i = 0; i < uint8.length; i += chunkSize) {
+      const chunk = uint8.subarray(i, i + chunkSize);
       binary += String.fromCharCode.apply(null, Array.from(chunk));
     }
     const base64 = btoa(binary);
+    const mimeType = 'image/jpeg';
 
     return jsonResponse({
       ok: true,
@@ -216,17 +210,15 @@ export async function onRequestPost(context) {
       imageBase64: base64,
       dataUrl: `data:${mimeType};base64,${base64}`,
       prompt,
-      pollinationsUrl,
     });
   } catch (err) {
-    console.error('Error generating image via Pollinations.ai:', err);
+    console.error('Error generating image via Cloudflare Workers AI:', err);
     return jsonResponse(
       {
         error:
-          err instanceof Error ? err.message : 'Error al conectar con el servicio de Pollinations.ai.',
+          err instanceof Error ? err.message : 'Error al generar imagen con Cloudflare Workers AI.',
       },
       502
     );
   }
 }
-
