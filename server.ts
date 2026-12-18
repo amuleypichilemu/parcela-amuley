@@ -143,6 +143,7 @@ const DEFAULT_CONFIG: ProjectConfig = {
   cierre_costo_metro_clp: 12000,
   puntos_interes: DEFAULT_PUNTOS_INTERES,
   compra_tranquilidad: DEFAULT_COMPRA_TRANQUILIDAD,
+  videos_promocionales: [],
 };
 
 const DEFAULT_LOTES: Record<string, Omit<LoteRecord, 'numero_lote' | 'updated_at'>> = {
@@ -1376,6 +1377,9 @@ async function startServer() {
                 }))
                 .filter((item) => item.nombre.length > 0)
             : current.puntos_interes ?? DEFAULT_PUNTOS_INTERES,
+          videos_promocionales: Array.isArray(body.videos_promocionales)
+            ? (body.videos_promocionales as ProjectConfig['videos_promocionales'])
+            : current.videos_promocionales ?? [],
         };
         writeConfig(updated);
         res.json({ ok: true, config: updated });
