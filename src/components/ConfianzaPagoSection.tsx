@@ -18,10 +18,10 @@ export function ConfianzaPagoSection({ config, onScheduleVisit }: ConfianzaPagoS
         <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
           <div className="space-y-1.5">
             <p className="text-xs font-medium text-zinc-500">
-              Respaldo legal y modalidades comerciales
+              {config?.contenido_web?.compra?.subtitulo || 'Respaldo legal y modalidades comerciales'}
             </p>
             <h2 className="font-display text-2xl lg:text-3xl font-bold tracking-tight text-zinc-900">
-              Compra con tranquilidad
+              {config?.contenido_web?.compra?.titulo || 'Compra con tranquilidad'}
             </h2>
           </div>
           <button

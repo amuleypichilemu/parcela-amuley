@@ -62,6 +62,31 @@ export interface CompraTranquilidadConfig {
   modalidad2: ModalidadComercial;
 }
 
+export interface WebContentConfig {
+  hero?: {
+    badge?: string;
+    title?: string;
+    subtitle?: string;
+    description?: string;
+  };
+  conectividad?: {
+    tag?: string;
+    title?: string;
+    description?: string;
+    imagen_url?: string;
+  };
+  compra?: {
+    titulo?: string;
+    subtitulo?: string;
+  };
+  contacto?: {
+    titulo?: string;
+    descripcion?: string;
+    email?: string;
+    pie_legal?: string;
+  };
+}
+
 export interface ProjectConfig {
   brand_name: string;
   brand_subtitle: string;
@@ -71,6 +96,7 @@ export interface ProjectConfig {
   project_legal: string;
   marquee_text?: string;
   hero_image_url?: string;
+  conectividad_image_url?: string;
   centro_lat?: number;
   centro_lng?: number;
   cost_escritura: number;
@@ -83,6 +109,7 @@ export interface ProjectConfig {
   cierre_costo_metro_clp?: number;
   puntos_interes?: PuntoInteresRecord[];
   compra_tranquilidad?: CompraTranquilidadConfig;
+  contenido_web?: WebContentConfig;
 }
 
 export interface ParcelaFeatureProperties {

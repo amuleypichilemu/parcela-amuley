@@ -75,7 +75,7 @@ export function HeroSection({
       <div className="relative z-10 flex-1 flex items-center">
         <div className="max-w-5xl mx-auto px-6 py-16 sm:py-20 w-full text-center flex flex-col items-center gap-6">
           <p className="text-xs sm:text-sm font-medium tracking-wide text-emerald-200">
-            Pichilemu · Sector Alto Ramírez · Chile
+            {config.contenido_web?.hero?.badge || 'Pichilemu · Sector Alto Ramírez · Chile'}
           </p>
 
           <div className="flex flex-col items-center gap-4">
@@ -84,14 +84,13 @@ export function HeroSection({
               alt={config.brand_name}
             />
             <h1 className="font-display font-bold tracking-tight text-white text-balance text-[clamp(2.25rem,4.5vw,3.85rem)] leading-[1.08] max-w-3xl">
-              {config.brand_name}
+              {config.contenido_web?.hero?.title || config.brand_name}
             </h1>
           </div>
 
           <p className="max-w-2xl text-base sm:text-lg text-white/90 leading-relaxed">
-            {config.brand_subtitle} · Parcelas desde 5.000 m² rodeadas de bosque nativo y lomas
-            costeras con vista abierta, acceso estabilizado y factibilidad real para tu proyecto en
-            la costa de O&rsquo;Higgins.
+            {config.contenido_web?.hero?.description ||
+              `${config.brand_subtitle} · Parcelas desde 5.000 m² rodeadas de bosque nativo y lomas costeras con vista abierta, acceso estabilizado y factibilidad real para tu proyecto en la costa de O’Higgins.`}
           </p>
 
           <div className="flex flex-wrap items-center justify-center gap-3.5 pt-2">

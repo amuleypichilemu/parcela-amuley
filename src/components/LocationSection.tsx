@@ -1,16 +1,32 @@
 import { useState } from 'react';
 import { Trees } from 'lucide-react';
 import { DEFAULT_PUNTOS_INTERES } from '../data/fallbackProyecto';
-import type { PuntoInteresRecord } from '../types/parcela';
+import type { ProjectConfig, PuntoInteresRecord } from '../types/parcela';
 
 interface LocationSectionProps {
+  config?: ProjectConfig;
   puntosInteres?: PuntoInteresRecord[];
 }
 
-export function LocationSection({ puntosInteres }: LocationSectionProps) {
+export function LocationSection({ config, puntosInteres }: LocationSectionProps) {
   const [imageError, setImageError] = useState(false);
+  const conectividadConfig = config?.contenido_web?.conectividad;
+  const tag = conectividadConfig?.tag || 'Conectividad y entorno · Sector Alto Ramírez, Pichilemu';
+  const title = conectividadConfig?.title || 'Lomas costeras consolidadas a minutos de la costa';
+  const description =
+    conectividadConfig?.description ||
+    'Cada parcela cuenta con estacado topográfico en terreno, servidumbre interior de 10 metros compactada y documentación lista para escrituración inmediata.';
+  const imageUrl =
+    (config?.conectividad_image_url && config.conectividad_image_url.trim()) ||
+    conectividadConfig?.imagen_url ||
+    '/src/assets/images/parcela_vista_mar_1797440652100.jpg';
+
   const items =
-    puntosInteres && puntosInteres.length > 0 ? puntosInteres : DEFAULT_PUNTOS_INTERES;
+    puntosInteres && puntosInteres.length > 0
+      ? puntosInteres
+      : config?.puntos_interes && config.puntos_interes.length > 0
+      ? config.puntos_interes
+      : DEFAULT_PUNTOS_INTERES;
 
   return (
     <section id="entorno" className="py-14 lg:py-20 bg-white border-b border-zinc-200">
@@ -20,7 +36,7 @@ export function LocationSection({ puntosInteres }: LocationSectionProps) {
             <div className="h-full min-h-[300px] lg:min-h-[380px] rounded-xl overflow-hidden border border-zinc-200 bg-zinc-100">
               {!imageError ? (
                 <img
-                  src="/src/assets/images/parcela_vista_mar_1797440652100.jpg"
+                  src={imageUrl}
                   alt="Pradera costera con boldos nativos y estaca de deslinde frente al océano Pacífico en Pichilemu"
                   referrerPolicy="no-referrer"
                   onError={() => setImageError(true)}
@@ -39,16 +55,11 @@ export function LocationSection({ puntosInteres }: LocationSectionProps) {
 
           <div className="lg:col-span-6 flex flex-col justify-between gap-8">
             <div className="space-y-4">
-              <p className="text-xs font-medium text-zinc-500">
-                Conectividad y entorno · Sector Alto Ramírez, Pichilemu
-              </p>
+              <p className="text-xs font-medium text-zinc-500">{tag}</p>
               <h2 className="font-display text-2xl lg:text-3xl font-bold tracking-tight text-zinc-900 text-balance">
-                Lomas costeras consolidadas a minutos de la costa
+                {title}
               </h2>
-              <p className="text-base text-zinc-600 leading-relaxed">
-                Cada parcela cuenta con estacado topográfico en terreno, servidumbre interior de 10
-                metros compactada y documentación lista para escrituración inmediata.
-              </p>
+              <p className="text-base text-zinc-600 leading-relaxed">{description}</p>
             </div>
 
             <div className="divide-y divide-zinc-200 border-t border-b border-zinc-200">

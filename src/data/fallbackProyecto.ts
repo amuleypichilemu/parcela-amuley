@@ -86,6 +86,7 @@ export const FALLBACK_CONFIG: ProjectConfig = {
   marquee_text:
     'Preventa Exclusiva · Parcelas desde 5.000 m² · Rol Propio Individual · Alto Ramírez, Pichilemu',
   hero_image_url: '/src/assets/images/hero_pichilemu_coast_1797440650210.jpg',
+  conectividad_image_url: '/src/assets/images/parcela_vista_mar_1797440652100.jpg',
   cost_escritura: 690000,
   cost_agua: 3500000,
   cost_fosa: 1800000,
@@ -96,6 +97,30 @@ export const FALLBACK_CONFIG: ProjectConfig = {
   cierre_costo_metro_clp: 12000,
   puntos_interes: DEFAULT_PUNTOS_INTERES,
   compra_tranquilidad: DEFAULT_COMPRA_TRANQUILIDAD,
+  contenido_web: {
+    hero: {
+      badge: 'Pichilemu · Sector Alto Ramírez · Chile',
+      title: 'Parcelas Amuley',
+      subtitle: 'Alto Ramírez, Pichilemu · Rol Propio',
+      description: 'Parcelas desde 5.000 m² rodeadas de bosque nativo y lomas costeras con vista abierta, acceso estabilizado y factibilidad real para tu proyecto en la costa de O’Higgins.',
+    },
+    conectividad: {
+      tag: 'Conectividad y entorno · Sector Alto Ramírez, Pichilemu',
+      title: 'Lomas costeras consolidadas a minutos de la costa',
+      description: 'Cada parcela cuenta con estacado topográfico en terreno, servidumbre interior de 10 metros compactada y documentación lista para escrituración inmediata.',
+      imagen_url: '/src/assets/images/parcela_vista_mar_1797440652100.jpg',
+    },
+    compra: {
+      titulo: 'Compra con tranquilidad',
+      subtitulo: 'Respaldo legal y modalidades comerciales',
+    },
+    contacto: {
+      titulo: 'Agenda una visita o solicita carpeta legal',
+      descripcion: 'Coordinamos recorridos presenciales por los deslindes de cada lote y enviamos plano de subdivisión aprobado por el SAG, certificados de dominio y factibilidad de agua.',
+      email: 'amuleypichilemu@gmail.com',
+      pie_legal: 'Rol propio individual, listas para escriturar.',
+    },
+  },
 };
 
 export const FALLBACK_LOTES: LoteRecord[] = [

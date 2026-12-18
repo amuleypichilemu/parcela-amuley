@@ -1003,13 +1003,14 @@ export default function App() {
         />
 
         {/* Entorno Costero Pichilemu */}
-        <LocationSection puntosInteres={config.puntos_interes} />
+        <LocationSection config={config} puntosInteres={config.puntos_interes} />
 
         {/* Formulario de Contacto y Visita */}
         <ContactSection
           lotes={lotes}
           preselectedLote={preselectedInquiryLote}
           prefilledMessage={prefilledInquiryMsg}
+          config={config}
         />
       </main>
 

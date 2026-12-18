@@ -14,6 +14,7 @@ import {
   Lock,
   LogOut,
   Plus,
+  Sparkles,
   Tags,
   Trash2,
   Unlock,
@@ -26,6 +27,7 @@ import { CadDxfImporterTab } from './CadDxfImporterTab';
 import { CarpetaLegalTab } from './CarpetaLegalTab';
 import { EstudioVisualIaTab } from './EstudioVisualIaTab';
 import { FinancialSummaryBar } from './FinancialSummaryBar';
+import { FotoRealOpcionIaModal } from './FotoRealOpcionIaModal';
 import { ManualOperativoTab } from './ManualOperativoTab';
 import { ManualPlanEditorTab } from './ManualPlanEditorTab';
 import { PdfSurfacesImporterCard } from './PdfSurfacesImporterCard';
@@ -164,6 +166,7 @@ export function EquipoAdminView({
     | 'avances'
     | 'legal'
     | 'ia'
+    | 'content'
     | 'dxf'
     | 'editor'
     | 'geojson'
@@ -603,6 +606,125 @@ export function EquipoAdminView({
   const [savingConfig, setSavingConfig] = useState(false);
   const [configMsg, setConfigMsg] = useState<string | null>(null);
 
+  // Website Content Editor State
+  const [webHeroBadge, setWebHeroBadge] = useState(
+    config.contenido_web?.hero?.badge || 'Pichilemu · Sector Alto Ramírez · Chile'
+  );
+  const [webHeroTitle, setWebHeroTitle] = useState(
+    config.contenido_web?.hero?.title || config.brand_name
+  );
+  const [webHeroSubtitle, setWebHeroSubtitle] = useState(
+    config.contenido_web?.hero?.subtitle || config.brand_subtitle
+  );
+  const [webHeroDesc, setWebHeroDesc] = useState(
+    config.contenido_web?.hero?.description || ''
+  );
+  const [webHeroImgUrl, setWebHeroImgUrl] = useState(
+    config.hero_image_url || '/src/assets/images/hero_pichilemu_coast_1797440650210.jpg'
+  );
+  const [webMarqueeText, setWebMarqueeText] = useState(
+    config.marquee_text ||
+      'Preventa Exclusiva · Parcelas desde 5.000 m² · Rol Propio Individual · Alto Ramírez, Pichilemu'
+  );
+
+  const [webConectTag, setWebConectTag] = useState(
+    config.contenido_web?.conectividad?.tag || 'Conectividad y entorno · Sector Alto Ramírez, Pichilemu'
+  );
+  const [webConectTitle, setWebConectTitle] = useState(
+    config.contenido_web?.conectividad?.title || 'Lomas costeras consolidadas a minutos de la costa'
+  );
+  const [webConectDesc, setWebConectDesc] = useState(
+    config.contenido_web?.conectividad?.description || ''
+  );
+  const [webConectImgUrl, setWebConectImgUrl] = useState(
+    config.conectividad_image_url || '/src/assets/images/parcela_vista_mar_1797440652100.jpg'
+  );
+  const [webPuntosInteres, setWebPuntosInteres] = useState<PuntoInteresRecord[]>(
+    config.puntos_interes && config.puntos_interes.length > 0
+      ? config.puntos_interes
+      : DEFAULT_PUNTOS_INTERES
+  );
+
+  const [webCompraTitulo, setWebCompraTitulo] = useState(
+    config.contenido_web?.compra?.titulo || 'Compra con tranquilidad'
+  );
+  const [webCompraSub, setWebCompraSub] = useState(
+    config.contenido_web?.compra?.subtitulo || 'Respaldo legal y modalidades comerciales'
+  );
+  const [webCompraConfig, setWebCompraConfig] = useState<CompraTranquilidadConfig>(
+    config.compra_tranquilidad || DEFAULT_COMPRA_TRANQUILIDAD
+  );
+
+  const [webContactoTitulo, setWebContactoTitulo] = useState(
+    config.contenido_web?.contacto?.titulo || 'Agenda una visita o solicita carpeta legal'
+  );
+  const [webContactoDesc, setWebContactoDesc] = useState(
+    config.contenido_web?.contacto?.descripcion || ''
+  );
+  const [webContactoEmail, setWebContactoEmail] = useState(
+    config.contenido_web?.contacto?.email || 'amuleypichilemu@gmail.com'
+  );
+  const [webContactoPie, setWebContactoPie] = useState(
+    config.contenido_web?.contacto?.pie_legal || 'Rol propio individual, listas para escriturar.'
+  );
+  const [webWhatsappNum, setWebWhatsappNum] = useState(config.whatsapp_number);
+
+  const [savingWebContent, setSavingWebContent] = useState(false);
+  const [webContentMsg, setWebContentMsg] = useState<string | null>(null);
+
+  // Modal State for FotoRealOpcionIaModal
+  const [fotoModalOpen, setFotoModalOpen] = useState(false);
+  const [fotoModalTarget, setFotoModalTarget] = useState<'hero' | 'conectividad' | 'parcela'>('hero');
+  const [fotoModalTitle, setFotoModalTitle] = useState('');
+  const [fotoModalCurrentUrl, setFotoModalCurrentUrl] = useState('');
+
+  const handleSaveWebContentSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSavingWebContent(true);
+    setWebContentMsg(null);
+    try {
+      await onSaveConfig({
+        brand_name: webHeroTitle,
+        brand_subtitle: webHeroSubtitle,
+        marquee_text: webMarqueeText,
+        hero_image_url: webHeroImgUrl,
+        conectividad_image_url: webConectImgUrl,
+        whatsapp_number: webWhatsappNum,
+        puntos_interes: webPuntosInteres.filter((p) => p.nombre.trim().length > 0),
+        compra_tranquilidad: webCompraConfig,
+        contenido_web: {
+          hero: {
+            badge: webHeroBadge,
+            title: webHeroTitle,
+            subtitle: webHeroSubtitle,
+            description: webHeroDesc,
+          },
+          conectividad: {
+            tag: webConectTag,
+            title: webConectTitle,
+            description: webConectDesc,
+            imagen_url: webConectImgUrl,
+          },
+          compra: {
+            titulo: webCompraTitulo,
+            subtitulo: webCompraSub,
+          },
+          contacto: {
+            titulo: webContactoTitulo,
+            descripcion: webContactoDesc,
+            email: webContactoEmail,
+            pie_legal: webContactoPie,
+          },
+        },
+      });
+      setWebContentMsg('✓ Textos y contenido web guardados exitosamente en Cloudflare D1.');
+    } catch (err) {
+      setWebContentMsg(err instanceof Error ? err.message : 'Error al guardar contenido web.');
+    } finally {
+      setSavingWebContent(false);
+    }
+  };
+
   useEffect(() => {
     setBrandName(config.brand_name);
     setBrandSubtitle(config.brand_subtitle);
@@ -626,6 +748,45 @@ export function EquipoAdminView({
     setCompraTranquilidad(
       config.compra_tranquilidad || DEFAULT_COMPRA_TRANQUILIDAD
     );
+
+    setWebHeroBadge(config.contenido_web?.hero?.badge || 'Pichilemu · Sector Alto Ramírez · Chile');
+    setWebHeroTitle(config.contenido_web?.hero?.title || config.brand_name);
+    setWebHeroSubtitle(config.contenido_web?.hero?.subtitle || config.brand_subtitle);
+    setWebHeroDesc(config.contenido_web?.hero?.description || '');
+    setWebHeroImgUrl(config.hero_image_url || '/src/assets/images/hero_pichilemu_coast_1797440650210.jpg');
+    setWebMarqueeText(
+      config.marquee_text ||
+        'Preventa Exclusiva · Parcelas desde 5.000 m² · Rol Propio Individual · Alto Ramírez, Pichilemu'
+    );
+    setWebConectTag(
+      config.contenido_web?.conectividad?.tag || 'Conectividad y entorno · Sector Alto Ramírez, Pichilemu'
+    );
+    setWebConectTitle(
+      config.contenido_web?.conectividad?.title || 'Lomas costeras consolidadas a minutos de la costa'
+    );
+    setWebConectDesc(config.contenido_web?.conectividad?.description || '');
+    setWebConectImgUrl(
+      config.conectividad_image_url || '/src/assets/images/parcela_vista_mar_1797440652100.jpg'
+    );
+    setWebPuntosInteres(
+      config.puntos_interes && config.puntos_interes.length > 0
+        ? config.puntos_interes
+        : DEFAULT_PUNTOS_INTERES
+    );
+    setWebCompraTitulo(config.contenido_web?.compra?.titulo || 'Compra con tranquilidad');
+    setWebCompraSub(
+      config.contenido_web?.compra?.subtitulo || 'Respaldo legal y modalidades comerciales'
+    );
+    setWebCompraConfig(config.compra_tranquilidad || DEFAULT_COMPRA_TRANQUILIDAD);
+    setWebContactoTitulo(
+      config.contenido_web?.contacto?.titulo || 'Agenda una visita o solicita carpeta legal'
+    );
+    setWebContactoDesc(config.contenido_web?.contacto?.descripcion || '');
+    setWebContactoEmail(config.contenido_web?.contacto?.email || 'amuleypichilemu@gmail.com');
+    setWebContactoPie(
+      config.contenido_web?.contacto?.pie_legal || 'Rol propio individual, listas para escriturar.'
+    );
+    setWebWhatsappNum(config.whatsapp_number);
   }, [config]);
 
   // GeoJSON upload state
@@ -1289,6 +1450,7 @@ export function EquipoAdminView({
                 ['avances', 'Avance de Obra'],
                 ['legal', '⚖️ Carpeta Legal (R2)'],
                 ['ia', '🎨 Estudio Visual IA'],
+                ['content', '📝 Textos y Contenido Web'],
                 ['dxf', 'Importar Plano CAD (.DXF)'],
                 ['editor', 'Editor Manual de Plano'],
                 ['geojson', 'Polígonos GeoJSON'],
@@ -1314,6 +1476,587 @@ export function EquipoAdminView({
               </button>
             ))}
           </div>
+
+          {activeTab === 'content' && (
+            <form onSubmit={handleSaveWebContentSubmit} className="space-y-6">
+              <div className="flex flex-wrap items-center justify-between gap-4">
+                <div>
+                  <h2 className="font-display text-base font-bold text-zinc-900">
+                    Editor de Textos y Contenidos de la Página Pública
+                  </h2>
+                  <p className="text-xs text-zinc-500">
+                    Modifica todos los textos editoriales, fotografías y puntos de interés del sitio público. Se guardan en D1 (contenido_web_json).
+                  </p>
+                </div>
+                <button
+                  type="submit"
+                  disabled={savingWebContent}
+                  className="inline-flex items-center gap-2 px-5 py-2.5 text-xs font-semibold text-white bg-[#2D6A4F] hover:bg-[#1B4332] disabled:opacity-60 rounded-lg shadow-xs transition-colors cursor-pointer"
+                >
+                  <span>{savingWebContent ? 'Guardando en D1...' : '💾 Guardar Contenido Web'}</span>
+                </button>
+              </div>
+
+              {webContentMsg && (
+                <div className="rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-xs font-medium text-emerald-900">
+                  {webContentMsg}
+                </div>
+              )}
+
+              {/* Sección 1: Cinta y Portada Hero */}
+              <div className="rounded-xl border border-zinc-200 bg-white p-6 space-y-4">
+                <div className="border-b border-zinc-200 pb-3">
+                  <h3 className="font-display text-sm font-bold text-zinc-900">
+                    Sección 1: Cinta Móvil Superior y Portada Principal (Hero)
+                  </h3>
+                  <p className="text-xs text-zinc-500">Titulares principales, subtítulo, insignia y fotografía de portada con Doble Modo (Real o IA).</p>
+                </div>
+
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  <div>
+                    <label className="block text-xs font-medium text-zinc-700 mb-1">
+                      Cinta Móvil Superior (Marquee)
+                    </label>
+                    <input
+                      type="text"
+                      value={webMarqueeText}
+                      onChange={(e) => setWebMarqueeText(e.target.value)}
+                      className="w-full px-3.5 py-2 text-xs border border-zinc-300 rounded-lg"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-medium text-zinc-700 mb-1">
+                      Etiqueta / Sector Hero
+                    </label>
+                    <input
+                      type="text"
+                      value={webHeroBadge}
+                      onChange={(e) => setWebHeroBadge(e.target.value)}
+                      className="w-full px-3.5 py-2 text-xs border border-zinc-300 rounded-lg"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-medium text-zinc-700 mb-1">
+                      Titular Principal (Brand Name)
+                    </label>
+                    <input
+                      type="text"
+                      value={webHeroTitle}
+                      onChange={(e) => setWebHeroTitle(e.target.value)}
+                      className="w-full px-3.5 py-2 text-xs border border-zinc-300 rounded-lg"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-medium text-zinc-700 mb-1">
+                      Subtítulo / Bajada Corta
+                    </label>
+                    <input
+                      type="text"
+                      value={webHeroSubtitle}
+                      onChange={(e) => setWebHeroSubtitle(e.target.value)}
+                      className="w-full px-3.5 py-2 text-xs border border-zinc-300 rounded-lg"
+                    />
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-medium text-zinc-700 mb-1">
+                    Párrafo Descriptivo de Portada
+                  </label>
+                  <textarea
+                    rows={3}
+                    value={webHeroDesc}
+                    onChange={(e) => setWebHeroDesc(e.target.value)}
+                    className="w-full px-3.5 py-2 text-xs border border-zinc-300 rounded-lg leading-relaxed"
+                  />
+                </div>
+
+                <div className="space-y-2 pt-2">
+                  <div className="flex items-center justify-between gap-4">
+                    <span className="text-xs font-semibold text-zinc-700">Fotografía de Portada Principal (Hero)</span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setFotoModalTarget('hero');
+                        setFotoModalTitle('Fotografía Portada Principal (Hero)');
+                        setFotoModalCurrentUrl(webHeroImgUrl);
+                        setFotoModalOpen(true);
+                      }}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white bg-[#2D6A4F] hover:bg-[#1B4332] rounded-lg transition-colors cursor-pointer"
+                    >
+                      <Sparkles className="w-3.5 h-3.5" />
+                      <span>🎨 Subir Real o Generar con IA (Doble Modo)</span>
+                    </button>
+                  </div>
+                  <div className="relative aspect-video max-w-md rounded-xl overflow-hidden border border-zinc-200 bg-zinc-900">
+                    <img src={webHeroImgUrl} alt="Hero" referrerPolicy="no-referrer" className="w-full h-full object-cover" />
+                  </div>
+                </div>
+              </div>
+
+              {/* Sección 2: Conectividad y Entorno */}
+              <div className="rounded-xl border border-zinc-200 bg-white p-6 space-y-4">
+                <div className="border-b border-zinc-200 pb-3">
+                  <h3 className="font-display text-sm font-bold text-zinc-900">
+                    Sección 2: Conectividad y Entorno (Puntos de Interés)
+                  </h3>
+                  <p className="text-xs text-zinc-500">Textos, fotografía lateral (con Doble Modo) y tabla de distancias y tiempos a servicios y playas.</p>
+                </div>
+
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  <div>
+                    <label className="block text-xs font-medium text-zinc-700 mb-1">
+                      Etiqueta Superior Entorno
+                    </label>
+                    <input
+                      type="text"
+                      value={webConectTag}
+                      onChange={(e) => setWebConectTag(e.target.value)}
+                      className="w-full px-3.5 py-2 text-xs border border-zinc-300 rounded-lg"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-medium text-zinc-700 mb-1">
+                      Titular Conectividad
+                    </label>
+                    <input
+                      type="text"
+                      value={webConectTitle}
+                      onChange={(e) => setWebConectTitle(e.target.value)}
+                      className="w-full px-3.5 py-2 text-xs border border-zinc-300 rounded-lg"
+                    />
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-medium text-zinc-700 mb-1">
+                    Párrafo Descriptivo Entorno
+                  </label>
+                  <textarea
+                    rows={3}
+                    value={webConectDesc}
+                    onChange={(e) => setWebConectDesc(e.target.value)}
+                    className="w-full px-3.5 py-2 text-xs border border-zinc-300 rounded-lg leading-relaxed"
+                  />
+                </div>
+
+                <div className="space-y-2 pt-2">
+                  <div className="flex items-center justify-between gap-4">
+                    <span className="text-xs font-semibold text-zinc-700">Fotografía Lateral de Conectividad</span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setFotoModalTarget('conectividad');
+                        setFotoModalTitle('Fotografía Conectividad y Entorno');
+                        setFotoModalCurrentUrl(webConectImgUrl);
+                        setFotoModalOpen(true);
+                      }}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white bg-[#2D6A4F] hover:bg-[#1B4332] rounded-lg transition-colors cursor-pointer"
+                    >
+                      <Sparkles className="w-3.5 h-3.5" />
+                      <span>🎨 Subir Real o Generar con IA (Doble Modo)</span>
+                    </button>
+                  </div>
+                  <div className="relative aspect-video max-w-md rounded-xl overflow-hidden border border-zinc-200 bg-zinc-900">
+                    <img src={webConectImgUrl} alt="Conectividad" referrerPolicy="no-referrer" className="w-full h-full object-cover" />
+                  </div>
+                </div>
+
+                <div className="pt-4 border-t border-zinc-200 space-y-3">
+                  <div className="flex items-center justify-between">
+                    <h4 className="font-display text-xs font-bold text-zinc-900 uppercase tracking-wider">
+                      Puntos de Interés Cercanos
+                    </h4>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setWebPuntosInteres((prev) => [
+                          ...prev,
+                          {
+                            id: `poi_${Date.now()}`,
+                            nombre: 'Nuevo punto de interés',
+                            distancia_km: 10,
+                            tiempo_min: 15,
+                            descripcion: 'Descripción del lugar...',
+                          },
+                        ])
+                      }
+                      className="inline-flex items-center gap-1 px-3 py-1 text-xs font-semibold text-emerald-950 bg-emerald-100 hover:bg-emerald-200 rounded-md cursor-pointer"
+                    >
+                      <Plus className="w-3.5 h-3.5" />
+                      <span>Agregar Punto</span>
+                    </button>
+                  </div>
+
+                  <div className="space-y-3">
+                    {webPuntosInteres.map((poi, idx) => (
+                      <div key={poi.id || idx} className="grid grid-cols-1 sm:grid-cols-12 gap-3 p-3 bg-zinc-50 rounded-lg border border-zinc-200 items-center">
+                        <div className="sm:col-span-4">
+                          <label className="block text-[11px] font-medium text-zinc-600 mb-0.5">Nombre</label>
+                          <input
+                            type="text"
+                            value={poi.nombre}
+                            onChange={(e) => {
+                              const val = e.target.value;
+                              setWebPuntosInteres((prev) =>
+                                prev.map((p, i) => (i === idx ? { ...p, nombre: val } : p))
+                              );
+                            }}
+                            className="w-full px-2.5 py-1.5 text-xs border border-zinc-300 rounded-md bg-white"
+                          />
+                        </div>
+                        <div className="sm:col-span-2">
+                          <label className="block text-[11px] font-medium text-zinc-600 mb-0.5">Km</label>
+                          <input
+                            type="number"
+                            step="0.1"
+                            value={poi.distancia_km}
+                            onChange={(e) => {
+                              const val = parseFloat(e.target.value) || 0;
+                              setWebPuntosInteres((prev) =>
+                                prev.map((p, i) => (i === idx ? { ...p, distancia_km: val } : p))
+                              );
+                            }}
+                            className="w-full px-2.5 py-1.5 text-xs font-mono-nums border border-zinc-300 rounded-md bg-white"
+                          />
+                        </div>
+                        <div className="sm:col-span-2">
+                          <label className="block text-[11px] font-medium text-zinc-600 mb-0.5">Minutos</label>
+                          <input
+                            type="number"
+                            value={poi.tiempo_min}
+                            onChange={(e) => {
+                              const val = parseInt(e.target.value, 10) || 0;
+                              setWebPuntosInteres((prev) =>
+                                prev.map((p, i) => (i === idx ? { ...p, tiempo_min: val } : p))
+                              );
+                            }}
+                            className="w-full px-2.5 py-1.5 text-xs font-mono-nums border border-zinc-300 rounded-md bg-white"
+                          />
+                        </div>
+                        <div className="sm:col-span-3">
+                          <label className="block text-[11px] font-medium text-zinc-600 mb-0.5">Descripción</label>
+                          <input
+                            type="text"
+                            value={poi.descripcion}
+                            onChange={(e) => {
+                              const val = e.target.value;
+                              setWebPuntosInteres((prev) =>
+                                prev.map((p, i) => (i === idx ? { ...p, descripcion: val } : p))
+                              );
+                            }}
+                            className="w-full px-2.5 py-1.5 text-xs border border-zinc-300 rounded-md bg-white"
+                          />
+                        </div>
+                        <div className="sm:col-span-1 flex justify-end">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setWebPuntosInteres((prev) => prev.filter((_, i) => i !== idx))
+                            }
+                            className="p-1.5 text-red-600 hover:bg-red-50 rounded-md cursor-pointer"
+                            title="Eliminar punto"
+                          >
+                            <Trash2 className="w-4 h-4" />
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              </div>
+
+              {/* Sección 3: Compra con Tranquilidad */}
+              <div className="rounded-xl border border-zinc-200 bg-white p-6 space-y-4">
+                <div className="border-b border-zinc-200 pb-3">
+                  <h3 className="font-display text-sm font-bold text-zinc-900">
+                    Sección 3: Compra con Tranquilidad (Respaldo y Pagos)
+                  </h3>
+                  <p className="text-xs text-zinc-500">Títulos, los 4 pilares de respaldo legal y las 2 modalidades comerciales.</p>
+                </div>
+
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  <div>
+                    <label className="block text-xs font-medium text-zinc-700 mb-1">Título de Sección</label>
+                    <input
+                      type="text"
+                      value={webCompraTitulo}
+                      onChange={(e) => setWebCompraTitulo(e.target.value)}
+                      className="w-full px-3.5 py-2 text-xs border border-zinc-300 rounded-lg"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-medium text-zinc-700 mb-1">Subtítulo / Bajada</label>
+                    <input
+                      type="text"
+                      value={webCompraSub}
+                      onChange={(e) => setWebCompraSub(e.target.value)}
+                      className="w-full px-3.5 py-2 text-xs border border-zinc-300 rounded-lg"
+                    />
+                  </div>
+                </div>
+
+                <div className="space-y-3 pt-2">
+                  <h4 className="font-display text-xs font-bold text-zinc-900 uppercase tracking-wider">
+                    4 Pilares de Respaldo Legal y Técnico
+                  </h4>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    {webCompraConfig.pilares.map((pilar, pIdx) => (
+                      <div key={pIdx} className="p-4 bg-zinc-50 rounded-lg border border-zinc-200 space-y-2">
+                        <div className="flex items-center gap-2">
+                          <input
+                            type="text"
+                            value={pilar.numero}
+                            onChange={(e) => {
+                              const val = e.target.value;
+                              setWebCompraConfig((prev) => ({
+                                ...prev,
+                                pilares: prev.pilares.map((p, i) => (i === pIdx ? { ...p, numero: val } : p)),
+                              }));
+                            }}
+                            className="w-16 px-2 py-1 text-xs font-mono-nums border border-zinc-300 rounded bg-white font-semibold"
+                          />
+                          <input
+                            type="text"
+                            value={pilar.titulo}
+                            onChange={(e) => {
+                              const val = e.target.value;
+                              setWebCompraConfig((prev) => ({
+                                ...prev,
+                                pilares: prev.pilares.map((p, i) => (i === pIdx ? { ...p, titulo: val } : p)),
+                              }));
+                            }}
+                            className="flex-1 px-2.5 py-1 text-xs border border-zinc-300 rounded bg-white font-semibold"
+                          />
+                        </div>
+                        <textarea
+                          rows={2}
+                          value={pilar.detalle}
+                          onChange={(e) => {
+                            const val = e.target.value;
+                            setWebCompraConfig((prev) => ({
+                              ...prev,
+                              pilares: prev.pilares.map((p, i) => (i === pIdx ? { ...p, detalle: val } : p)),
+                            }));
+                          }}
+                          className="w-full px-2.5 py-1.5 text-xs border border-zinc-300 rounded bg-white leading-relaxed"
+                        />
+                      </div>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="space-y-3 pt-4 border-t border-zinc-200">
+                  <h4 className="font-display text-xs font-bold text-zinc-900 uppercase tracking-wider">
+                    Modalidades Comerciales (Contado y Crédito)
+                  </h4>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    {/* Modalidad 1 */}
+                    <div className="p-4 bg-zinc-50 rounded-lg border border-zinc-200 space-y-2">
+                      <p className="text-[11px] font-semibold text-[#2D6A4F]">Modalidad 1 (Contado)</p>
+                      <input
+                        type="text"
+                        value={webCompraConfig.modalidad1.titulo}
+                        onChange={(e) => {
+                          const val = e.target.value;
+                          setWebCompraConfig((prev) => ({
+                            ...prev,
+                            modalidad1: { ...prev.modalidad1, titulo: val },
+                          }));
+                        }}
+                        className="w-full px-2.5 py-1 text-xs font-semibold border border-zinc-300 rounded bg-white"
+                      />
+                      <input
+                        type="text"
+                        value={webCompraConfig.modalidad1.subtitulo}
+                        onChange={(e) => {
+                          const val = e.target.value;
+                          setWebCompraConfig((prev) => ({
+                            ...prev,
+                            modalidad1: { ...prev.modalidad1, subtitulo: val },
+                          }));
+                        }}
+                        className="w-full px-2.5 py-1 text-xs border border-zinc-300 rounded bg-white text-zinc-500"
+                      />
+                      <textarea
+                        rows={2}
+                        value={webCompraConfig.modalidad1.descripcion}
+                        onChange={(e) => {
+                          const val = e.target.value;
+                          setWebCompraConfig((prev) => ({
+                            ...prev,
+                            modalidad1: { ...prev.modalidad1, descripcion: val },
+                          }));
+                        }}
+                        className="w-full px-2.5 py-1.5 text-xs border border-zinc-300 rounded bg-white leading-relaxed"
+                      />
+                      <div className="grid grid-cols-2 gap-2">
+                        <input
+                          type="text"
+                          value={webCompraConfig.modalidad1.tag_izq}
+                          onChange={(e) => {
+                            const val = e.target.value;
+                            setWebCompraConfig((prev) => ({
+                              ...prev,
+                              modalidad1: { ...prev.modalidad1, tag_izq: val },
+                            }));
+                          }}
+                          className="px-2 py-1 text-xs border border-zinc-300 rounded bg-white"
+                        />
+                        <input
+                          type="text"
+                          value={webCompraConfig.modalidad1.tag_der}
+                          onChange={(e) => {
+                            const val = e.target.value;
+                            setWebCompraConfig((prev) => ({
+                              ...prev,
+                              modalidad1: { ...prev.modalidad1, tag_der: val },
+                            }));
+                          }}
+                          className="px-2 py-1 text-xs border border-zinc-300 rounded bg-white"
+                        />
+                      </div>
+                    </div>
+
+                    {/* Modalidad 2 */}
+                    <div className="p-4 bg-zinc-50 rounded-lg border border-zinc-200 space-y-2">
+                      <p className="text-[11px] font-semibold text-[#2D6A4F]">Modalidad 2 (Financiamiento)</p>
+                      <input
+                        type="text"
+                        value={webCompraConfig.modalidad2.titulo}
+                        onChange={(e) => {
+                          const val = e.target.value;
+                          setWebCompraConfig((prev) => ({
+                            ...prev,
+                            modalidad2: { ...prev.modalidad2, titulo: val },
+                          }));
+                        }}
+                        className="w-full px-2.5 py-1 text-xs font-semibold border border-zinc-300 rounded bg-white"
+                      />
+                      <input
+                        type="text"
+                        value={webCompraConfig.modalidad2.subtitulo}
+                        onChange={(e) => {
+                          const val = e.target.value;
+                          setWebCompraConfig((prev) => ({
+                            ...prev,
+                            modalidad2: { ...prev.modalidad2, subtitulo: val },
+                          }));
+                        }}
+                        className="w-full px-2.5 py-1 text-xs border border-zinc-300 rounded bg-white text-zinc-500"
+                      />
+                      <textarea
+                        rows={2}
+                        value={webCompraConfig.modalidad2.descripcion}
+                        onChange={(e) => {
+                          const val = e.target.value;
+                          setWebCompraConfig((prev) => ({
+                            ...prev,
+                            modalidad2: { ...prev.modalidad2, descripcion: val },
+                          }));
+                        }}
+                        className="w-full px-2.5 py-1.5 text-xs border border-zinc-300 rounded bg-white leading-relaxed"
+                      />
+                      <div className="grid grid-cols-2 gap-2">
+                        <input
+                          type="text"
+                          value={webCompraConfig.modalidad2.tag_izq}
+                          onChange={(e) => {
+                            const val = e.target.value;
+                            setWebCompraConfig((prev) => ({
+                              ...prev,
+                              modalidad2: { ...prev.modalidad2, tag_izq: val },
+                            }));
+                          }}
+                          className="px-2 py-1 text-xs border border-zinc-300 rounded bg-white"
+                        />
+                        <input
+                          type="text"
+                          value={webCompraConfig.modalidad2.tag_der}
+                          onChange={(e) => {
+                            const val = e.target.value;
+                            setWebCompraConfig((prev) => ({
+                              ...prev,
+                              modalidad2: { ...prev.modalidad2, tag_der: val },
+                            }));
+                          }}
+                          className="px-2 py-1 text-xs border border-zinc-300 rounded bg-white"
+                        />
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              {/* Sección 4: Agenda Visita y Pie de Página */}
+              <div className="rounded-xl border border-zinc-200 bg-white p-6 space-y-4">
+                <div className="border-b border-zinc-200 pb-3">
+                  <h3 className="font-display text-sm font-bold text-zinc-900">
+                    Sección 4: Agenda Visita, Contacto y Pie de Página
+                  </h3>
+                  <p className="text-xs text-zinc-500">Titulares de contacto, correo de atención, WhatsApp comercial y texto legal del footer.</p>
+                </div>
+
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  <div>
+                    <label className="block text-xs font-medium text-zinc-700 mb-1">Titular de Contacto</label>
+                    <input
+                      type="text"
+                      value={webContactoTitulo}
+                      onChange={(e) => setWebContactoTitulo(e.target.value)}
+                      className="w-full px-3.5 py-2 text-xs border border-zinc-300 rounded-lg"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-medium text-zinc-700 mb-1">WhatsApp Comercial (Ej. 56987654321)</label>
+                    <input
+                      type="text"
+                      value={webWhatsappNum}
+                      onChange={(e) => setWebWhatsappNum(e.target.value)}
+                      className="w-full px-3.5 py-2 text-xs border border-zinc-300 rounded-lg"
+                    />
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-medium text-zinc-700 mb-1">Descripción del Formulario de Visita</label>
+                  <textarea
+                    rows={3}
+                    value={webContactoDesc}
+                    onChange={(e) => setWebContactoDesc(e.target.value)}
+                    className="w-full px-3.5 py-2 text-xs border border-zinc-300 rounded-lg leading-relaxed"
+                  />
+                </div>
+
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  <div>
+                    <label className="block text-xs font-medium text-zinc-700 mb-1">Correo de Contacto</label>
+                    <input
+                      type="email"
+                      value={webContactoEmail}
+                      onChange={(e) => setWebContactoEmail(e.target.value)}
+                      className="w-full px-3.5 py-2 text-xs border border-zinc-300 rounded-lg"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-medium text-zinc-700 mb-1">Texto Legal del Pie de Página (Footer)</label>
+                    <input
+                      type="text"
+                      value={webContactoPie}
+                      onChange={(e) => setWebContactoPie(e.target.value)}
+                      className="w-full px-3.5 py-2 text-xs border border-zinc-300 rounded-lg"
+                    />
+                  </div>
+                </div>
+              </div>
+            </form>
+          )}
 
           {activeTab === 'lotes' && (() => {
             const expiredReservations = lotes.filter((l) => getReservationStatus(l).expired);
@@ -3514,6 +4257,32 @@ export function EquipoAdminView({
           </div>
         </div>
       )}
+
+      <FotoRealOpcionIaModal
+        isOpen={fotoModalOpen}
+        targetTitle={fotoModalTitle}
+        currentUrl={fotoModalCurrentUrl}
+        georefParams={{
+          lat: config.centro_lat || -34.415,
+          lng: config.centro_lng || -71.985,
+          cota_m: 145,
+          pendiente_pct: 5,
+          orientacion: 'Norte · Vista al mar',
+          entorno_topografia: 'Lomas costeras y bosque nativo',
+          sector: config.brand_subtitle || 'Alto Ramírez, Pichilemu',
+        }}
+        authToken={authToken}
+        onClose={() => setFotoModalOpen(false)}
+        onSaveMedia={(newUrl) => {
+          if (fotoModalTarget === 'hero') {
+            setWebHeroImgUrl(newUrl);
+            setWebContentMsg('Fotografía de portada actualizada. Haz clic en "Guardar Contenido Web" para guardarla en D1.');
+          } else if (fotoModalTarget === 'conectividad') {
+            setWebConectImgUrl(newUrl);
+            setWebContentMsg('Fotografía de conectividad actualizada. Haz clic en "Guardar Contenido Web" para guardarla en D1.');
+          }
+        }}
+      />
     </div>
   );
 }

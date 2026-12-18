@@ -1,15 +1,16 @@
 import { useEffect, useState } from 'react';
 import { CheckCircle2, Send } from 'lucide-react';
-import type { LoteRecord } from '../types/parcela';
+import type { LoteRecord, ProjectConfig } from '../types/parcela';
 import { getStoredReferralEmail } from '../utils/referral';
 
 interface ContactSectionProps {
   lotes: LoteRecord[];
   preselectedLote: string | null;
   prefilledMessage?: { id: number; text: string } | null;
+  config?: ProjectConfig;
 }
 
-export function ContactSection({ lotes, preselectedLote, prefilledMessage }: ContactSectionProps) {
+export function ContactSection({ lotes, preselectedLote, prefilledMessage, config }: ContactSectionProps) {
   const [nombre, setNombre] = useState('');
   const [email, setEmail] = useState('');
   const [telefono, setTelefono] = useState('');
@@ -18,6 +19,13 @@ export function ContactSection({ lotes, preselectedLote, prefilledMessage }: Con
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [submitted, setSubmitted] = useState(false);
+
+  const contactoConfig = config?.contenido_web?.contacto;
+  const titulo = contactoConfig?.titulo || 'Agenda una visita o solicita carpeta legal';
+  const descripcion =
+    contactoConfig?.descripcion ||
+    'Coordinamos recorridos presenciales por los deslindes de cada lote y enviamos plano de subdivisión aprobado por el SAG, certificados de dominio y factibilidad de agua.';
+  const emailVal = contactoConfig?.email || 'amuleypichilemu@gmail.com';
 
   useEffect(() => {
     if (preselectedLote) {
@@ -76,21 +84,18 @@ export function ContactSection({ lotes, preselectedLote, prefilledMessage }: Con
               Visitas guiadas en terreno · Pichilemu
             </p>
             <h2 className="font-display text-2xl lg:text-3xl font-bold tracking-tight text-zinc-900 text-balance">
-              Agenda una visita o solicita carpeta legal
+              {titulo}
             </h2>
-            <p className="text-base text-zinc-600 leading-relaxed">
-              Coordinamos recorridos presenciales por los deslindes de cada lote y enviamos plano
-              de subdivisión aprobado por el SAG, certificados de dominio y factibilidad de agua.
-            </p>
+            <p className="text-base text-zinc-600 leading-relaxed">{descripcion}</p>
 
             <div className="pt-4 space-y-2 text-sm text-zinc-700">
               <p>
                 Correo directo:{' '}
                 <a
-                  href="mailto:amuleypichilemu@gmail.com"
+                  href={`mailto:${emailVal}`}
                   className="font-medium text-zinc-900 underline underline-offset-4"
                 >
-                  amuleypichilemu@gmail.com
+                  {emailVal}
                 </a>
               </p>
               <p className="text-zinc-500">
