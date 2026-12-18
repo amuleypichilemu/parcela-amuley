@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'react';
 import * as maplibregl from 'maplibre-gl';
-import maplibreWorkerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?url';
+import maplibreWorkerCode from 'maplibre-gl/dist/maplibre-gl-worker.mjs?raw';
 import 'maplibre-gl/dist/maplibre-gl.css';
 import { bbox as turfBbox, circle as turfCircle } from '@turf/turf';
 import type {
@@ -12,15 +12,28 @@ import type {
 } from '../types/parcela';
 import {
   computeFeatureCentroid,
+  DEFAULT_UF_RATE,
   formatCLP,
   getEstadoColors,
   normalizeEstadoLote,
   normalizeNumeroLote,
 } from '../utils/formatters';
 import { matchesTipoParcela } from '../utils/parcelFilters';
+import {
+  computeSelectedLoteCameraTarget,
+  getPolygonSelectionStyle,
+} from '../utils/fullscreenLotRail';
 
-if (typeof window !== 'undefined' && maplibreWorkerUrl) {
-  maplibregl.setWorkerUrl(new URL(maplibreWorkerUrl, window.location.href).href);
+if (
+  typeof window !== 'undefined' &&
+  typeof Blob !== 'undefined' &&
+  typeof URL !== 'undefined' &&
+  typeof URL.createObjectURL === 'function' &&
+  maplibreWorkerCode
+) {
+  const sanitizedWorkerCode = maplibreWorkerCode.replace(/\n?\/\/# sourceMappingURL=.*$/m, '');
+  const workerBlob = new Blob([sanitizedWorkerCode], { type: 'text/javascript' });
+  maplibregl.setWorkerUrl(URL.createObjectURL(workerBlob));
 }
 
 export type BaseLayerMode = 'satellite' | 'street';
@@ -41,10 +54,13 @@ interface MapLibreMapProps {
   baseLayer: BaseLayerMode;
   viewMode3D: boolean;
   fitTrigger: number;
+  focusLoteTrigger?: number;
   userPosition: UserGpsPosition | null;
   guidedLoteNumber: string | null;
   centroLat?: number;
   centroLng?: number;
+  isFullscreen?: boolean;
+  ufRate?: number;
   onSelectLote: (numeroLote: string) => void;
 }
 
@@ -155,10 +171,13 @@ export function MapLibreMap({
   baseLayer,
   viewMode3D,
   fitTrigger,
+  focusLoteTrigger = 0,
   userPosition,
   guidedLoteNumber,
   centroLat,
   centroLng,
+  isFullscreen,
+  ufRate,
   onSelectLote,
 }: MapLibreMapProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -182,6 +201,7 @@ export function MapLibreMap({
     viewMode3D,
     userPosition,
     guidedLoteNumber,
+    ufRate,
   });
   latestPropsRef.current = {
     geojson,
@@ -193,6 +213,7 @@ export function MapLibreMap({
     viewMode3D,
     userPosition,
     guidedLoteNumber,
+    ufRate,
   };
 
   const applyBaseLayer = (map: maplibregl.Map, mode: BaseLayerMode) => {
@@ -257,6 +278,7 @@ export function MapLibreMap({
       selectedLoteNumber: currentSelected,
       statusFilter: currentStatus,
       tipoFilter: currentTipo,
+      ufRate: currentUfRate,
     } = latestPropsRef.current;
 
     const parcelasSrc = map.getSource('parcelas-src') as maplibregl.GeoJSONSource | undefined;
@@ -287,6 +309,7 @@ export function MapLibreMap({
     const normalizedSelected = currentSelected
       ? normalizeNumeroLote(currentSelected) || currentSelected
       : null;
+    const hasSelection = Boolean(normalizedSelected);
 
     for (const feature of filteredFeatures) {
       const rawNum = String(feature.properties?.numero_lote ?? '').trim();
@@ -295,7 +318,13 @@ export function MapLibreMap({
       const estado: EstadoLote = normalizeEstadoLote(lote?.estado ?? feature.properties?.estado);
       const colors = getEstadoColors(estado);
       const isSelected = Boolean(normalizedSelected && num === normalizedSelected);
-      const priceLabel = lote ? formatCLP(lote.precio_clp) : 'Consultar';
+      const selectionStyle = getPolygonSelectionStyle(isSelected, hasSelection, colors.stroke);
+      const effectiveClp = lote
+        ? lote.precio_modo_master === 'clp'
+          ? lote.precio_clp
+          : Math.round(lote.precio_uf * (currentUfRate || DEFAULT_UF_RATE))
+        : 0;
+      const priceLabel = lote ? formatCLP(effectiveClp) : 'Consultar';
 
       const iconId = `lot-label-${num}-${isSelected ? 'sel' : 'std'}`;
       if (!registeredIconsRef.current.has(iconId) && !map.hasImage(iconId)) {
@@ -315,10 +344,13 @@ export function MapLibreMap({
           numero_lote: num,
           estado,
           priceLabel,
+          isSelected: selectionStyle.isSelected,
+          isDimmed: selectionStyle.isDimmed,
           fillColor: colors.fill,
-          strokeColor: isSelected ? '#18181B' : colors.stroke,
-          fillOpacity: isSelected ? 0.56 : 0.36,
-          lineWidth: isSelected ? 3.5 : 2,
+          strokeColor: selectionStyle.strokeColor,
+          fillOpacity: selectionStyle.fillOpacity,
+          lineWidth: selectionStyle.lineWidth,
+          lineOpacity: selectionStyle.lineOpacity,
         },
       });
 
@@ -357,7 +389,7 @@ export function MapLibreMap({
         const targetBbox = computeBboxTuple(filteredFeatures) ?? allBbox;
         map.fitBounds(targetBbox, {
           padding: 45,
-          maxZoom: 18,
+          maxZoom: 17.2,
           duration: 800,
         });
       }
@@ -459,6 +491,7 @@ export function MapLibreMap({
       pitch: 0,
       bearing: 0,
       maxPitch: 80,
+      maxZoom: 17.2,
       dragRotate: false,
       touchPitch: false,
       attributionControl: { compact: true },
@@ -560,6 +593,38 @@ export function MapLibreMap({
             paint: {
               'line-color': ['get', 'strokeColor'],
               'line-width': ['get', 'lineWidth'],
+              'line-opacity': ['get', 'lineOpacity'],
+            },
+          },
+          {
+            id: 'parcelas-selected-glow-line',
+            type: 'line',
+            source: 'parcelas-src',
+            filter: ['==', ['get', 'isSelected'], true],
+            layout: {
+              'line-join': 'round',
+              'line-cap': 'round',
+            },
+            paint: {
+              'line-color': '#FFFFFF',
+              'line-width': 8,
+              'line-opacity': 0.92,
+              'line-blur': 1.5,
+            },
+          },
+          {
+            id: 'parcelas-selected-emerald-line',
+            type: 'line',
+            source: 'parcelas-src',
+            filter: ['==', ['get', 'isSelected'], true],
+            layout: {
+              'line-join': 'round',
+              'line-cap': 'round',
+            },
+            paint: {
+              'line-color': '#34D399',
+              'line-width': 4,
+              'line-opacity': 1,
             },
           },
           {
@@ -666,8 +731,12 @@ export function MapLibreMap({
       popup.remove();
     });
 
-    map.on('click', 'parcelas-fill', (e: maplibregl.MapLayerMouseEvent) => {
-      const feature = e.features?.[0];
+    map.on('click', (e: maplibregl.MapMouseEvent) => {
+      if (!styleLoadedRef.current) return;
+      const hits = map.queryRenderedFeatures(e.point, {
+        layers: ['parcelas-labels', 'parcelas-fill'],
+      });
+      const feature = hits[0];
       const num = String(feature?.properties?.numero_lote ?? '').trim();
       if (num) {
         onSelectRef.current(num);
@@ -685,7 +754,18 @@ export function MapLibreMap({
       popup.remove();
     });
 
+    let resizeObserver: ResizeObserver | null = null;
+    if (typeof ResizeObserver !== 'undefined' && containerRef.current) {
+      resizeObserver = new ResizeObserver(() => {
+        map.resize();
+      });
+      resizeObserver.observe(containerRef.current);
+    }
+
     return () => {
+      if (resizeObserver) {
+        resizeObserver.disconnect();
+      }
       popup.remove();
       popupRef.current = null;
       registeredIconsRef.current.clear();
@@ -709,12 +789,28 @@ export function MapLibreMap({
     applyViewMode3D(map, viewMode3D, true);
   }, [viewMode3D]);
 
+  // Resize MapLibre GL canvas whenever fullscreen toggles
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map) return;
+    const rafId = requestAnimationFrame(() => {
+      map.resize();
+    });
+    const timerId = window.setTimeout(() => {
+      map.resize();
+    }, 80);
+    return () => {
+      cancelAnimationFrame(rafId);
+      window.clearTimeout(timerId);
+    };
+  }, [isFullscreen]);
+
   // Update dynamic GeoJSON polygons & labels whenever parcels/filters/selection change
   useEffect(() => {
     const map = mapRef.current;
     if (!map) return;
     syncParcelsData(map);
-  }, [geojson, lotesMap, selectedLoteNumber, statusFilter, tipoFilter]);
+  }, [geojson, lotesMap, selectedLoteNumber, statusFilter, tipoFilter, ufRate]);
 
   // Update live GPS accuracy, marker, and guide line
   useEffect(() => {
@@ -737,11 +833,39 @@ export function MapLibreMap({
     if (bbox) {
       map.fitBounds(bbox, {
         padding: 45,
-        maxZoom: 18,
+        maxZoom: 17.2,
         duration: 800,
       });
     }
   }, [fitTrigger, geojson]);
+
+  // Smoothly focus camera on selected parcel polygon when triggered from fullscreen rail or table
+  useEffect(() => {
+    if (focusLoteTrigger === 0) return;
+    const map = mapRef.current;
+    if (!map || !styleLoadedRef.current) return;
+
+    const { selectedLoteNumber: targetNum, geojson: currentGeo } = latestPropsRef.current;
+    if (!targetNum) return;
+
+    const target = computeSelectedLoteCameraTarget(currentGeo, targetNum);
+    if (target) {
+      map.fitBounds(target.bounds, {
+        padding: 90,
+        maxZoom: 17.2,
+        duration: 850,
+      });
+      return;
+    }
+
+    if (typeof centroLng === 'number' && typeof centroLat === 'number') {
+      map.flyTo({
+        center: [centroLng, centroLat],
+        zoom: 17.2,
+        duration: 850,
+      });
+    }
+  }, [focusLoteTrigger, centroLat, centroLng]);
 
   return (
     <div className="amuley-map-container relative w-full h-full">

@@ -76,29 +76,29 @@ export function ContactSection({ lotes, preselectedLote, prefilledMessage, confi
   };
 
   return (
-    <section id="visita" className="py-14 lg:py-20 bg-white">
+    <section id="visita" className="scroll-mt-16 py-20 lg:py-24 bg-[#FAFAF9]">
       <div className="max-w-7xl mx-auto px-6">
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-14 items-start">
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-12 lg:gap-16 items-start">
           <div className="lg:col-span-5 space-y-4">
-            <p className="text-xs font-medium text-zinc-500">
+            <p className="text-[11px] uppercase tracking-wider font-medium text-stone-500">
               Visitas guiadas en terreno · Pichilemu
             </p>
-            <h2 className="font-display text-2xl lg:text-3xl font-bold tracking-tight text-zinc-900 text-balance">
+            <h2 className="font-display text-2xl lg:text-3xl font-bold tracking-tight text-stone-900 text-balance">
               {titulo}
             </h2>
-            <p className="text-base text-zinc-600 leading-relaxed">{descripcion}</p>
+            <p className="text-base text-stone-600 leading-relaxed">{descripcion}</p>
 
-            <div className="pt-4 space-y-2 text-sm text-zinc-700">
+            <div className="pt-4 space-y-2 text-sm text-stone-700">
               <p>
                 Correo directo:{' '}
                 <a
                   href={`mailto:${emailVal}`}
-                  className="font-medium text-zinc-900 underline underline-offset-4"
+                  className="font-medium text-stone-900 underline underline-offset-4"
                 >
                   {emailVal}
                 </a>
               </p>
-              <p className="text-zinc-500">
+              <p className="text-stone-500">
                 Atención de lunes a domingo previa coordinación horaria.
               </p>
             </div>
@@ -106,19 +106,19 @@ export function ContactSection({ lotes, preselectedLote, prefilledMessage, confi
 
           <div className="lg:col-span-7">
             {submitted ? (
-              <div className="rounded-xl border border-emerald-200 bg-emerald-50/60 p-8 space-y-3">
-                <div className="inline-flex items-center gap-2 text-emerald-900 font-display font-semibold text-lg">
-                  <CheckCircle2 className="w-5 h-5 text-emerald-700" aria-hidden="true" />
+              <div className="rounded-2xl border border-stone-200/70 bg-white p-8 space-y-3 shadow-[0_8px_30px_rgba(0,0,0,0.03)]">
+                <div className="inline-flex items-center gap-2 text-stone-900 font-display font-semibold text-lg">
+                  <CheckCircle2 className="w-5 h-5 text-[#2D6A4F]" aria-hidden="true" />
                   <span>Solicitud registrada correctamente</span>
                 </div>
-                <p className="text-sm text-zinc-700 leading-relaxed">
+                <p className="text-sm text-stone-600 leading-relaxed">
                   Hemos recibido tu interés por el Lote {numeroLote}. Te contactaremos a la
                   brevedad con la carpeta técnica y horarios disponibles para visitar terreno.
                 </p>
                 <button
                   type="button"
                   onClick={() => setSubmitted(false)}
-                  className="mt-2 text-xs font-medium text-emerald-900 underline underline-offset-4 cursor-pointer"
+                  className="mt-2 text-xs font-semibold text-[#2D6A4F] underline underline-offset-4 cursor-pointer"
                 >
                   Enviar otra consulta
                 </button>
@@ -126,13 +126,13 @@ export function ContactSection({ lotes, preselectedLote, prefilledMessage, confi
             ) : (
               <form
                 onSubmit={handleSubmit}
-                className="rounded-xl border border-zinc-200 bg-[#FAFAF9] p-6 lg:p-7 space-y-4"
+                className="rounded-2xl border border-stone-200/70 bg-white p-7 lg:p-8 space-y-5 shadow-[0_8px_30px_rgba(0,0,0,0.03)]"
               >
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   <div>
                     <label
                       htmlFor="visita-nombre"
-                      className="block text-xs font-medium text-zinc-700 mb-1.5"
+                      className="block text-[11px] uppercase tracking-wider font-medium text-stone-500 mb-1.5"
                     >
                       Nombre completo
                     </label>
@@ -143,14 +143,14 @@ export function ContactSection({ lotes, preselectedLote, prefilledMessage, confi
                       value={nombre}
                       onChange={(e) => setNombre(e.target.value)}
                       placeholder="Ej. Camila Fuentes"
-                      className="w-full px-3.5 py-2.5 text-sm bg-white border border-zinc-300 rounded-lg text-zinc-900 placeholder:text-zinc-400 focus:outline-none focus:ring-2 focus:ring-emerald-800/30 focus:border-emerald-800"
+                      className="w-full px-3.5 py-2.5 text-sm bg-stone-50/70 border border-stone-200/80 rounded-xl text-stone-900 placeholder:text-stone-400 focus:outline-none focus:ring-2 focus:ring-[#2D6A4F]/25 focus:border-[#2D6A4F]"
                     />
                   </div>
 
                   <div>
                     <label
                       htmlFor="visita-telefono"
-                      className="block text-xs font-medium text-zinc-700 mb-1.5"
+                      className="block text-[11px] uppercase tracking-wider font-medium text-stone-500 mb-1.5"
                     >
                       Teléfono o WhatsApp
                     </label>
@@ -161,14 +161,14 @@ export function ContactSection({ lotes, preselectedLote, prefilledMessage, confi
                       value={telefono}
                       onChange={(e) => setTelefono(e.target.value)}
                       placeholder="+56 9 8765 4321"
-                      className="w-full px-3.5 py-2.5 text-sm bg-white border border-zinc-300 rounded-lg text-zinc-900 placeholder:text-zinc-400 focus:outline-none focus:ring-2 focus:ring-emerald-800/30 focus:border-emerald-800"
+                      className="w-full px-3.5 py-2.5 text-sm bg-stone-50/70 border border-stone-200/80 rounded-xl text-stone-900 placeholder:text-stone-400 focus:outline-none focus:ring-2 focus:ring-[#2D6A4F]/25 focus:border-[#2D6A4F]"
                     />
                   </div>
 
                   <div>
                     <label
                       htmlFor="visita-email"
-                      className="block text-xs font-medium text-zinc-700 mb-1.5"
+                      className="block text-[11px] uppercase tracking-wider font-medium text-stone-500 mb-1.5"
                     >
                       Correo electrónico
                     </label>
@@ -179,14 +179,14 @@ export function ContactSection({ lotes, preselectedLote, prefilledMessage, confi
                       value={email}
                       onChange={(e) => setEmail(e.target.value)}
                       placeholder="nombre@correo.cl"
-                      className="w-full px-3.5 py-2.5 text-sm bg-white border border-zinc-300 rounded-lg text-zinc-900 placeholder:text-zinc-400 focus:outline-none focus:ring-2 focus:ring-emerald-800/30 focus:border-emerald-800"
+                      className="w-full px-3.5 py-2.5 text-sm bg-stone-50/70 border border-stone-200/80 rounded-xl text-stone-900 placeholder:text-stone-400 focus:outline-none focus:ring-2 focus:ring-[#2D6A4F]/25 focus:border-[#2D6A4F]"
                     />
                   </div>
 
                   <div>
                     <label
                       htmlFor="visita-lote"
-                      className="block text-xs font-medium text-zinc-700 mb-1.5"
+                      className="block text-[11px] uppercase tracking-wider font-medium text-stone-500 mb-1.5"
                     >
                       Parcela de interés
                     </label>
@@ -194,7 +194,7 @@ export function ContactSection({ lotes, preselectedLote, prefilledMessage, confi
                       id="visita-lote"
                       value={numeroLote}
                       onChange={(e) => setNumeroLote(e.target.value)}
-                      className="w-full px-3.5 py-2.5 text-sm bg-white border border-zinc-300 rounded-lg text-zinc-900 focus:outline-none focus:ring-2 focus:ring-emerald-800/30 focus:border-emerald-800"
+                      className="w-full px-3.5 py-2.5 text-sm bg-stone-50/70 border border-stone-200/80 rounded-xl text-stone-900 focus:outline-none focus:ring-2 focus:ring-[#2D6A4F]/25 focus:border-[#2D6A4F]"
                     >
                       {lotes.map((l) => (
                         <option key={l.numero_lote} value={l.numero_lote}>
@@ -209,7 +209,7 @@ export function ContactSection({ lotes, preselectedLote, prefilledMessage, confi
                 <div>
                   <label
                     htmlFor="visita-mensaje"
-                    className="block text-xs font-medium text-zinc-700 mb-1.5"
+                    className="block text-[11px] uppercase tracking-wider font-medium text-stone-500 mb-1.5"
                   >
                     Comentarios o fecha estimada de visita
                   </label>
@@ -219,7 +219,7 @@ export function ContactSection({ lotes, preselectedLote, prefilledMessage, confi
                     value={mensaje}
                     onChange={(e) => setMensaje(e.target.value)}
                     placeholder="Indícanos si prefieres visita presencial en terreno o envío de antecedentes legales..."
-                    className="w-full px-3.5 py-2.5 text-sm bg-white border border-zinc-300 rounded-lg text-zinc-900 placeholder:text-zinc-400 focus:outline-none focus:ring-2 focus:ring-emerald-800/30 focus:border-emerald-800"
+                    className="w-full px-3.5 py-2.5 text-sm bg-stone-50/70 border border-stone-200/80 rounded-xl text-stone-900 placeholder:text-stone-400 focus:outline-none focus:ring-2 focus:ring-[#2D6A4F]/25 focus:border-[#2D6A4F]"
                   />
                 </div>
 
@@ -228,7 +228,7 @@ export function ContactSection({ lotes, preselectedLote, prefilledMessage, confi
                 <button
                   type="submit"
                   disabled={submitting}
-                  className="inline-flex items-center gap-2 px-5 py-2.5 text-sm font-medium text-white bg-[#14532D] hover:bg-[#166534] disabled:opacity-60 rounded-lg transition-colors cursor-pointer"
+                  className="inline-flex items-center gap-2 px-5 py-3 text-sm font-semibold text-white bg-[#2D6A4F] hover:bg-[#1B4332] disabled:opacity-60 rounded-xl transition-colors cursor-pointer shadow-xs"
                 >
                   <Send className="w-4 h-4" aria-hidden="true" />
                   <span>{submitting ? 'Enviando solicitud...' : 'Solicitar Visita y Ficha'}</span>

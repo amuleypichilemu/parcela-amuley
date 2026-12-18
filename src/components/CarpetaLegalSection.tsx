@@ -80,19 +80,19 @@ export function CarpetaLegalSection({
   return (
     <section
       id="carpeta-legal"
-      className="py-14 lg:py-20 bg-white border-b border-zinc-200"
+      className="scroll-mt-16 py-20 lg:py-24 bg-white border-b border-stone-200/70"
     >
-      <div className="max-w-7xl mx-auto px-6 space-y-10">
+      <div className="max-w-7xl mx-auto px-6 space-y-12">
         <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
           <div className="space-y-2 max-w-2xl">
-            <p className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#2D6A4F]">
-              <Scale className="w-4 h-4" aria-hidden="true" />
+            <p className="inline-flex items-center gap-1.5 text-[11px] uppercase tracking-wider font-medium text-stone-500">
+              <Scale className="w-3.5 h-3.5" aria-hidden="true" />
               <span>Transparencia Jurídica · DL 3.516</span>
             </p>
-            <h2 className="font-display text-2xl lg:text-3xl font-bold tracking-tight text-zinc-900">
+            <h2 className="font-display text-2xl lg:text-3xl font-bold tracking-tight text-stone-900">
               Carpeta Legal y Respaldo Jurídico
             </h2>
-            <p className="text-sm text-zinc-600 leading-relaxed">
+            <p className="text-sm text-stone-600 leading-relaxed">
               Revisa o comparte directamente con tu abogado o notaría los 7 antecedentes legales del
               proyecto: dominio vigente, ausencia de gravámenes, subdivisión SAG, roles SII y
               servidumbres de tránsito.
@@ -100,8 +100,8 @@ export function CarpetaLegalSection({
           </div>
 
           <div className="flex flex-wrap items-center gap-3 self-start md:self-auto">
-            <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-50 border border-emerald-200 text-xs font-semibold text-[#2D6A4F] font-mono-nums">
-              <ShieldCheck className="w-4 h-4" aria-hidden="true" />
+            <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-stone-50/90 border border-stone-200/70 text-xs font-medium text-stone-700 font-mono-nums tabular-nums">
+              <ShieldCheck className="w-3.5 h-3.5 text-stone-600" aria-hidden="true" />
               <span>
                 {loadedCount} de {LEGAL_DOC_SLOTS.length} documentos en línea
               </span>
@@ -116,7 +116,7 @@ export function CarpetaLegalSection({
           </div>
         </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
           {LEGAL_DOC_SLOTS.map((slot) => {
             const doc = docsBySlot.get(slot.id);
             const validity = getLegalDocValidityStatus(doc, slot);
@@ -125,40 +125,40 @@ export function CarpetaLegalSection({
             const statusBadge = !hasFile
               ? {
                   label: slot.optional ? 'Opcional (crédito hipotecario)' : 'Disponible a solicitud',
-                  classes: 'bg-zinc-100 text-zinc-600 border-zinc-200',
+                  classes: 'bg-stone-100 text-stone-600 border-stone-200/70',
                 }
               : validity.state === 'expired'
               ? {
                   label: 'En actualización CBR',
-                  classes: 'bg-amber-50 text-amber-800 border-amber-200',
+                  classes: 'bg-amber-50/90 text-amber-800 border-amber-200/70',
                 }
               : validity.state === 'expiring_soon'
               ? {
                   label: `Vigente · ${validity.daysRemaining}d restantes`,
-                  classes: 'bg-amber-50 text-amber-800 border-amber-200',
+                  classes: 'bg-amber-50/90 text-amber-800 border-amber-200/70',
                 }
               : validity.state === 'valid'
               ? {
                   label: validity.badgeLabel,
-                  classes: 'bg-emerald-50 text-[#2D6A4F] border-emerald-200',
+                  classes: 'bg-stone-100 text-[#2D6A4F] border-stone-200/80',
                 }
               : {
                   label: slot.validityLabel,
-                  classes: 'bg-emerald-50 text-[#2D6A4F] border-emerald-200',
+                  classes: 'bg-stone-100 text-[#2D6A4F] border-stone-200/80',
                 };
 
             return (
               <article
                 key={slot.id}
-                className="rounded-xl border border-zinc-200 bg-[#F8F9FA] p-5 flex flex-col justify-between gap-4 hover:border-zinc-300 transition-colors"
+                className="rounded-2xl border border-stone-200/70 bg-stone-50/70 p-6 flex flex-col justify-between gap-4 hover:border-stone-300/80 transition-colors shadow-[0_2px_12px_rgba(0,0,0,0.02)]"
               >
-                <div className="space-y-2.5">
+                <div className="space-y-3">
                   <div className="flex items-start justify-between gap-2">
-                    <span className="font-mono-nums text-xs font-bold text-[#2D6A4F]">
+                    <span className="font-mono-nums tabular-nums text-xs font-semibold text-stone-400">
                       0{slot.order}.
                     </span>
                     <span
-                      className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md border text-[11px] font-semibold ${statusBadge.classes}`}
+                      className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full border text-[11px] font-medium ${statusBadge.classes}`}
                     >
                       {hasFile ? (
                         <CheckCircle2 className="w-3 h-3 shrink-0" aria-hidden="true" />
@@ -170,17 +170,17 @@ export function CarpetaLegalSection({
                   </div>
 
                   <div className="space-y-1">
-                    <h3 className="font-display text-base font-bold text-zinc-900 leading-snug">
+                    <h3 className="font-display text-base font-semibold text-stone-900 leading-snug">
                       {slot.title}
                     </h3>
-                    <p className="text-[11px] font-medium text-zinc-500">{slot.authority}</p>
+                    <p className="text-[11px] font-medium text-stone-500">{slot.authority}</p>
                   </div>
 
-                  <p className="text-xs text-zinc-600 leading-relaxed">{slot.description}</p>
+                  <p className="text-xs text-stone-600 leading-relaxed">{slot.description}</p>
                 </div>
 
-                <div className="pt-3 border-t border-zinc-200/80 flex items-center justify-between gap-3">
-                  <div className="text-[11px] text-zinc-500 font-mono-nums min-w-0">
+                <div className="pt-3 border-t border-stone-200/70 flex items-center justify-between gap-3">
+                  <div className="text-[11px] text-stone-500 font-mono-nums tabular-nums min-w-0">
                     {hasFile && doc?.fecha_emision ? (
                       <span>Emitido: {formatYmdSpanish(doc.fecha_emision)}</span>
                     ) : (
@@ -192,7 +192,7 @@ export function CarpetaLegalSection({
                     <button
                       type="button"
                       onClick={() => handleTriggerAction(slot.id, doc.archivo_url)}
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white bg-[#2D6A4F] hover:bg-[#1B4332] rounded-lg transition-colors shrink-0 cursor-pointer"
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white bg-[#2D6A4F] hover:bg-[#1B4332] rounded-xl transition-colors shrink-0 cursor-pointer"
                     >
                       <FileText className="w-3.5 h-3.5" aria-hidden="true" />
                       <span>Ver PDF</span>

@@ -28,24 +28,24 @@ export function EntornoFilterStrip({
   return (
     <section
       aria-label="Filtros rápidos por tipo de parcela"
-      className="py-10 bg-white border-b border-zinc-200"
+      className="py-20 bg-white border-b border-stone-200/70"
     >
       <div className="max-w-7xl mx-auto px-6">
-        <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3 mb-6">
+        <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 mb-8">
           <div>
-            <p className="text-xs font-medium text-zinc-500">
+            <p className="text-[11px] uppercase tracking-wider font-medium text-stone-500">
               Filtro dinámico según topografía del proyecto
             </p>
-            <h2 className="font-display text-xl lg:text-2xl font-bold tracking-tight text-zinc-900 mt-0.5">
+            <h2 className="font-display text-2xl lg:text-3xl font-bold tracking-tight text-stone-900 mt-1">
               Elige tu entorno
             </h2>
           </div>
-          <p className="text-xs text-zinc-500">
+          <p className="text-xs text-stone-500">
             Categorías reales generadas desde inventario para filtrar polígonos y valores
           </p>
         </div>
 
-        <div className={`grid ${gridColsClass} gap-4`}>
+        <div className={`grid ${gridColsClass} gap-5`}>
           {options.map((option) => {
             const isActive =
               normalizedSelected === normalizeEntornoLabel(option.id).toLowerCase();
@@ -55,10 +55,10 @@ export function EntornoFilterStrip({
                 key={option.id}
                 type="button"
                 onClick={() => onSelectTipo(option.id)}
-                className={`text-left p-4 rounded-xl border transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2D6A4F] ${
+                className={`text-left p-5 rounded-2xl border transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2D6A4F] ${
                   isActive
-                    ? 'bg-[#2D6A4F] border-[#1B4332] text-white'
-                    : 'bg-[#F8F9FA] border-zinc-200 text-zinc-900 hover:bg-white hover:border-zinc-300'
+                    ? 'bg-stone-900 border-stone-900 text-white shadow-md'
+                    : 'bg-stone-50/70 border-stone-200/70 text-stone-900 hover:bg-white hover:border-stone-300 shadow-[0_2px_12px_rgba(0,0,0,0.02)]'
                 }`}
               >
                 <div className="flex items-baseline justify-between gap-2">
@@ -66,8 +66,8 @@ export function EntornoFilterStrip({
                     {option.label}
                   </span>
                   <span
-                    className={`font-mono-nums text-xs font-semibold shrink-0 ${
-                      isActive ? 'text-emerald-100' : 'text-[#2D6A4F]'
+                    className={`font-mono-nums tabular-nums text-xs font-semibold shrink-0 ${
+                      isActive ? 'text-stone-300' : 'text-stone-700'
                     }`}
                   >
                     {option.disponibles}{' '}
@@ -76,14 +76,14 @@ export function EntornoFilterStrip({
                 </div>
                 <p
                   className={`text-xs mt-1.5 ${
-                    isActive ? 'text-white/85' : 'text-zinc-600'
+                    isActive ? 'text-stone-300' : 'text-stone-600'
                   }`}
                 >
                   {option.sublabel}
                 </p>
                 <p
-                  className={`text-[11px] font-mono-nums mt-2 ${
-                    isActive ? 'text-white/75' : 'text-zinc-500'
+                  className={`text-[11px] font-mono-nums tabular-nums mt-2.5 ${
+                    isActive ? 'text-stone-400' : 'text-stone-500'
                   }`}
                 >
                   {option.total} {option.total === 1 ? 'parcela' : 'parcelas'} en grupo

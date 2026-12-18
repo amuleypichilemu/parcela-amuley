@@ -11,16 +11,19 @@ import { ContactSection } from './components/ContactSection';
 import { CotizacionPdfModal } from './components/CotizacionPdfModal';
 import { EntornoFilterStrip } from './components/EntornoFilterStrip';
 import { EquipoAdminView } from './components/EquipoAdminView';
+import { FullscreenLotRail } from './components/FullscreenLotRail';
 import { HeroSection } from './components/HeroSection';
 import { MapLibreMap, type BaseLayerMode, type UserGpsPosition } from './components/MapLibreMap';
 import { LocationSection } from './components/LocationSection';
 import { LogoDownloadModal } from './components/LogoDownloadModal';
+import { OfflineFieldModal } from './components/OfflineFieldModal';
 import { ParcelTableSection } from './components/ParcelTableSection';
+import { ParcelMapPopup } from './components/ParcelMapPopup';
 import { QuickGuideModal } from './components/QuickGuideModal';
-import { SidebarInspector } from './components/SidebarInspector';
 import { TopMarqueeStrip } from './components/TopMarqueeStrip';
 import { Visor360Modal } from './components/Visor360Modal';
 import { WhatsAppLeadModal } from './components/WhatsAppLeadModal';
+import { useOnlineStatus } from './hooks/usePWAInstall';
 import {
   FALLBACK_AVANCES,
   FALLBACK_CONFIG,
@@ -39,6 +42,7 @@ import type {
 } from './types/parcela';
 import { evaluarPosicionEnLoteo } from './utils/herramientas';
 import {
+  computeFeatureCentroid,
   DEFAULT_DOLAR_RATE,
   DEFAULT_UF_RATE,
   formatIndicatorDate,
@@ -46,6 +50,11 @@ import {
   normalizeNumeroLote,
 } from './utils/formatters';
 import { downloadAmuleyEps, downloadAmuleySvg } from './utils/logoExport';
+import {
+  readOfflineProyectoCache,
+  saveOfflineProyectoCache,
+  type OfflineTilePackMeta,
+} from './utils/offlinePack';
 import { matchesTipoParcela } from './utils/parcelFilters';
 import { captureReferralFromUrl } from './utils/referral';
 
@@ -134,7 +143,46 @@ export default function App() {
   const [logoModalOpen, setLogoModalOpen] = useState(false);
   const [quickGuideOpen, setQuickGuideOpen] = useState(false);
   const [adminAuthModalOpen, setAdminAuthModalOpen] = useState(false);
+  const [offlineModalOpen, setOfflineModalOpen] = useState(false);
+  const [mapPopupOpen, setMapPopupOpen] = useState(false);
+  const [isMapFullscreen, setIsMapFullscreen] = useState(false);
+  const [focusLoteTrigger, setFocusLoteTrigger] = useState(0);
   const logoClicksRef = useRef<number[]>([]);
+
+  // Offline / PWA persistence state
+  const isOnline = useOnlineStatus();
+  const [usingOfflineCache, setUsingOfflineCache] = useState(false);
+  const [offlineLastSavedAt, setOfflineLastSavedAt] = useState<string | null>(
+    () => readOfflineProyectoCache()?.savedAt ?? null
+  );
+  const [offlineTilePack, setOfflineTilePack] = useState<OfflineTilePackMeta | null>(
+    () => readOfflineProyectoCache()?.tilePack ?? null
+  );
+
+  const hydrateFromOfflineCache = useCallback((): boolean => {
+    const cached = readOfflineProyectoCache();
+    if (!cached) return false;
+    const normLotes = normalizeLotesList(cached.proyecto.lotes);
+    const normGeo = normalizeGeoJsonCollection(cached.proyecto.geojson);
+    setConfig(cached.proyecto.config);
+    setLotes(normLotes);
+    setAvances(cached.proyecto.avances);
+    setDocumentosLegales(cached.proyecto.documentos_legales || []);
+    setGeojson(normGeo);
+    if (cached.indicadores?.uf && cached.indicadores?.dolar) {
+      setIndicators(cached.indicadores);
+    }
+    if (normLotes.length > 0) {
+      setSelectedLoteNumber((prev) =>
+        prev && normLotes.some((l) => l.numero_lote === prev) ? prev : normLotes[0].numero_lote
+      );
+    }
+    document.title = `${cached.proyecto.config.brand_name} | Plano Interactivo`;
+    setOfflineLastSavedAt(cached.savedAt);
+    setOfflineTilePack(cached.tilePack ?? null);
+    setUsingOfflineCache(true);
+    return true;
+  }, []);
 
   const loadFallbackData = useCallback(async () => {
     let geo: ParcelaFeatureCollection = FALLBACK_GEOJSON;
@@ -158,6 +206,16 @@ export default function App() {
   const fetchAllData = useCallback(async () => {
     setLoading(true);
     setError(null);
+
+    if (typeof navigator !== 'undefined' && !navigator.onLine) {
+      const hydrated = hydrateFromOfflineCache();
+      if (!hydrated) {
+        await loadFallbackData();
+      }
+      setLoading(false);
+      return;
+    }
+
     try {
       const res = await fetch('/api/proyecto', { cache: 'no-store' });
       if (!res.ok) {
@@ -196,12 +254,29 @@ export default function App() {
         }
       }
 
+      const normalizedGeo = normalizeGeoJsonCollection(nextGeo ?? FALLBACK_GEOJSON);
+
       setConfig(nextConfig);
       setLotes(nextLotes);
       setAvances(nextAvances);
       setDocumentosLegales(nextDocsLegales);
-      setGeojson(normalizeGeoJsonCollection(nextGeo ?? FALLBACK_GEOJSON));
+      setGeojson(normalizedGeo);
+      setUsingOfflineCache(false);
       document.title = `${nextConfig.brand_name} | Plano Interactivo`;
+
+      const savedSnapshot = saveOfflineProyectoCache({
+        proyecto: {
+          config: nextConfig,
+          lotes: nextLotes,
+          avances: nextAvances,
+          documentos_legales: nextDocsLegales,
+          geojson: normalizedGeo,
+        },
+      });
+      if (savedSnapshot) {
+        setOfflineLastSavedAt(savedSnapshot.savedAt);
+        setOfflineTilePack(savedSnapshot.tilePack ?? null);
+      }
 
       if (nextLotes.length > 0) {
         setSelectedLoteNumber((prev) =>
@@ -211,23 +286,45 @@ export default function App() {
         );
       }
     } catch {
-      await loadFallbackData();
+      const hydrated = hydrateFromOfflineCache();
+      if (!hydrated) {
+        await loadFallbackData();
+      }
     } finally {
       setLoading(false);
     }
-  }, [loadFallbackData]);
+  }, [hydrateFromOfflineCache, loadFallbackData]);
 
   useEffect(() => {
     captureReferralFromUrl();
     fetchAllData();
+
+    if (typeof navigator !== 'undefined' && !navigator.onLine) {
+      const cached = readOfflineProyectoCache();
+      if (cached?.indicadores?.uf && cached?.indicadores?.dolar) {
+        setIndicators(cached.indicadores);
+      }
+      return;
+    }
+
     fetch('/api/indicadores', { cache: 'no-store' })
-      .then((r) => r.json())
+      .then((r) => {
+        if (!r.ok) throw new Error('HTTP error');
+        return r.json();
+      })
       .then((data: any) => {
         if (data && data.uf && data.dolar) {
-          setIndicators({ uf: data.uf, dolar: data.dolar, fuente: data.fuente });
+          const nextInd = { uf: data.uf, dolar: data.dolar, fuente: data.fuente };
+          setIndicators(nextInd);
+          saveOfflineProyectoCache({ indicadores: nextInd });
         }
       })
-      .catch(() => {});
+      .catch(() => {
+        const cached = readOfflineProyectoCache();
+        if (cached?.indicadores?.uf && cached?.indicadores?.dolar) {
+          setIndicators(cached.indicadores);
+        }
+      });
   }, [fetchAllData]);
 
   const ufRate = indicators?.uf?.valor ?? DEFAULT_UF_RATE;
@@ -242,6 +339,44 @@ export default function App() {
       }
     };
   }, []);
+
+  // Cerrar pop-up de mapa o salir de pantalla completa con tecla Escape
+  useEffect(() => {
+    if (!mapPopupOpen && !isMapFullscreen) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      if (
+        comparadorOpen ||
+        cotizacionModalOpen ||
+        whatsappModalOpen ||
+        modal360Open ||
+        logoModalOpen ||
+        quickGuideOpen ||
+        adminAuthModalOpen ||
+        offlineModalOpen
+      ) {
+        return;
+      }
+      if (mapPopupOpen) {
+        setMapPopupOpen(false);
+      } else if (isMapFullscreen) {
+        setIsMapFullscreen(false);
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [
+    mapPopupOpen,
+    isMapFullscreen,
+    comparadorOpen,
+    cotizacionModalOpen,
+    whatsappModalOpen,
+    modal360Open,
+    logoModalOpen,
+    quickGuideOpen,
+    adminAuthModalOpen,
+    offlineModalOpen,
+  ]);
 
   const stopGps = () => {
     if (watchIdRef.current !== null && navigator.geolocation) {
@@ -289,11 +424,12 @@ export default function App() {
   };
 
   const handleSimulateFieldGps = () => {
+    const firstCenter = computeFeatureCentroid(geojson?.features[0]);
     setGpsActive(true);
     setGpsError(null);
     setUserPosition({
-      lat: -34.41505,
-      lng: -71.98695,
+      lat: firstCenter?.[0] ?? -34.41485,
+      lng: firstCenter?.[1] ?? -71.986,
       accuracy: 6,
       simulated: true,
     });
@@ -317,6 +453,21 @@ export default function App() {
       setSelectedLoteNumber(firstMatch.numero_lote);
     }
     setFitTrigger((c) => c + 1);
+  };
+
+  const handleSelectLotFromRail = (numeroLote: string) => {
+    const targetLote = lotesMap.get(numeroLote);
+    if (targetLote) {
+      if (statusFilter !== 'Todos' && normalizeEstadoLote(targetLote.estado) !== statusFilter) {
+        setStatusFilter('Todos');
+      }
+      if (activeTipoFilter !== 'Todas' && !matchesTipoParcela(targetLote, activeTipoFilter)) {
+        setTipoFilter('Todas');
+      }
+    }
+    setSelectedLoteNumber(numeroLote);
+    setMapPopupOpen(true);
+    setFocusLoteTrigger((c) => c + 1);
   };
 
   const lotesMap = useMemo(
@@ -712,57 +863,61 @@ export default function App() {
   }
 
   return (
-    <div className="min-h-screen flex flex-col bg-[#F8F9FA] text-zinc-900">
+    <div className="min-h-screen flex flex-col bg-[#FAFAF9] text-stone-900">
       <TopMarqueeStrip text={config.marquee_text} />
 
-      <header className="sticky top-0 z-[1000] bg-[#2D6A4F] text-white border-b border-[#1B4332]">
-        <div className="max-w-full mx-auto px-5 h-16 flex items-center justify-between gap-8">
-          <div className="inline-flex items-center gap-3 shrink-0">
+      <header className="sticky top-3 z-40 w-[calc(100%-1rem)] sm:w-[calc(100%-2rem)] max-w-6xl mx-auto mt-3 rounded-full backdrop-blur-xl bg-white/85 border border-white/60 shadow-lg text-stone-900">
+        <div className="px-3.5 sm:px-6 h-14 sm:h-16 flex items-center justify-between gap-2 sm:gap-4">
+          <div className="inline-flex items-center gap-1.5 sm:gap-3 shrink-0">
             <span
               onClick={handleLogoTripleClick}
               className="inline-flex items-center justify-center shrink-0 select-none cursor-default"
             >
-              <AmuleyLogo className="w-[46px] h-[46px] shrink-0" alt={config.brand_name} />
+              <AmuleyLogo
+                className="w-[30px] h-[30px] sm:w-[38px] sm:h-[38px] shrink-0"
+                alt={config.brand_name}
+              />
             </span>
             <a
               href="#plano"
-              className="font-display text-base sm:text-lg font-bold tracking-tight text-white whitespace-nowrap shrink-0"
+              className="font-display text-sm sm:text-base lg:text-lg font-bold tracking-tight text-stone-900 whitespace-nowrap shrink-0"
             >
-              {config.brand_name}
+              <span className="hidden sm:inline">{config.brand_name}</span>
+              <span className="sm:hidden">Amuley</span>
             </a>
           </div>
 
           <nav
             aria-label="Navegación principal"
-            className="hidden md:flex items-center gap-6 text-sm font-medium text-white/90"
+            className="hidden md:flex items-center gap-5 lg:gap-7 text-sm font-medium text-stone-600"
           >
             <a
               href="#plano"
-              className="hover:text-white hover:underline underline-offset-4 whitespace-nowrap shrink-0"
+              className="hover:text-stone-900 hover:underline underline-offset-4 whitespace-nowrap shrink-0"
             >
               Plano
             </a>
             <a
               href="#parcelas"
-              className="hover:text-white hover:underline underline-offset-4 whitespace-nowrap shrink-0"
+              className="hover:text-stone-900 hover:underline underline-offset-4 whitespace-nowrap shrink-0"
             >
               Valores
             </a>
             <a
               href="#avances"
-              className="hover:text-white hover:underline underline-offset-4 whitespace-nowrap shrink-0"
+              className="hover:text-stone-900 hover:underline underline-offset-4 whitespace-nowrap shrink-0"
             >
               Avances
             </a>
             <a
               href="#confianza"
-              className="hover:text-white hover:underline underline-offset-4 whitespace-nowrap shrink-0"
+              className="hover:text-stone-900 hover:underline underline-offset-4 whitespace-nowrap shrink-0"
             >
               Respaldo
             </a>
           </nav>
 
-          <div className="flex items-center gap-3 shrink-0">
+          <div className="flex items-center gap-1.5 sm:gap-2.5 shrink-0">
             {indicators && (
               <div
                 title={
@@ -770,19 +925,25 @@ export default function App() {
                     ? `Fuente: ${indicators.fuente}${indicatorsDateLabel ? ` · Fecha: ${indicatorsDateLabel}` : ''}`
                     : undefined
                 }
-                className="hidden lg:flex items-center gap-2.5 text-xs bg-white/10 px-3 py-1.5 rounded-lg border border-white/15"
+                className="hidden xl:flex items-center gap-2.5 text-xs text-stone-500 px-2 py-1"
               >
                 <span>
-                  UF: <strong className="font-mono-nums">${indicators.uf.valor.toLocaleString('es-CL')}</strong>
+                  UF:{' '}
+                  <strong className="font-mono-nums tabular-nums text-stone-800">
+                    ${indicators.uf.valor.toLocaleString('es-CL')}
+                  </strong>
                 </span>
-                <span className="text-white/40">|</span>
+                <span className="text-stone-300">|</span>
                 <span>
-                  USD: <strong className="font-mono-nums">${indicators.dolar.valor.toLocaleString('es-CL')}</strong>
+                  USD:{' '}
+                  <strong className="font-mono-nums tabular-nums text-stone-800">
+                    ${indicators.dolar.valor.toLocaleString('es-CL')}
+                  </strong>
                 </span>
                 {indicatorsDateLabel && (
                   <>
-                    <span className="text-white/40">|</span>
-                    <span className="text-[11px] text-white/80 font-mono-nums">
+                    <span className="text-stone-300">|</span>
+                    <span className="text-[11px] text-stone-400 font-mono-nums tabular-nums">
                       {indicatorsDateLabel}
                     </span>
                   </>
@@ -792,25 +953,58 @@ export default function App() {
             <button
               type="button"
               onClick={() => setQuickGuideOpen(true)}
-              className="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 text-xs font-medium bg-white/10 hover:bg-white/20 text-white/95 border border-white/20 rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              title="Guía rápida de uso"
+              className="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 text-[11px] sm:text-xs font-medium bg-stone-100/90 hover:bg-stone-200/80 text-stone-700 border border-stone-200/70 rounded-full transition-all duration-200 hover:scale-[1.03] active:scale-[0.96] whitespace-nowrap shrink-0 cursor-pointer"
             >
-              <span>❓ Guía Rápida</span>
+              <span className="hidden sm:inline">❓ Guía Rápida</span>
+              <span className="sm:hidden">❓</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setOfflineModalOpen(true)}
+              data-testid="open-offline-modal-btn"
+              className="relative inline-flex items-center gap-1.5 px-2.5 sm:px-3.5 py-1.5 text-[11px] sm:text-xs font-medium bg-stone-900 hover:bg-stone-800 text-white rounded-full transition-all duration-200 hover:scale-[1.03] active:scale-[0.96] whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              <span className="hidden sm:inline">📥 Modo Terreno Offline</span>
+              <span className="sm:hidden">📥 Offline</span>
+              {offlineTilePack && (
+                <span
+                  className="w-2 h-2 rounded-full bg-emerald-400 shrink-0"
+                  title="Paquete offline guardado en el dispositivo"
+                  aria-hidden="true"
+                />
+              )}
             </button>
             <button
               type="button"
               onClick={handleToggleGps}
-              className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+              className={`inline-flex items-center gap-1.5 px-2.5 sm:px-3.5 py-1.5 text-[11px] sm:text-xs font-semibold rounded-full transition-all duration-200 hover:scale-[1.03] active:scale-[0.96] whitespace-nowrap shrink-0 cursor-pointer ${
                 gpsActive
-                  ? 'bg-white text-[#1B4332]'
-                  : 'bg-white/20 hover:bg-white/30 text-white'
+                  ? 'bg-stone-900 text-white'
+                  : 'bg-[#2D6A4F] hover:bg-[#1B4332] text-white'
               }`}
             >
-              <LocateFixed className="w-3.5 h-3.5" aria-hidden="true" />
-              <span>{gpsActive ? 'GPS Activo' : 'Mi GPS en terreno'}</span>
+              <LocateFixed className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+              <span className="hidden sm:inline">
+                {gpsActive ? 'GPS Activo' : 'Mi GPS en terreno'}
+              </span>
+              <span className="sm:hidden">{gpsActive ? 'GPS' : 'Mi GPS'}</span>
             </button>
           </div>
         </div>
       </header>
+
+      {(!isOnline || usingOfflineCache) && (
+        <div
+          role="status"
+          data-testid="offline-mode-capsule"
+          className="fixed top-[84px] left-1/2 -translate-x-1/2 z-40 max-w-[calc(100%-24px)] pointer-events-none"
+        >
+          <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full backdrop-blur-md bg-stone-900/88 text-stone-100 border border-white/15 shadow-lg text-xs font-medium whitespace-nowrap">
+            <span>📡 Modo Sin Señal (Datos guardados en dispositivo)</span>
+          </div>
+        </div>
+      )}
 
       <main className="flex-1">
         <HeroSection
@@ -828,143 +1022,240 @@ export default function App() {
 
         <section
           id="plano"
-          className="grid grid-cols-1 lg:grid-cols-[1fr_410px] lg:h-[calc(100vh-64px)] border-b border-zinc-200"
+          className="scroll-mt-16 py-12 lg:py-20 bg-[#FAFAF9] border-b border-stone-200/70"
         >
-          <div className="relative h-[54vh] lg:h-full w-full bg-zinc-200">
-            {loading && !geojson ? (
-              <div className="w-full h-full flex items-center justify-center text-sm text-zinc-600">
-                Cargando plano satelital y polígonos...
-              </div>
-            ) : (
-              <MapLibreMap
-                geojson={geojson}
-                lotesMap={lotesMap}
-                selectedLoteNumber={selectedLoteNumber}
-                statusFilter={statusFilter}
-                tipoFilter={activeTipoFilter}
-                baseLayer={baseLayer}
-                viewMode3D={viewMode3D}
-                fitTrigger={fitTrigger}
-                userPosition={userPosition}
-                guidedLoteNumber={guidedLoteNumber}
-                centroLat={config.centro_lat}
-                centroLng={config.centro_lng}
-                onSelectLote={(num) => setSelectedLoteNumber(num)}
-              />
-            )}
+          <div className="max-w-[1440px] mx-auto px-4 sm:px-6 lg:px-8">
+            <div
+              className={
+                isMapFullscreen
+                  ? 'fixed inset-0 z-50 w-screen h-screen rounded-none bg-stone-200'
+                  : 'relative z-0 w-full h-[82vh] min-h-[680px] sm:h-[75vh] sm:min-h-[540px] rounded-3xl overflow-hidden bg-stone-200 shadow-[0_20px_50px_-12px_rgba(28,25,23,0.12)] border border-stone-200/80'
+              }
+            >
+              {loading && !geojson ? (
+                <div className="w-full h-full flex items-center justify-center text-sm text-stone-600">
+                  Cargando plano satelital y polígonos...
+                </div>
+              ) : (
+                <MapLibreMap
+                  geojson={geojson}
+                  lotesMap={lotesMap}
+                  selectedLoteNumber={selectedLoteNumber}
+                  statusFilter={statusFilter}
+                  tipoFilter={activeTipoFilter}
+                  baseLayer={baseLayer}
+                  viewMode3D={viewMode3D}
+                  fitTrigger={fitTrigger}
+                  focusLoteTrigger={focusLoteTrigger}
+                  isFullscreen={isMapFullscreen}
+                  ufRate={ufRate}
+                  userPosition={userPosition}
+                  guidedLoteNumber={guidedLoteNumber}
+                  centroLat={config.centro_lat}
+                  centroLng={config.centro_lng}
+                  onSelectLote={(num) => {
+                    setSelectedLoteNumber(num);
+                    setMapPopupOpen(true);
+                    setFocusLoteTrigger((c) => c + 1);
+                  }}
+                />
+              )}
 
-            <div className="absolute top-3 left-3 z-[900]">
-              <button
-                type="button"
-                onClick={() => setViewMode3D((prev) => !prev)}
-                aria-pressed={viewMode3D}
-                className={`inline-flex items-center gap-2 px-3.5 py-2 text-xs sm:text-sm font-bold rounded-lg border shadow-md transition-all whitespace-nowrap cursor-pointer ${
-                  viewMode3D
-                    ? 'bg-[#1B4332] hover:bg-[#143326] text-white border-[#2D6A4F]'
-                    : 'bg-white/95 hover:bg-white text-zinc-900 border-zinc-200'
-                }`}
-              >
-                <span>{viewMode3D ? '🗺️ Vista 2D Plano' : '🏔️ Vista 3D Relieve'}</span>
-              </button>
-            </div>
-
-            <div className="absolute top-3 right-3 z-[900] flex flex-wrap items-center justify-end gap-2 max-w-[calc(100%-190px)] sm:max-w-[calc(100%-220px)]">
-              <div className="hidden sm:flex items-center gap-1 p-1 bg-white/95 backdrop-blur-xs rounded-lg border border-zinc-200 shadow-sm">
-                {FILTER_OPTIONS.map((option) => (
+              {/* Floating Pill Controls */}
+              <div className="absolute top-4 inset-x-4 z-[900] flex flex-wrap items-center justify-between gap-2 pointer-events-none">
+                <div className="pointer-events-auto inline-flex items-center gap-1 p-1 rounded-full backdrop-blur-md bg-stone-900/75 text-white border border-white/15 shadow-lg">
                   <button
-                    key={option}
                     type="button"
-                    onClick={() => setStatusFilter(option)}
-                    className={`px-2.5 py-1 text-xs font-semibold rounded-md transition-colors whitespace-nowrap cursor-pointer ${
-                      statusFilter === option
-                        ? 'bg-[#2D6A4F] text-white'
-                        : 'text-zinc-700 hover:bg-zinc-100'
+                    onClick={() => setViewMode3D((prev) => !prev)}
+                    aria-pressed={viewMode3D}
+                    className={`px-3.5 py-1.5 text-xs font-medium rounded-full transition-all duration-200 hover:scale-[1.03] active:scale-[0.96] whitespace-nowrap cursor-pointer ${
+                      viewMode3D
+                        ? 'bg-[#2D6A4F] text-white shadow-xs'
+                        : 'text-white/90 hover:bg-white/15'
                     }`}
                   >
-                    {option}
+                    {viewMode3D ? '🗺️ Vista 2D Plano' : '🏔️ Vista 3D Relieve'}
                   </button>
-                ))}
+
+                  <button
+                    type="button"
+                    onClick={() => setIsMapFullscreen((prev) => !prev)}
+                    aria-pressed={isMapFullscreen}
+                    className={`px-3.5 py-1.5 text-xs font-medium rounded-full transition-all duration-200 hover:scale-[1.03] active:scale-[0.96] whitespace-nowrap cursor-pointer ${
+                      isMapFullscreen
+                        ? 'bg-white text-stone-900'
+                        : 'text-white/90 hover:bg-white/15'
+                    }`}
+                  >
+                    {isMapFullscreen ? '✕ Salir de Pantalla Completa' : '⛶ Ampliar Mapa'}
+                  </button>
+                </div>
+
+                <div className="pointer-events-auto flex flex-wrap items-center gap-2">
+                  <div className="hidden sm:inline-flex items-center gap-1 p-1 rounded-full backdrop-blur-md bg-white/90 text-stone-800 border border-white/60 shadow-lg">
+                    {FILTER_OPTIONS.map((option) => (
+                      <button
+                        key={option}
+                        type="button"
+                        onClick={() => setStatusFilter(option)}
+                        className={`px-3 py-1.5 text-xs font-medium rounded-full transition-all duration-200 hover:scale-[1.03] active:scale-[0.96] whitespace-nowrap cursor-pointer ${
+                          statusFilter === option
+                            ? 'bg-stone-900 text-white'
+                            : 'text-stone-700 hover:bg-stone-200/60'
+                        }`}
+                      >
+                        {option}
+                      </button>
+                    ))}
+                  </div>
+
+                  <div className="inline-flex items-center gap-1 p-1 rounded-full backdrop-blur-md bg-white/90 text-stone-800 border border-white/60 shadow-lg">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setBaseLayer((prev) => (prev === 'satellite' ? 'street' : 'satellite'))
+                      }
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-stone-800 hover:bg-stone-200/60 rounded-full transition-all duration-200 hover:scale-[1.03] active:scale-[0.96] whitespace-nowrap cursor-pointer"
+                    >
+                      <Layers className="w-3.5 h-3.5 text-stone-600" aria-hidden="true" />
+                      <span>{baseLayer === 'satellite' ? 'Satélite' : 'Mapa Vial'}</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => setFitTrigger((c) => c + 1)}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-stone-800 hover:bg-stone-200/60 rounded-full transition-all duration-200 hover:scale-[1.03] active:scale-[0.96] whitespace-nowrap cursor-pointer"
+                    >
+                      <Crosshair className="w-3.5 h-3.5 text-stone-600" aria-hidden="true" />
+                      <span>Centrar</span>
+                    </button>
+                  </div>
+                </div>
               </div>
 
-              <button
-                type="button"
-                onClick={() =>
-                  setBaseLayer((prev) => (prev === 'satellite' ? 'street' : 'satellite'))
-                }
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold bg-white/95 hover:bg-white text-zinc-800 border border-zinc-200 rounded-lg shadow-sm whitespace-nowrap cursor-pointer"
+              {(gpsActive || gpsError) && (
+                <div
+                  className={`absolute top-28 sm:top-16 right-3 z-[920] max-w-[calc(100%-24px)] sm:max-w-xs backdrop-blur-md bg-white/92 text-stone-800 border border-white/60 rounded-2xl shadow-lg px-4 py-2.5 text-xs space-y-1 ${
+                    isMapFullscreen ? 'sm:right-28' : 'sm:right-4'
+                  }`}
+                >
+                  {gpsError ? (
+                    <div className="space-y-1.5">
+                      <p className="text-amber-900 font-medium">{gpsError}</p>
+                      <button
+                        type="button"
+                        onClick={handleSimulateFieldGps}
+                        className="text-xs font-semibold text-[#2D6A4F] underline underline-offset-4 cursor-pointer"
+                      >
+                        Probar con posición simulada en terreno
+                      </button>
+                    </div>
+                  ) : userPosition && gpsEvaluation ? (
+                    <>
+                      <p className="font-semibold text-stone-900" data-testid="gps-status-text">
+                        {gpsEvaluation.insideLote
+                          ? `Estás dentro de Parcela #${gpsEvaluation.insideLote}`
+                          : gpsEvaluation.nearestLote && gpsEvaluation.distanceMeters !== null
+                          ? `A ${gpsEvaluation.distanceMeters} m dirección ${gpsEvaluation.compassLabel} de Parcela #${gpsEvaluation.nearestLote}`
+                          : 'GPS activo en terreno'}
+                      </p>
+                      <div className="flex items-center justify-between gap-2">
+                        <p className="font-mono-nums tabular-nums text-[11px] text-stone-500">
+                          {userPosition.lat.toFixed(5)}, {userPosition.lng.toFixed(5)} · ±
+                          {Math.round(userPosition.accuracy)} m
+                        </p>
+                        {gpsEvaluation.insideLote && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setSelectedLoteNumber(gpsEvaluation.insideLote);
+                              setMapPopupOpen(true);
+                            }}
+                            className="text-[11px] font-semibold text-[#2D6A4F] hover:underline whitespace-nowrap cursor-pointer"
+                          >
+                            Ver ficha
+                          </button>
+                        )}
+                      </div>
+                    </>
+                  ) : (
+                    <p className="text-stone-600">Obteniendo señal GPS de alta precisión...</p>
+                  )}
+                </div>
+              )}
+
+              <ParcelMapPopup
+                key={selectedLote?.numero_lote ?? 'none'}
+                open={mapPopupOpen}
+                lote={selectedLote}
+                lotes={lotes}
+                feature={selectedFeature}
+                config={config}
+                compareLoteNumbers={compareLoteNumbers}
+                guidedLoteNumber={guidedLoteNumber}
+                ufRate={ufRate}
+                dolarRate={dolarRate}
+                onClose={() => setMapPopupOpen(false)}
+                onToggleCompareLote={handleToggleCompareLote}
+                onOpenComparator={() => setComparadorOpen(true)}
+                onOpenCotizacionPdf={() => {
+                  if (selectedLote) {
+                    setActiveQuoteLoteNumber(selectedLote.numero_lote);
+                    setCotizacionModalOpen(true);
+                  }
+                }}
+                onOpenWhatsAppModal={() => {
+                  setActiveWhatsAppLoteNumber(selectedLote?.numero_lote ?? null);
+                  setWhatsappModalOpen(true);
+                }}
+                onOpen360={() => setModal360Open(true)}
+                onToggleGuideToLote={handleToggleGuideToLote}
+                onScrollToContactForm={(num, prefillMessage) => {
+                  setMapPopupOpen(false);
+                  setIsMapFullscreen(false);
+                  setPreselectedInquiryLote(num);
+                  if (prefillMessage) {
+                    setPrefilledInquiryMsg({ id: Date.now(), text: prefillMessage });
+                  }
+                  scrollToSection('visita');
+                }}
+              />
+
+              {/* Fullscreen Right Floating Lot Rail */}
+              <FullscreenLotRail
+                open={isMapFullscreen}
+                lotes={lotes}
+                selectedLoteNumber={selectedLoteNumber}
+                onSelectLote={handleSelectLotFromRail}
+              />
+
+              {/* Legend Pill */}
+              <div
+                className={`absolute bottom-11 sm:bottom-4 left-3 sm:left-4 z-[900] backdrop-blur-md bg-white/90 text-stone-800 border border-white/60 shadow-lg px-3 sm:px-4 py-1.5 sm:py-2 rounded-full items-center gap-2.5 sm:gap-4 text-[11px] sm:text-xs font-medium ${
+                  mapPopupOpen || compareLoteNumbers.length > 0 ? 'hidden sm:flex' : 'flex'
+                }`}
               >
-                <Layers className="w-3.5 h-3.5 text-[#2D6A4F]" aria-hidden="true" />
-                <span>{baseLayer === 'satellite' ? 'Satélite' : 'Mapa Vial'}</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setFitTrigger((c) => c + 1)}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold bg-white/95 hover:bg-white text-zinc-800 border border-zinc-200 rounded-lg shadow-sm whitespace-nowrap cursor-pointer"
-              >
-                <Crosshair className="w-3.5 h-3.5 text-[#2D6A4F]" aria-hidden="true" />
-                <span>Centrar</span>
-              </button>
-            </div>
-
-            <div className="absolute bottom-5 left-4 z-[900] bg-white/95 backdrop-blur-xs px-3.5 py-2 rounded-lg border border-zinc-200 shadow-sm flex items-center gap-4 text-xs font-semibold text-zinc-800">
-              <span className="inline-flex items-center gap-1.5">
-                <span className="w-3 h-3 rounded-xs bg-[#22C55E]" aria-hidden="true" />
-                <span>Disponible</span>
-              </span>
-              <span className="inline-flex items-center gap-1.5">
-                <span className="w-3 h-3 rounded-xs bg-[#EAB308]" aria-hidden="true" />
-                <span>Reservada</span>
-              </span>
-              <span className="inline-flex items-center gap-1.5">
-                <span className="w-3 h-3 rounded-xs bg-[#EF4444]" aria-hidden="true" />
-                <span>Vendida</span>
-              </span>
-            </div>
-
-            {error && (
-              <div className="absolute top-16 left-4 right-4 z-[900] p-3 rounded-lg bg-red-50 border border-red-200 text-xs text-red-800">
-                {error}
+                <span className="inline-flex items-center gap-1.5">
+                  <span className="w-2.5 h-2.5 rounded-full bg-[#22C55E]" aria-hidden="true" />
+                  <span>Disponible</span>
+                </span>
+                <span className="inline-flex items-center gap-1.5">
+                  <span className="w-2.5 h-2.5 rounded-full bg-[#EAB308]" aria-hidden="true" />
+                  <span>Reservada</span>
+                </span>
+                <span className="inline-flex items-center gap-1.5">
+                  <span className="w-2.5 h-2.5 rounded-full bg-[#EF4444]" aria-hidden="true" />
+                  <span>Vendida</span>
+                </span>
               </div>
-            )}
+
+              {error && (
+                <div className="absolute top-16 left-4 right-4 z-[900] p-3 rounded-2xl bg-red-50/95 backdrop-blur-md border border-red-200 text-xs text-red-800">
+                  {error}
+                </div>
+              )}
+            </div>
           </div>
-
-          <SidebarInspector
-            lotes={lotes}
-            selectedLote={selectedLote}
-            selectedFeature={selectedFeature}
-            config={config}
-            gpsActive={gpsActive}
-            gpsError={gpsError}
-            userPosition={userPosition}
-            gpsEvaluation={gpsEvaluation}
-            guidedLoteNumber={guidedLoteNumber}
-            compareLoteNumbers={compareLoteNumbers}
-            ufRate={ufRate}
-            dolarRate={dolarRate}
-            onSelectLote={(num) => setSelectedLoteNumber(num)}
-            onOpen360={() => setModal360Open(true)}
-            onToggleGuideToLote={handleToggleGuideToLote}
-            onSimulateFieldGps={handleSimulateFieldGps}
-            onToggleCompareLote={handleToggleCompareLote}
-            onOpenCotizacionPdf={() => {
-              if (selectedLote) {
-                setActiveQuoteLoteNumber(selectedLote.numero_lote);
-                setCotizacionModalOpen(true);
-              }
-            }}
-            onOpenWhatsAppModal={() => {
-              setActiveWhatsAppLoteNumber(selectedLote?.numero_lote ?? null);
-              setWhatsappModalOpen(true);
-            }}
-            onScrollToContactForm={(num, prefillMessage) => {
-              setPreselectedInquiryLote(num);
-              if (prefillMessage) {
-                setPrefilledInquiryMsg({ id: Date.now(), text: prefillMessage });
-              }
-              scrollToSection('visita');
-            }}
-          />
         </section>
 
         {/* 1. Filtros rápidos por Tipo de Parcela ("Elige tu entorno") */}
@@ -984,6 +1275,8 @@ export default function App() {
           onResetTipoFilter={() => handleSelectTipoFilter('Todas')}
           onSelectLoteAndFocusMap={(num) => {
             setSelectedLoteNumber(num);
+            setMapPopupOpen(true);
+            setFocusLoteTrigger((c) => c + 1);
             scrollToSection('plano');
           }}
         />
@@ -1014,8 +1307,8 @@ export default function App() {
         />
       </main>
 
-      <footer className="border-t border-zinc-200 bg-[#F8F9FA] py-8">
-        <div className="max-w-7xl mx-auto px-6 flex flex-col sm:flex-row items-center justify-between gap-4 text-xs text-zinc-500">
+      <footer className="border-t border-stone-200/70 bg-white py-12">
+        <div className="max-w-7xl mx-auto px-6 flex flex-col sm:flex-row items-center justify-between gap-4 text-xs text-stone-500">
           <div className="inline-flex items-center gap-2.5">
             <AmuleyLogo className="w-8 h-8 shrink-0" alt={config.brand_name} />
             <p>
@@ -1023,27 +1316,27 @@ export default function App() {
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-6">
-            <a href="#plano" className="hover:text-zinc-900 transition-colors">
+            <a href="#plano" className="hover:text-stone-900 transition-colors">
               Plano Satelital
             </a>
-            <a href="#avances" className="hover:text-zinc-900 transition-colors">
+            <a href="#avances" className="hover:text-stone-900 transition-colors">
               Avance de Obra
             </a>
-            <a href="#confianza" className="hover:text-zinc-900 transition-colors">
+            <a href="#confianza" className="hover:text-stone-900 transition-colors">
               Formas de Pago
             </a>
-            <span className="inline-flex items-center gap-2 text-zinc-500">
+            <span className="inline-flex items-center gap-2 text-stone-500">
               <button
                 type="button"
                 onClick={() => setLogoModalOpen(true)}
-                className="hover:text-zinc-900 underline-offset-4 hover:underline cursor-pointer"
+                className="hover:text-stone-900 underline-offset-4 hover:underline cursor-pointer"
               >
                 Logo:
               </button>
               <button
                 type="button"
                 onClick={() => void downloadAmuleySvg()}
-                className="font-medium text-[#2D6A4F] hover:underline cursor-pointer"
+                className="font-medium text-stone-700 hover:text-stone-900 hover:underline cursor-pointer"
               >
                 SVG
               </button>
@@ -1051,7 +1344,7 @@ export default function App() {
               <button
                 type="button"
                 onClick={downloadAmuleyEps}
-                className="font-medium text-[#2D6A4F] hover:underline cursor-pointer"
+                className="font-medium text-stone-700 hover:text-stone-900 hover:underline cursor-pointer"
               >
                 EPS
               </button>
@@ -1133,6 +1426,30 @@ export default function App() {
         onClose={() => setQuickGuideOpen(false)}
         onGoToMap={() => {
           setQuickGuideOpen(false);
+          scrollToSection('plano');
+        }}
+      />
+
+      <OfflineFieldModal
+        open={offlineModalOpen}
+        isOnline={isOnline}
+        config={config}
+        lotes={lotes}
+        avances={avances}
+        documentosLegales={documentosLegales}
+        geojson={geojson}
+        indicadores={indicators}
+        tilePackMeta={offlineTilePack}
+        lastSavedAt={offlineLastSavedAt}
+        onClose={() => setOfflineModalOpen(false)}
+        onTilePackComplete={(meta) => {
+          setOfflineTilePack(meta);
+          setOfflineLastSavedAt(meta.downloadedAt);
+        }}
+        onActivateFieldGps={() => {
+          if (!gpsActive) {
+            startGps();
+          }
           scrollToSection('plano');
         }}
       />

@@ -29,11 +29,11 @@ export function LocationSection({ config, puntosInteres }: LocationSectionProps)
       : DEFAULT_PUNTOS_INTERES;
 
   return (
-    <section id="entorno" className="py-14 lg:py-20 bg-white border-b border-zinc-200">
+    <section id="entorno" className="scroll-mt-16 py-20 lg:py-24 bg-white border-b border-stone-200/70">
       <div className="max-w-7xl mx-auto px-6">
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-14 items-stretch">
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-12 lg:gap-16 items-stretch">
           <div className="lg:col-span-6">
-            <div className="h-full min-h-[300px] lg:min-h-[380px] rounded-xl overflow-hidden border border-zinc-200 bg-zinc-100">
+            <div className="h-full min-h-[320px] lg:min-h-[400px] rounded-2xl overflow-hidden border border-stone-200/70 bg-stone-100 shadow-[0_12px_36px_rgba(0,0,0,0.05)]">
               {!imageError ? (
                 <img
                   src={imageUrl}
@@ -43,9 +43,9 @@ export function LocationSection({ config, puntosInteres }: LocationSectionProps)
                   className="w-full h-full lg:h-full object-cover"
                 />
               ) : (
-                <div className="w-full h-full flex flex-col items-center justify-center p-8 bg-zinc-100 text-zinc-600">
-                  <Trees className="w-9 h-9 mb-3 text-[#14532D]" aria-hidden="true" />
-                  <p className="font-display font-semibold text-zinc-900">
+                <div className="w-full h-full flex flex-col items-center justify-center p-8 bg-stone-100 text-stone-600">
+                  <Trees className="w-9 h-9 mb-3 text-stone-600" aria-hidden="true" />
+                  <p className="font-display font-semibold text-stone-900">
                     Entorno Costero Amuley
                   </p>
                 </div>
@@ -55,14 +55,16 @@ export function LocationSection({ config, puntosInteres }: LocationSectionProps)
 
           <div className="lg:col-span-6 flex flex-col justify-between gap-8">
             <div className="space-y-4">
-              <p className="text-xs font-medium text-zinc-500">{tag}</p>
-              <h2 className="font-display text-2xl lg:text-3xl font-bold tracking-tight text-zinc-900 text-balance">
+              <p className="text-[11px] uppercase tracking-wider font-medium text-stone-500">
+                {tag}
+              </p>
+              <h2 className="font-display text-2xl lg:text-3xl font-bold tracking-tight text-stone-900 text-balance">
                 {title}
               </h2>
-              <p className="text-base text-zinc-600 leading-relaxed">{description}</p>
+              <p className="text-base text-stone-600 leading-relaxed">{description}</p>
             </div>
 
-            <div className="divide-y divide-zinc-200 border-t border-b border-zinc-200">
+            <div className="divide-y divide-stone-200/70 border-t border-b border-stone-200/70">
               {items.map((item, idx) => {
                 const kmLabel = item.distancia_km.toLocaleString('es-CL', {
                   minimumFractionDigits: item.distancia_km % 1 !== 0 ? 1 : 0,
@@ -75,14 +77,14 @@ export function LocationSection({ config, puntosInteres }: LocationSectionProps)
                     className="py-4 flex items-baseline justify-between gap-4"
                   >
                     <div>
-                      <h3 className="font-display text-sm font-semibold text-zinc-900">
+                      <h3 className="font-display text-sm font-semibold text-stone-900">
                         {indexPrefix}. {item.nombre}
                       </h3>
                       {item.descripcion && (
-                        <p className="text-sm text-zinc-600 mt-0.5">{item.descripcion}</p>
+                        <p className="text-sm text-stone-600 mt-0.5">{item.descripcion}</p>
                       )}
                     </div>
-                    <span className="font-mono-nums text-xs font-medium text-zinc-700 shrink-0">
+                    <span className="font-mono-nums tabular-nums text-xs font-medium text-stone-700 shrink-0">
                       ~{kmLabel} km · {item.tiempo_min} min
                     </span>
                   </div>

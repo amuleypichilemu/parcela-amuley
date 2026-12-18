@@ -99,7 +99,7 @@ export function WhatsAppLeadModal({
       onClick={onClose}
     >
       <div
-        className="w-full max-w-md rounded-xl bg-white border border-zinc-200 shadow-2xl overflow-hidden"
+        className="animate-spring-pop w-full max-w-md rounded-xl bg-white border border-zinc-200 shadow-2xl overflow-hidden"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="px-5 py-4 bg-[#2D6A4F] text-white flex items-center justify-between gap-4">

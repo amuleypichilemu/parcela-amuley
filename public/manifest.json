@@ -1,0 +1,39 @@
+{
+  "id": "/",
+  "name": "Parcelas Amuley — Pichilemu",
+  "short_name": "Amuley",
+  "description": "Plano satelital interactivo, GPS en terreno y ficha offline de Parcelas Amuley en Alto Ramírez, Pichilemu.",
+  "lang": "es-CL",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "any",
+  "theme_color": "#2D6A4F",
+  "background_color": "#FAFAF9",
+  "icons": [
+    {
+      "src": "/pwa-192x192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/pwa-512x512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/pwa-maskable-512x512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    },
+    {
+      "src": "/amuley-logo.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    }
+  ]
+}

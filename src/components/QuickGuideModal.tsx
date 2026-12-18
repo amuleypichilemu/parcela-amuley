@@ -127,7 +127,7 @@ export function QuickGuideModal({
       onClick={onClose}
     >
       <div
-        className="w-full max-w-5xl max-h-[90vh] bg-white rounded-2xl border border-zinc-200 shadow-2xl overflow-hidden flex flex-col"
+        className="animate-spring-pop w-full max-w-5xl max-h-[90vh] bg-white rounded-2xl border border-zinc-200 shadow-2xl overflow-hidden flex flex-col"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="bg-[#2D6A4F] text-white px-6 py-4 flex items-center justify-between gap-4 shrink-0">

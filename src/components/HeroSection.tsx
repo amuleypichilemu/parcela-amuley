@@ -97,7 +97,7 @@ export function HeroSection({
             <button
               type="button"
               onClick={onScrollToMasterplan}
-              className="inline-flex items-center justify-center gap-2 px-6 py-3.5 text-sm font-semibold text-white bg-[#2D6A4F] hover:bg-[#22523C] rounded-lg shadow-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              className="inline-flex items-center justify-center gap-2 px-6 py-3.5 text-sm font-semibold text-white bg-[#2D6A4F] hover:bg-[#1B4332] rounded-xl shadow-md transition-all duration-200 hover:scale-[1.03] active:scale-[0.96] whitespace-nowrap shrink-0 cursor-pointer"
             >
               <span>🗺️ Ver Masterplan Interactivo</span>
             </button>
@@ -105,7 +105,7 @@ export function HeroSection({
             <button
               type="button"
               onClick={onOpenWhatsApp}
-              className="inline-flex items-center justify-center gap-2 px-6 py-3.5 text-sm font-semibold text-white bg-white/15 hover:bg-white/25 backdrop-blur-sm border border-white/35 rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              className="inline-flex items-center justify-center gap-2 px-6 py-3.5 text-sm font-semibold text-white bg-white/15 hover:bg-white/25 backdrop-blur-md border border-white/30 rounded-xl transition-all duration-200 hover:scale-[1.03] active:scale-[0.96] whitespace-nowrap shrink-0 cursor-pointer"
             >
               <span>💬 Conversemos por WhatsApp</span>
             </button>

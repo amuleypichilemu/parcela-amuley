@@ -126,7 +126,7 @@ export function CarpetaLegalIdModal({
       onClick={onClose}
     >
       <div
-        className="w-full max-w-md bg-white rounded-2xl overflow-hidden border border-zinc-200 shadow-2xl flex flex-col"
+        className="animate-spring-pop w-full max-w-md bg-white rounded-2xl overflow-hidden border border-zinc-200 shadow-2xl flex flex-col"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="px-6 py-4 bg-[#2D6A4F] text-white flex items-center justify-between">

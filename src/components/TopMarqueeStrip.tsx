@@ -18,7 +18,7 @@ export function TopMarqueeStrip({ text }: TopMarqueeStripProps) {
       {REPETITIONS_PER_TRACK.map((idx) => (
         <div key={idx} className="flex items-center shrink-0 gap-8">
           <span>{displayText}</span>
-          <span aria-hidden="true" className="text-emerald-300/80 select-none">
+          <span aria-hidden="true" className="text-stone-500 select-none">
             ·
           </span>
         </div>
@@ -28,7 +28,7 @@ export function TopMarqueeStrip({ text }: TopMarqueeStripProps) {
 
   return (
     <div
-      className="amuley-marquee-wrapper w-full bg-[#1B4332] text-white/95 border-b border-white/10 h-8 flex items-center overflow-hidden select-none"
+      className="amuley-marquee-wrapper w-full bg-stone-900 text-stone-200 border-b border-stone-800 h-8 flex items-center overflow-hidden select-none"
       aria-label="Anuncio destacado del proyecto"
     >
       <div className="amuley-marquee-track flex w-max items-center text-xs font-medium tracking-wide whitespace-nowrap">

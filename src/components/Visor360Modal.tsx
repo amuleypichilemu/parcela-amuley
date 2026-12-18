@@ -57,7 +57,7 @@ export function Visor360Modal({ open, loteNumber, imageUrl, onClose }: Visor360M
       onClick={onClose}
     >
       <div
-        className="w-full max-w-4xl bg-white rounded-xl overflow-hidden border border-zinc-200 shadow-2xl"
+        className="animate-spring-pop w-full max-w-4xl bg-white rounded-xl overflow-hidden border border-zinc-200 shadow-2xl"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="px-5 py-3.5 bg-[#2D6A4F] text-white flex items-center justify-between gap-4">
