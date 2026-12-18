@@ -97,6 +97,7 @@ export const FALLBACK_CONFIG: ProjectConfig = {
   cierre_costo_metro_clp: 12000,
   puntos_interes: DEFAULT_PUNTOS_INTERES,
   compra_tranquilidad: DEFAULT_COMPRA_TRANQUILIDAD,
+  videos_promocionales: [],
   contenido_web: {
     hero: {
       badge: 'Pichilemu · Sector Alto Ramírez · Chile',

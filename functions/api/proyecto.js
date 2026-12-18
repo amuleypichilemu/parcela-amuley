@@ -136,6 +136,11 @@ export async function onRequestGet(context) {
           `ALTER TABLE proyectos ADD COLUMN compra_tranquilidad_json TEXT NOT NULL DEFAULT ''`
         ).run();
       }
+      if (!proyCols.has('videos_promocionales_json')) {
+        await env.DB.prepare(
+          `ALTER TABLE proyectos ADD COLUMN videos_promocionales_json TEXT NOT NULL DEFAULT ''`
+        ).run();
+      }
     } catch {
       // Continuar con SELECT * aunque PRAGMA/ALTER falle
     }
@@ -481,6 +486,21 @@ export async function onRequestGet(context) {
       }
     }
 
+    let parsedVideosPromocionales = [];
+    if (
+      typeof proyectoRow.videos_promocionales_json === 'string' &&
+      proyectoRow.videos_promocionales_json.trim()
+    ) {
+      try {
+        const parsedVids = JSON.parse(proyectoRow.videos_promocionales_json);
+        if (Array.isArray(parsedVids)) {
+          parsedVideosPromocionales = parsedVids;
+        }
+      } catch {
+        parsedVideosPromocionales = [];
+      }
+    }
+
     return jsonResponse({
       config: {
         brand_name: String(proyectoRow.brand_name ?? 'Parcelas Amuley'),
@@ -531,6 +551,7 @@ export async function onRequestGet(context) {
             : 12000,
         puntos_interes: parsedPuntosInteres,
         compra_tranquilidad: parsedCompraTranquilidad,
+        videos_promocionales: parsedVideosPromocionales,
       },
       lotes,
       avances,

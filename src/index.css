@@ -186,3 +186,53 @@
     animation: none !important;
   }
 }
+
+@media print {
+  @page {
+    size: A4 portrait;
+    margin: 10mm 12mm;
+  }
+
+  html[data-print-scope='amuley-pitch'],
+  html[data-print-scope='amuley-pitch'] body {
+    background: #ffffff !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
+
+  html[data-print-scope='amuley-pitch'] .amuley-print-hide {
+    display: none !important;
+  }
+
+  html[data-print-scope='amuley-pitch'] .amuley-print-only {
+    display: flex !important;
+  }
+
+  html[data-print-scope='amuley-pitch'] .amuley-print-reset-container {
+    max-width: none !important;
+    width: 100% !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    border: none !important;
+    border-radius: 0 !important;
+    box-shadow: none !important;
+    background: #ffffff !important;
+    overflow: visible !important;
+  }
+
+  html[data-print-scope='amuley-pitch'] #amuley-pitch-printable-sheet {
+    border: 1px solid #d4d4d8 !important;
+    border-radius: 12px !important;
+    background: #ffffff !important;
+    overflow: visible !important;
+    box-shadow: none !important;
+  }
+
+  html[data-print-scope='amuley-pitch'] .amuley-print-avoid-break {
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+}
+

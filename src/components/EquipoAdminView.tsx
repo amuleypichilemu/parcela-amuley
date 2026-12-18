@@ -31,6 +31,7 @@ import { FotoRealOpcionIaModal } from './FotoRealOpcionIaModal';
 import { ManualOperativoTab } from './ManualOperativoTab';
 import { ManualPlanEditorTab } from './ManualPlanEditorTab';
 import { PdfSurfacesImporterCard } from './PdfSurfacesImporterCard';
+import { VideosYouTubeTab } from './VideosYouTubeTab';
 import { DEFAULT_COMPRA_TRANQUILIDAD, DEFAULT_PUNTOS_INTERES } from '../data/fallbackProyecto';
 import type {
   AvanceObraRecord,
@@ -164,6 +165,7 @@ export function EquipoAdminView({
   const [activeTab, setActiveTab] = useState<
     | 'lotes'
     | 'avances'
+    | 'videos'
     | 'legal'
     | 'ia'
     | 'content'
@@ -1278,8 +1280,8 @@ export function EquipoAdminView({
   };
 
   return (
-    <div className="min-h-screen bg-[#F8F9FA] text-zinc-900">
-      <header className="bg-[#2D6A4F] text-white px-6 h-14 flex items-center justify-between gap-6 sticky top-0 z-30">
+    <div className="min-h-screen bg-[#F8F9FA] text-zinc-900 amuley-print-reset-container">
+      <header className="bg-[#2D6A4F] text-white px-6 h-14 flex items-center justify-between gap-6 sticky top-0 z-30 print:hidden amuley-print-hide">
         <div className="flex items-center gap-4 min-w-0">
           <button
             type="button"
@@ -1403,11 +1405,11 @@ export function EquipoAdminView({
       ) : (() => {
         const expiringLegalAlerts = getExpiringLegalDocAlerts(documentosLegales);
         return (
-        <div className="max-w-6xl mx-auto px-6 py-8 space-y-6">
+        <div className="max-w-6xl mx-auto px-6 py-8 space-y-6 amuley-print-reset-container">
           {expiringLegalAlerts.length > 0 && (
             <div
               role="alert"
-              className="rounded-xl border border-amber-300 bg-amber-50 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4 shadow-xs"
+              className="rounded-xl border border-amber-300 bg-amber-50 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4 shadow-xs print:hidden amuley-print-hide"
             >
               <div className="flex items-start gap-3 text-amber-950">
                 <AlertTriangle className="w-5 h-5 text-amber-600 shrink-0 mt-0.5" aria-hidden="true" />
@@ -1443,11 +1445,12 @@ export function EquipoAdminView({
             </div>
           )}
 
-          <div className="flex flex-wrap items-center gap-1 p-1 bg-zinc-200/70 rounded-lg w-fit">
+          <div className="flex flex-wrap items-center gap-1 p-1 bg-zinc-200/70 rounded-lg w-fit print:hidden amuley-print-hide">
             {(
               [
                 ['lotes', 'Lotes y Precios'],
                 ['avances', 'Avance de Obra'],
+                ['videos', '🎬 Videos YouTube'],
                 ['legal', '⚖️ Carpeta Legal (R2)'],
                 ['ia', '🎨 Estudio Visual IA'],
                 ['content', '📝 Textos y Contenido Web'],
@@ -1476,6 +1479,10 @@ export function EquipoAdminView({
               </button>
             ))}
           </div>
+
+          {activeTab === 'videos' && (
+            <VideosYouTubeTab config={config} onSaveConfig={onSaveConfig} />
+          )}
 
           {activeTab === 'content' && (
             <form onSubmit={handleSaveWebContentSubmit} className="space-y-6">
@@ -3872,7 +3879,16 @@ export function EquipoAdminView({
             />
           )}
 
-          {activeTab === 'manual' && <ManualOperativoTab config={config} />}
+          {activeTab === 'manual' && (
+            <ManualOperativoTab
+              config={config}
+              lotes={lotes}
+              documentosLegales={documentosLegales}
+              ufRate={ufRate}
+              dolarRate={dolarRate}
+              adminUser={adminUser}
+            />
+          )}
         </div>
         );
       })()}

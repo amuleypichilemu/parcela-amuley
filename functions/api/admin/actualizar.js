@@ -584,6 +584,11 @@ export async function onRequestPost(context) {
           `ALTER TABLE proyectos ADD COLUMN puntos_interes_json TEXT NOT NULL DEFAULT ''`
         ).run();
       }
+      if (!proyCols.has('videos_promocionales_json')) {
+        await env.DB.prepare(
+          `ALTER TABLE proyectos ADD COLUMN videos_promocionales_json TEXT NOT NULL DEFAULT ''`
+        ).run();
+      }
     } catch {
       // Continuar
     }
@@ -737,6 +742,21 @@ export async function onRequestPost(context) {
     }
     const compraTranquilidadJson = nextCompraTranquilidad ? JSON.stringify(nextCompraTranquilidad) : '';
 
+    let nextVideosPromocionales = [];
+    if (Array.isArray(body?.videos_promocionales)) {
+      nextVideosPromocionales = body.videos_promocionales;
+    } else if (
+      typeof current.videos_promocionales_json === 'string' &&
+      current.videos_promocionales_json.trim()
+    ) {
+      try {
+        nextVideosPromocionales = JSON.parse(current.videos_promocionales_json);
+      } catch {
+        nextVideosPromocionales = [];
+      }
+    }
+    const videosPromocionalesJson = JSON.stringify(nextVideosPromocionales);
+
     await env.DB.prepare(
       `UPDATE proyectos
        SET brand_name = ?, brand_subtitle = ?, brand_color = ?, whatsapp_number = ?,
@@ -744,7 +764,8 @@ export async function onRequestPost(context) {
            cost_escritura = ?, cost_agua = ?, cost_fosa = ?, cost_cerco = ?,
            pozo_profundidad_base_m = ?, pozo_factor_gradiente = ?,
            pozo_costo_metro_clp = ?, cierre_costo_metro_clp = ?,
-           puntos_interes_json = ?, compra_tranquilidad_json = ?, updated_at = ?
+           puntos_interes_json = ?, compra_tranquilidad_json = ?,
+           videos_promocionales_json = ?, updated_at = ?
        WHERE id = 1`
     )
       .bind(
@@ -766,6 +787,7 @@ export async function onRequestPost(context) {
         cierreCostoMetroClp,
         puntosInteresJson,
         compraTranquilidadJson,
+        videosPromocionalesJson,
         now
       )
       .run();
@@ -790,6 +812,8 @@ export async function onRequestPost(context) {
         pozo_costo_metro_clp: pozoCostoMetroClp,
         cierre_costo_metro_clp: cierreCostoMetroClp,
         puntos_interes: nextPuntosInteres,
+        compra_tranquilidad: nextCompraTranquilidad,
+        videos_promocionales: nextVideosPromocionales,
       },
     });
   }

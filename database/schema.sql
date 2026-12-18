@@ -27,6 +27,7 @@ CREATE TABLE IF NOT EXISTS proyectos (
   geojson_parcelas_json TEXT NOT NULL DEFAULT '',
   conectividad_image_url TEXT NOT NULL DEFAULT '/src/assets/images/parcela_vista_mar_1797440652100.jpg',
   contenido_web_json TEXT NOT NULL DEFAULT '',
+  videos_promocionales_json TEXT NOT NULL DEFAULT '',
   updated_at TEXT NOT NULL
 );
 

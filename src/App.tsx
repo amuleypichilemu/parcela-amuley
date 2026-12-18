@@ -21,6 +21,7 @@ import { ParcelTableSection } from './components/ParcelTableSection';
 import { ParcelMapPopup } from './components/ParcelMapPopup';
 import { QuickGuideModal } from './components/QuickGuideModal';
 import { TopMarqueeStrip } from './components/TopMarqueeStrip';
+import { VideosSection } from './components/VideosSection';
 import { Visor360Modal } from './components/Visor360Modal';
 import { WhatsAppLeadModal } from './components/WhatsAppLeadModal';
 import { useOnlineStatus } from './hooks/usePWAInstall';
@@ -1283,6 +1284,9 @@ export default function App() {
 
         {/* 2. Bitácora Visual "Avance de Obra y Urbanización" */}
         <AvancesObraSection avances={avances} />
+
+        {/* Videos Promocionales y Recorridos (YouTube) - 100% condicional */}
+        <VideosSection videos={config.videos_promocionales} brandName={config.brand_name} />
 
         {/* 3. Bloque de Confianza y Formas de Pago ("Compra con tranquilidad") */}
         <ConfianzaPagoSection config={config} onScheduleVisit={() => scrollToSection('visita')} />

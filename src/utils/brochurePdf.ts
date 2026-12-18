@@ -530,6 +530,13 @@ export async function descargarBrochureProyectoPDF({
   doc.addPage();
   let yTech = PAGE_TOP;
 
+  const ensureTechSpace = (neededMm: number) => {
+    if (yTech + neededMm > PAGE_BOTTOM) {
+      doc.addPage();
+      yTech = PAGE_TOP;
+    }
+  };
+
   doc.setFillColor(27, 67, 50);
   doc.roundedRect(MARGIN_X, yTech, CONTENT_W, 11, 2, 2, 'F');
   doc.setFont('helvetica', 'bold');
@@ -544,16 +551,26 @@ export async function descargarBrochureProyectoPDF({
 
   const techPillars = [
     {
-      title: 'Masterplan Interactivo 2D / 3D con Relieve Satelital y Recorrido GPS',
+      title: 'Experiencia Digital en Terreno: Masterplan 2D / 3D a Ancho Completo',
       desc:
-        'A diferencia de un plano estático tradicional, el portal integra cartografía MapLibre GL JS con modelo digital de elevación 3D (Terrarium DEM), filtros dinámicos generados según el entorno real de cada lote y seguimiento GPS en vivo desde el teléfono para verificar vértices exactos en terreno o exportar polígonos KML y DXF.',
+        'Cartografía interactiva MapLibre GL JS con relieve tridimensional Terrarium DEM, imágenes satelitales Esri World Imagery con zoom seguro calibrado (17.2), selector translúcido de lotes con efecto cristal y filtros dinámicos generados desde los atributos reales de cada parcela.',
     },
     {
-      title: 'Ingeniería Preliminar por Parcela: Solar 620W, Napa Freática y Cierre Perimetral',
+      title: 'Modo Terreno Offline (PWA + GPS Satelital sin Cobertura Móvil)',
       desc:
-        `Cada parcela incorpora simulador fotovoltaico con paneles de 620W + inversor de 12.000W orientados al Norte Geográfico, estimación satelital de profundidad de pozo según elevación m.s.n.m. (base ${
+        'Tecnología de caché geográfico en el dispositivo que pre-descarga teselas satelitales (zooms 14 al 17) y polígonos vectoriales en Cache API y localStorage. Permite a clientes y vendedores recorrer el predio y verificar vértices en terreno con GPS en vivo sin señal de internet.',
+    },
+    {
+      title: 'Estudio Visual Dual: Fotografía Real de Alta Resolución y Cloudflare Workers AI',
+      desc:
+        'Visualización inmersiva que combina registros fotográficos reales del predio (JPG/PNG/WebP) en Cloudflare R2 con renderizado contextual georreferenciado mediante Cloudflare Workers AI (modelo flux-1-schnell), reflejando la vegetación nativa costera y topografía de Pichilemu.',
+    },
+    {
+      title: 'Ingeniería Preliminar por Parcela: Solar 620W, Napa Satelital DEM y Cierre',
+      desc:
+        `Cada parcela incorpora simulador fotovoltaico con paneles bifaciales de 620W + inversor de 12.000W orientados al Norte Geográfico, estimación satelital de profundidad de pozo según elevación m.s.n.m. (base ${
           config.pozo_profundidad_base_m ?? 25
-        } m · ${formatCLP(config.pozo_costo_metro_clp ?? 120000)}/m) y cálculo por metro lineal de cerco perimetral (${formatCLP(
+        } m · ${formatCLP(config.pozo_costo_metro_clp ?? 120000)}/m) y cubicación por metro lineal de cerco perimetral (${formatCLP(
           config.cierre_costo_metro_clp ?? 12000
         )}/m).`,
     },
@@ -562,28 +579,36 @@ export async function descargarBrochureProyectoPDF({
       desc:
         'Cualquier comprador puede comparar hasta 6 parcelas en paralelo y emitir su Cotización Formal PDF georreferenciada con croquis vectorial, desglose de superficies útil y servidumbre, y precio fijo en pesos chilenos garantizado por 14 días corridos pagando al contado.',
     },
+    {
+      title: 'Carpeta Legal DL 3.516 Auditada con Captura Obligatoria de Leads',
+      desc:
+        'Custodia documental de 7 ranuras oficiales en Cloudflare R2 con monitoreo de vigencia de 90 días en certificados CBR y captura previa obligatoria de datos de contacto (Nombre, Email, WhatsApp) antes de la descarga, asegurando trazabilidad por vendedor.',
+    },
   ];
 
   for (const pillar of techPillars) {
     const descLines = doc.splitTextToSize(pillar.desc, CONTENT_W - 10);
-    const boxH = 12 + descLines.length * 4.3;
+    const boxH = 10 + descLines.length * 3.9;
+    ensureTechSpace(boxH + 3.5);
+
     doc.setFillColor(248, 250, 252);
     doc.setDrawColor(212, 212, 216);
     doc.roundedRect(MARGIN_X, yTech, CONTENT_W, boxH, 2.2, 2.2, 'FD');
 
     doc.setFont('helvetica', 'bold');
-    doc.setFontSize(9.5);
+    doc.setFontSize(9.2);
     doc.setTextColor(45, 106, 79);
-    doc.text(pillar.title, MARGIN_X + 5, yTech + 6.5);
+    doc.text(pillar.title, MARGIN_X + 5, yTech + 6);
 
     doc.setFont('helvetica', 'normal');
-    doc.setFontSize(8.5);
+    doc.setFontSize(8);
     doc.setTextColor(63, 63, 70);
-    doc.text(descLines, MARGIN_X + 5, yTech + 12);
-    yTech += boxH + 4;
+    doc.text(descLines, MARGIN_X + 5, yTech + 10.5);
+    yTech += boxH + 3.5;
   }
 
-  yTech += 3;
+  yTech += 2;
+  ensureTechSpace(22);
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(10);
   doc.setTextColor(27, 67, 50);
@@ -612,6 +637,7 @@ export async function descargarBrochureProyectoPDF({
       }
     }
 
+    ensureTechSpace(13.5);
     doc.setFillColor(hasFile ? 236 : 250, hasFile ? 253 : 250, hasFile ? 245 : 250);
     doc.setDrawColor(hasFile ? 167 : 228, hasFile ? 243 : 228, hasFile ? 208 : 231);
     doc.roundedRect(MARGIN_X, yTech, CONTENT_W, 11.5, 1.8, 1.8, 'FD');

@@ -87,6 +87,17 @@ export interface WebContentConfig {
   };
 }
 
+export interface VideoPromocional {
+  id: string;
+  youtube_url: string;
+  video_id: string;
+  titulo: string;
+  descripcion?: string;
+  is_short?: boolean;
+  activo: boolean;
+  orden?: number;
+}
+
 export interface ProjectConfig {
   brand_name: string;
   brand_subtitle: string;
@@ -110,6 +121,7 @@ export interface ProjectConfig {
   puntos_interes?: PuntoInteresRecord[];
   compra_tranquilidad?: CompraTranquilidadConfig;
   contenido_web?: WebContentConfig;
+  videos_promocionales?: VideoPromocional[];
 }
 
 export interface ParcelaFeatureProperties {
