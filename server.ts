@@ -1918,16 +1918,6 @@ async function startServer() {
         return;
       }
 
-      const apiKey = typeof process.env.GEMINI_API_KEY === 'string'
-        ? process.env.GEMINI_API_KEY.trim()
-        : '';
-      if (!apiKey || apiKey === 'MY_GEMINI_API_KEY') {
-        res.status(503).json({
-          error: 'GEMINI_API_KEY no está configurada en el entorno del servidor.',
-        });
-        return;
-      }
-
       const comuna = clampStr(body.comuna, 80, 'Pichilemu');
       const region = clampStr(body.region, 80, "Región de O'Higgins");
       const sector = clampStr(body.sector, 80, 'Alto Ramírez');
@@ -1968,121 +1958,43 @@ async function startServer() {
           'Strict rule: no text overlays, no watermarks, no property boundary lines, no labels, no logos, no UI elements.',
         ].join(' ') + extraSection;
 
-      const requestedModel = String(body.model || 'gemini-2.5-flash-image').trim();
-      const model =
-        requestedModel === 'imagen-3.0-generate-002'
-          ? 'imagen-3.0-generate-002'
-          : 'gemini-2.5-flash-image';
+      const seed = Math.floor(Math.random() * 1000000);
+      const pollinationsUrl = `https://pollinations.ai/prompt/${encodeURIComponent(prompt)}?width=1280&height=720&nologo=true&seed=${seed}`;
 
-      const ai = new GoogleGenAI({
-        apiKey,
-        httpOptions: { headers: { 'User-Agent': 'aistudio-build' } },
+      const imgRes = await fetch(pollinationsUrl, {
+        headers: { 'User-Agent': 'AmuleyPichilemuApp/2.5' },
       });
 
-      let generated: { data: string; mimeType: string } | null = null;
-
-      if (model === 'imagen-3.0-generate-002') {
-        const imgRes = await ai.models.generateImages({
-          model: 'imagen-3.0-generate-002',
-          prompt,
-          config: {
-            numberOfImages: 1,
-            aspectRatio: '16:9',
-            outputMimeType: 'image/jpeg',
-          },
-        });
-        const firstImg = imgRes?.generatedImages?.[0]?.image;
-        if (firstImg?.imageBytes) {
-          generated = {
-            data: firstImg.imageBytes,
-            mimeType: firstImg.mimeType || 'image/jpeg',
-          };
-        }
-      } else {
-        try {
-          const interaction = (await ai.interactions.create({
-            model: 'gemini-2.5-flash-image',
-            input: prompt,
-            response_format: {
-              type: 'image',
-              aspect_ratio: '16:9',
-            } as any,
-            store: false,
-          })) as any;
-          if (interaction?.output_image?.data) {
-            generated = {
-              data: interaction.output_image.data,
-              mimeType: interaction.output_image.mime_type || 'image/png',
-            };
-          } else {
-            for (const step of interaction?.steps ?? []) {
-              if (step?.type === 'model_output' && Array.isArray(step.content)) {
-                for (const block of step.content) {
-                  if (block?.type === 'image' && block?.data) {
-                    generated = {
-                      data: block.data,
-                      mimeType: block.mime_type || 'image/png',
-                    };
-                    break;
-                  }
-                }
-              }
-              if (generated) break;
-            }
-          }
-        } catch (interactionErr: any) {
-          const msg = String(interactionErr?.message || '');
-          const code = Number(interactionErr?.status || 0);
-          if (code === 400 || code === 404 || msg.toLowerCase().includes('not supported')) {
-            const contentRes = await ai.models.generateContent({
-              model: 'gemini-2.5-flash-image',
-              contents: prompt,
-              config: {
-                imageConfig: {
-                  aspectRatio: '16:9',
-                },
-              },
-            });
-            for (const cand of contentRes?.candidates ?? []) {
-              for (const part of cand?.content?.parts ?? []) {
-                if (part?.inlineData?.data) {
-                  generated = {
-                    data: part.inlineData.data,
-                    mimeType: part.inlineData.mimeType || 'image/png',
-                  };
-                  break;
-                }
-              }
-              if (generated) break;
-            }
-          } else {
-            throw interactionErr;
-          }
-        }
+      if (!imgRes.ok) {
+        throw new Error(`Pollinations.ai error HTTP ${imgRes.status}`);
       }
 
-      if (!generated?.data) {
-        res.status(502).json({
-          error:
-            'El modelo no devolvió una imagen válida para este prompt. Intenta ajustar la escena o instrucción.',
-        });
-        return;
+      const arrayBuffer = await imgRes.arrayBuffer();
+      const mimeType = imgRes.headers.get('content-type') || 'image/jpeg';
+      const uint8Array = new Uint8Array(arrayBuffer);
+
+      let binary = '';
+      const chunkSize = 8192;
+      for (let i = 0; i < uint8Array.length; i += chunkSize) {
+        const chunk = uint8Array.subarray(i, i + chunkSize);
+        binary += String.fromCharCode.apply(null, Array.from(chunk) as number[]);
       }
+      const base64 = btoa(binary);
 
       res.json({
         ok: true,
-        model,
-        mimeType: generated.mimeType,
-        imageBase64: generated.data,
-        dataUrl: `data:${generated.mimeType};base64,${generated.data}`,
+        mimeType,
+        imageBase64: base64,
+        dataUrl: `data:${mimeType};base64,${base64}`,
         prompt,
+        pollinationsUrl,
       });
     } catch (error: any) {
       console.error('Error in /api/admin/generar-imagen:', error);
       const status = Number(error?.status || error?.statusCode || 502);
       res.status(status >= 400 && status < 600 ? status : 502).json({
         error:
-          error?.message || 'Error al generar visualización con el servicio Gemini.',
+          error?.message || 'Error al generar visualización con Pollinations.ai.',
       });
     }
   });

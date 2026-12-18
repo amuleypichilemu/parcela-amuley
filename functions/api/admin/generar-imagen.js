@@ -1,7 +1,4 @@
-import { GoogleGenAI } from '@google/genai';
 import { jsonResponse } from '../../_utils/auth.js';
-
-const ALLOWED_MODELS = new Set(['gemini-2.5-flash-image', 'imagen-3.0-generate-002']);
 
 const SCENE_DESCRIPTIONS = {
   'Vista Aérea Panorámica':
@@ -67,55 +64,6 @@ function buildGeoreferencedPrompt(params) {
   ].join(' ') + extraSection;
 }
 
-function extractImageFromInteraction(interaction) {
-  if (interaction?.output_image?.data) {
-    return {
-      data: interaction.output_image.data,
-      mimeType: interaction.output_image.mime_type || 'image/png',
-    };
-  }
-  for (const step of interaction?.steps ?? []) {
-    if (step?.type === 'model_output' && Array.isArray(step.content)) {
-      for (const block of step.content) {
-        if (block?.type === 'image' && block?.data) {
-          return {
-            data: block.data,
-            mimeType: block.mime_type || 'image/png',
-          };
-        }
-      }
-    }
-  }
-  return null;
-}
-
-function extractImageFromGenerateContent(response) {
-  const candidates = response?.candidates ?? [];
-  for (const cand of candidates) {
-    const parts = cand?.content?.parts ?? [];
-    for (const part of parts) {
-      if (part?.inlineData?.data) {
-        return {
-          data: part.inlineData.data,
-          mimeType: part.inlineData.mimeType || 'image/png',
-        };
-      }
-    }
-  }
-  return null;
-}
-
-function getApiErrorDetails(err) {
-  const status = Number(err?.status || err?.statusCode || 502);
-  const message =
-    (err && typeof err === 'object' && err.message) ||
-    'Error al comunicarse con el servicio de generación de imágenes Gemini.';
-  return {
-    status: status >= 400 && status < 600 ? status : 502,
-    message,
-  };
-}
-
 export async function onRequestPost(context) {
   const { request, env, data } = context;
 
@@ -142,7 +90,7 @@ export async function onRequestPost(context) {
 
     const target = body?.target === 'parcela' ? 'parcela' : 'portada';
     const numeroLote = clampText(body?.numero_lote, 32, '');
-    const mimeType = String(body?.mimeType || 'image/png').trim().toLowerCase();
+    const mimeType = String(body?.mimeType || 'image/jpeg').trim().toLowerCase();
     const imageBase64 = String(body?.imageBase64 || '').trim();
 
     if (!['image/png', 'image/jpeg', 'image/webp'].includes(mimeType)) {
@@ -236,103 +184,49 @@ export async function onRequestPost(context) {
     });
   }
 
-  const apiKey = typeof env.GEMINI_API_KEY === 'string' ? env.GEMINI_API_KEY.trim() : '';
-  if (!apiKey || apiKey === 'MY_GEMINI_API_KEY') {
-    return jsonResponse(
-      {
-        error:
-          'GEMINI_API_KEY no está configurada en las variables de entorno del servidor Cloudflare.',
-      },
-      503
-    );
-  }
-
-  const requestedModel = String(body?.model || 'gemini-2.5-flash-image').trim();
-  const model = ALLOWED_MODELS.has(requestedModel)
-    ? requestedModel
-    : 'gemini-2.5-flash-image';
-
+  // Generation via Pollinations.ai
   const prompt = buildGeoreferencedPrompt(body || {});
-
-  const ai = new GoogleGenAI({
-    apiKey,
-    httpOptions: { headers: { 'User-Agent': 'aistudio-build' } },
-  });
+  const seed = Math.floor(Math.random() * 1000000);
+  const pollinationsUrl = `https://pollinations.ai/prompt/${encodeURIComponent(prompt)}?width=1280&height=720&nologo=true&seed=${seed}`;
 
   try {
-    let generated = null;
+    const imgRes = await fetch(pollinationsUrl, {
+      headers: { 'User-Agent': 'AmuleyPichilemuApp/2.5' },
+    });
 
-    if (model === 'imagen-3.0-generate-002') {
-      const imgRes = await ai.models.generateImages({
-        model: 'imagen-3.0-generate-002',
-        prompt,
-        config: {
-          numberOfImages: 1,
-          aspectRatio: '16:9',
-          outputMimeType: 'image/jpeg',
-        },
-      });
-      const firstImg = imgRes?.generatedImages?.[0]?.image;
-      if (firstImg?.imageBytes) {
-        generated = {
-          data: firstImg.imageBytes,
-          mimeType: firstImg.mimeType || 'image/jpeg',
-        };
-      }
-    } else {
-      try {
-        const interaction = await ai.interactions.create({
-          model: 'gemini-2.5-flash-image',
-          input: prompt,
-          response_format: {
-            type: 'image',
-            aspect_ratio: '16:9',
-          },
-          store: false,
-        });
-        generated = extractImageFromInteraction(interaction);
-      } catch (interactionErr) {
-        const msg = String(interactionErr?.message || '');
-        const code = Number(interactionErr?.status || 0);
-        // Si el endpoint de Interactions rechaza el alias 2.5, respaldar con generateContent estándar
-        if (code === 400 || code === 404 || msg.toLowerCase().includes('not supported')) {
-          const contentRes = await ai.models.generateContent({
-            model: 'gemini-2.5-flash-image',
-            contents: prompt,
-            config: {
-              imageConfig: {
-                aspectRatio: '16:9',
-              },
-            },
-          });
-          generated = extractImageFromGenerateContent(contentRes);
-        } else {
-          throw interactionErr;
-        }
-      }
+    if (!imgRes.ok) {
+      throw new Error(`Pollinations.ai error HTTP ${imgRes.status}`);
     }
 
-    if (!generated?.data) {
-      return jsonResponse(
-        {
-          error:
-            'El modelo no devolvió una imagen válida para este prompt. Intenta ajustar la escena o instrucción.',
-        },
-        502
-      );
+    const arrayBuffer = await imgRes.arrayBuffer();
+    const mimeType = imgRes.headers.get('content-type') || 'image/jpeg';
+    const uint8Array = new Uint8Array(arrayBuffer);
+
+    let binary = '';
+    const chunkSize = 8192;
+    for (let i = 0; i < uint8Array.length; i += chunkSize) {
+      const chunk = uint8Array.subarray(i, i + chunkSize);
+      binary += String.fromCharCode.apply(null, Array.from(chunk));
     }
+    const base64 = btoa(binary);
 
     return jsonResponse({
       ok: true,
-      model,
-      mimeType: generated.mimeType,
-      imageBase64: generated.data,
-      dataUrl: `data:${generated.mimeType};base64,${generated.data}`,
+      mimeType,
+      imageBase64: base64,
+      dataUrl: `data:${mimeType};base64,${base64}`,
       prompt,
+      pollinationsUrl,
     });
   } catch (err) {
-    console.error('Error generating AI image in Cloudflare Function:', err);
-    const { status, message } = getApiErrorDetails(err);
-    return jsonResponse({ error: message }, status);
+    console.error('Error generating image via Pollinations.ai:', err);
+    return jsonResponse(
+      {
+        error:
+          err instanceof Error ? err.message : 'Error al conectar con el servicio de Pollinations.ai.',
+      },
+      502
+    );
   }
 }
+
