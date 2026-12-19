@@ -22,6 +22,9 @@ import { matchesTipoParcela } from '../utils/parcelFilters';
 import {
   computeSelectedLoteCameraTarget,
   getPolygonSelectionStyle,
+  MAPLIBRE_3D_CAMERA_CONFIG,
+  MAPLIBRE_PARCEL_FOCUS_FIT_OPTIONS,
+  MAPLIBRE_SATELLITE_SOURCE_CONFIG,
 } from '../utils/fullscreenLotRail';
 
 if (
@@ -253,9 +256,16 @@ export function MapLibreMap({
       map.dragRotate.enable();
       map.touchPitch.enable();
       if (animate) {
-        map.easeTo({ pitch: 58, bearing: -25, duration: 900 });
+        map.easeTo({
+          pitch: MAPLIBRE_3D_CAMERA_CONFIG.pitch,
+          bearing: MAPLIBRE_3D_CAMERA_CONFIG.bearing,
+          duration: 900,
+        });
       } else {
-        map.jumpTo({ pitch: 58, bearing: -25 });
+        map.jumpTo({
+          pitch: MAPLIBRE_3D_CAMERA_CONFIG.pitch,
+          bearing: MAPLIBRE_3D_CAMERA_CONFIG.bearing,
+        });
       }
     } else {
       map.setTerrain(null);
@@ -490,7 +500,7 @@ export function MapLibreMap({
       zoom: 16.5,
       pitch: 0,
       bearing: 0,
-      maxPitch: 80,
+      maxPitch: MAPLIBRE_3D_CAMERA_CONFIG.maxPitch,
       maxZoom: 17.2,
       dragRotate: false,
       touchPitch: false,
@@ -499,13 +509,8 @@ export function MapLibreMap({
         version: 8,
         sources: {
           'esri-satellite': {
-            type: 'raster',
-            tiles: [
-              'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
-            ],
-            tileSize: 256,
-            maxzoom: 19,
-            attribution: 'Imágenes © Esri, Maxar',
+            ...MAPLIBRE_SATELLITE_SOURCE_CONFIG,
+            tiles: [...MAPLIBRE_SATELLITE_SOURCE_CONFIG.tiles],
           },
           'osm-street': {
             type: 'raster',
@@ -850,19 +855,15 @@ export function MapLibreMap({
 
     const target = computeSelectedLoteCameraTarget(currentGeo, targetNum);
     if (target) {
-      map.fitBounds(target.bounds, {
-        padding: 90,
-        maxZoom: 17.2,
-        duration: 850,
-      });
+      map.fitBounds(target.bounds, MAPLIBRE_PARCEL_FOCUS_FIT_OPTIONS);
       return;
     }
 
     if (typeof centroLng === 'number' && typeof centroLat === 'number') {
       map.flyTo({
         center: [centroLng, centroLat],
-        zoom: 17.2,
-        duration: 850,
+        zoom: MAPLIBRE_PARCEL_FOCUS_FIT_OPTIONS.maxZoom,
+        duration: MAPLIBRE_PARCEL_FOCUS_FIT_OPTIONS.duration,
       });
     }
   }, [focusLoteTrigger, centroLat, centroLng]);

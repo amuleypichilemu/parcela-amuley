@@ -19,6 +19,28 @@ export function getLotStatusDotColor(estado: EstadoLote | string | null | undefi
   }
 }
 
+export const MAPLIBRE_SATELLITE_SOURCE_CONFIG = {
+  type: 'raster' as const,
+  tiles: [
+    'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
+  ],
+  tileSize: 256,
+  maxzoom: 17,
+  attribution: 'Imágenes © Esri, Maxar',
+};
+
+export const MAPLIBRE_3D_CAMERA_CONFIG = {
+  pitch: 52,
+  maxPitch: 52,
+  bearing: -25,
+} as const;
+
+export const MAPLIBRE_PARCEL_FOCUS_FIT_OPTIONS = {
+  padding: 110,
+  maxZoom: 16.6,
+  duration: 850,
+} as const;
+
 export interface SelectedLoteCameraTarget {
   bounds: [[number, number], [number, number]];
   center: [number, number];
