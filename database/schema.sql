@@ -3,6 +3,11 @@
 CREATE TABLE IF NOT EXISTS proyectos (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   slug TEXT NOT NULL UNIQUE,
+  dominio_personalizado TEXT NOT NULL DEFAULT '',
+  comuna TEXT NOT NULL DEFAULT 'Pichilemu',
+  region TEXT NOT NULL DEFAULT 'O''Higgins',
+  sector TEXT NOT NULL DEFAULT 'Alto Ramírez',
+  activo INTEGER NOT NULL DEFAULT 1,
   brand_name TEXT NOT NULL,
   brand_subtitle TEXT NOT NULL,
   brand_color TEXT NOT NULL DEFAULT '#2D6A4F',
@@ -22,8 +27,9 @@ CREATE TABLE IF NOT EXISTS proyectos (
   pozo_costo_metro_clp INTEGER NOT NULL DEFAULT 120000,
   cierre_costo_metro_clp INTEGER NOT NULL DEFAULT 12000,
   puntos_interes_json TEXT NOT NULL DEFAULT '',
-  geojson_key TEXT NOT NULL DEFAULT 'data/amuley_parcelas.geojson',
-  geojson_parcelas_url TEXT NOT NULL DEFAULT '/api/proyecto?media=data%2Famuley_parcelas.geojson',
+  compra_tranquilidad_json TEXT NOT NULL DEFAULT '',
+  geojson_key TEXT NOT NULL DEFAULT 'proyectos/1/plano.geojson',
+  geojson_parcelas_url TEXT NOT NULL DEFAULT '/api/proyecto?media=proyectos%2F1%2Fplano.geojson',
   geojson_parcelas_json TEXT NOT NULL DEFAULT '',
   conectividad_image_url TEXT NOT NULL DEFAULT '/src/assets/images/parcela_vista_mar_1797440652100.jpg',
   contenido_web_json TEXT NOT NULL DEFAULT '',
@@ -34,7 +40,7 @@ CREATE TABLE IF NOT EXISTS proyectos (
 CREATE TABLE IF NOT EXISTS parcelas (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   proyecto_id INTEGER NOT NULL DEFAULT 1,
-  numero_lote TEXT NOT NULL UNIQUE,
+  numero_lote TEXT NOT NULL,
   rol_sii TEXT NOT NULL DEFAULT '',
   estado TEXT NOT NULL DEFAULT 'Disponible' CHECK (estado IN ('Disponible', 'Reservado', 'Vendido')),
   precio_clp INTEGER NOT NULL DEFAULT 0,
@@ -54,6 +60,7 @@ CREATE TABLE IF NOT EXISTS parcelas (
   notas TEXT NOT NULL DEFAULT '',
   fecha_reserva TEXT,
   updated_at TEXT NOT NULL,
+  UNIQUE (proyecto_id, numero_lote),
   FOREIGN KEY (proyecto_id) REFERENCES proyectos(id)
 );
 
@@ -96,7 +103,7 @@ CREATE TABLE IF NOT EXISTS leads (
 CREATE TABLE IF NOT EXISTS documentos_legales (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   proyecto_id INTEGER NOT NULL DEFAULT 1,
-  tipo_doc TEXT NOT NULL UNIQUE,
+  tipo_doc TEXT NOT NULL,
   titulo TEXT NOT NULL DEFAULT '',
   archivo_url TEXT NOT NULL,
   r2_key TEXT NOT NULL DEFAULT '',
@@ -106,12 +113,14 @@ CREATE TABLE IF NOT EXISTS documentos_legales (
   vigencia_dias INTEGER,
   subido_por TEXT NOT NULL DEFAULT '',
   updated_at TEXT NOT NULL,
+  UNIQUE (proyecto_id, tipo_doc),
   FOREIGN KEY (proyecto_id) REFERENCES proyectos(id)
 );
 
 -- Semilla inicial del proyecto, parcelas e hitos de avance
 INSERT OR IGNORE INTO proyectos (
-  id, slug, brand_name, brand_subtitle, brand_color, whatsapp_number,
+  id, slug, dominio_personalizado, comuna, region, sector, activo,
+  brand_name, brand_subtitle, brand_color, whatsapp_number,
   project_desc, project_legal, marquee_text, hero_image_url,
   centro_lat, centro_lng,
   cost_escritura, cost_agua, cost_fosa, cost_cerco,
@@ -119,6 +128,11 @@ INSERT OR IGNORE INTO proyectos (
 ) VALUES (
   1,
   'amuley-pichilemu',
+  '',
+  'Pichilemu',
+  'O''Higgins',
+  'Alto Ramírez',
+  1,
   'Parcelas Amuley',
   'Alto Ramírez, Pichilemu · Rol Propio',
   '#2D6A4F',
