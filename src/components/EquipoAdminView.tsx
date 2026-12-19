@@ -30,7 +30,6 @@ import { FinancialSummaryBar } from './FinancialSummaryBar';
 import { FotoRealOpcionIaModal } from './FotoRealOpcionIaModal';
 import { ManualOperativoTab } from './ManualOperativoTab';
 import { ManualPlanEditorTab } from './ManualPlanEditorTab';
-import { NuevaParcelacionModal } from './NuevaParcelacionModal';
 import { PdfSurfacesImporterCard } from './PdfSurfacesImporterCard';
 import { VideosYouTubeTab } from './VideosYouTubeTab';
 import { DEFAULT_COMPRA_TRANQUILIDAD, DEFAULT_PUNTOS_INTERES } from '../data/fallbackProyecto';
@@ -44,10 +43,8 @@ import type {
   LoteRecord,
   ParcelaFeatureCollection,
   ProjectConfig,
-  ProjectSummary,
   PuntoInteresRecord,
 } from '../types/parcela';
-import { canCreateProjectsForRole } from '../utils/multiProyecto';
 import { exportInventarioExcelCsv } from '../utils/csvExport';
 import {
   computeFeatureCentroid,
@@ -125,9 +122,6 @@ interface EquipoAdminViewProps {
     lote?: LoteRecord;
   }) => void;
   onOpenLogoModal?: () => void;
-  proyectos?: ProjectSummary[];
-  onSelectProyecto?: (slugOrId: string) => void;
-  onProjectCreated?: (newProyecto: ProjectConfig, updatedList: ProjectSummary[]) => void;
 }
 
 const ESTADOS: readonly EstadoLote[] = ['Disponible', 'Reservado', 'Vendido'];
@@ -157,14 +151,9 @@ export function EquipoAdminView({
   onDeleteLegalDoc,
   onApplyAiMedia,
   onOpenLogoModal,
-  proyectos,
-  onSelectProyecto,
-  onProjectCreated,
 }: EquipoAdminViewProps) {
   const [checkingAuth, setCheckingAuth] = useState(true);
   const [needsSetup, setNeedsSetup] = useState(false);
-  const [adminProyectos, setAdminProyectos] = useState<ProjectSummary[]>(proyectos || []);
-  const [nuevaParcelacionOpen, setNuevaParcelacionOpen] = useState(false);
 
   // Login / First-run setup form
   const [authNombre, setAuthNombre] = useState('Equipo Amuley');
@@ -861,64 +850,6 @@ export function EquipoAdminView({
   }, [authToken, onLogout]);
 
   useEffect(() => {
-    if (Array.isArray(proyectos) && proyectos.length > 0) {
-      setAdminProyectos(proyectos);
-    }
-  }, [proyectos]);
-
-  useEffect(() => {
-    if (!authToken) return;
-    let active = true;
-    fetch('/api/admin/proyectos', {
-      headers: { Authorization: `Bearer ${authToken}` },
-      cache: 'no-store',
-    })
-      .then((r) => (r.ok ? r.json() : null))
-      .then((data: { proyectos?: ProjectSummary[] } | null) => {
-        if (active && data && Array.isArray(data.proyectos)) {
-          setAdminProyectos(data.proyectos);
-        }
-      })
-      .catch(() => {});
-    return () => {
-      active = false;
-    };
-  }, [authToken, config.id]);
-
-  useEffect(() => {
-    setSelectedLote(lotes[0]?.numero_lote ?? '');
-    setEditingAvanceId(avances[0]?.id ?? null);
-    setIaTargetLote(null);
-    setLeads([]);
-    setLeadsError(null);
-    setUploadMsg(null);
-    setUploadErr(null);
-    setLoteStatusMsg(null);
-    setAvanceMsg(null);
-    setConfigMsg(null);
-    setWebContentMsg(null);
-    setDemStatusMsg(null);
-    setCorrelativeModalOpen(false);
-    setProportionalModalOpen(false);
-    setAutoClassifyModalOpen(false);
-    if (lotes.length === 0) {
-      setRolSii('');
-      setEstado('Disponible');
-      setPrecioClp('');
-      setPrecioUf('');
-      setSuperficie('');
-      setSuperficieServidumbre('0');
-      setSuperficieUtil('');
-      setTopografia('');
-      setOrientacion('');
-      setCotaMin('');
-      setCotaMax('');
-      setPendiente('');
-      setNotas('');
-    }
-  }, [config.id]);
-
-  useEffect(() => {
     const current = lotes.find((l) => l.numero_lote === selectedLote) ?? lotes[0];
     if (!current) return;
     if (current.numero_lote !== selectedLote) setSelectedLote(current.numero_lote);
@@ -958,8 +889,7 @@ export function EquipoAdminView({
   useEffect(() => {
     if (activeTab === 'consultas' && authToken) {
       setLeadsError(null);
-      const proyectoIdParam = encodeURIComponent(String(config.id ?? 1));
-      fetch(`/api/leads?proyecto_id=${proyectoIdParam}`, {
+      fetch('/api/leads', {
         headers: { Authorization: `Bearer ${authToken}` },
         cache: 'no-store',
       })
@@ -972,7 +902,7 @@ export function EquipoAdminView({
           setLeadsError(err instanceof Error ? err.message : 'Error al cargar leads.');
         });
     }
-  }, [activeTab, authToken, config.id]);
+  }, [activeTab, authToken]);
 
   const handleAuthSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -1351,8 +1281,8 @@ export function EquipoAdminView({
 
   return (
     <div className="min-h-screen bg-[#F8F9FA] text-zinc-900 amuley-print-reset-container">
-      <header className="bg-[#2D6A4F] text-white px-4 sm:px-6 min-h-14 py-2 flex flex-wrap items-center justify-between gap-3 sticky top-0 z-30 print:hidden amuley-print-hide">
-        <div className="flex items-center gap-3 min-w-0">
+      <header className="bg-[#2D6A4F] text-white px-6 h-14 flex items-center justify-between gap-6 sticky top-0 z-30 print:hidden amuley-print-hide">
+        <div className="flex items-center gap-4 min-w-0">
           <button
             type="button"
             onClick={onBackToMap}
@@ -1369,58 +1299,8 @@ export function EquipoAdminView({
           </div>
         </div>
         {adminUser && (
-          <div className="flex flex-wrap items-center gap-2.5 shrink-0">
-            <div className="inline-flex items-center gap-1.5 bg-white/12 border border-white/25 rounded-lg px-2 py-1">
-              <span className="text-[10px] font-semibold uppercase tracking-wider text-emerald-100 hidden md:inline">
-                Editando:
-              </span>
-              <select
-                aria-label="Seleccionar parcelación activa en panel equipo"
-                data-testid="admin-project-switcher"
-                value={config.slug || String(config.id ?? 1)}
-                onChange={(e) => onSelectProyecto?.(e.target.value)}
-                className="bg-transparent text-white text-xs font-semibold focus:outline-none cursor-pointer max-w-[190px] truncate"
-              >
-                {(adminProyectos.length > 0
-                  ? adminProyectos
-                  : [
-                      {
-                        id: config.id ?? 1,
-                        slug: config.slug || 'amuley',
-                        brand_name: config.brand_name,
-                        comuna: config.comuna,
-                        region: config.region,
-                        sector: config.sector,
-                        dominio_personalizado: config.dominio_personalizado,
-                        activo: config.activo ?? 1,
-                      },
-                    ]
-                ).map((proj) => (
-                  <option
-                    key={proj.id}
-                    value={proj.slug || String(proj.id)}
-                    className="text-zinc-900 bg-white"
-                  >
-                    {proj.brand_name}
-                    {proj.comuna ? ` (${proj.comuna})` : ''}
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            {canCreateProjectsForRole(adminUser.rol) && (
-              <button
-                type="button"
-                data-testid="open-nueva-parcelacion-btn"
-                onClick={() => setNuevaParcelacionOpen(true)}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold bg-emerald-400/25 hover:bg-emerald-400/35 border border-emerald-200/50 text-white rounded-lg transition-colors whitespace-nowrap cursor-pointer"
-              >
-                <Plus className="w-3.5 h-3.5" aria-hidden="true" />
-                <span>Nueva Parcelación</span>
-              </button>
-            )}
-
-            <span className="text-xs text-white/85 hidden xl:inline">
+          <div className="flex items-center gap-3 shrink-0">
+            <span className="text-xs text-white/85 hidden sm:inline">
               {adminUser.nombre} ({adminUser.email})
             </span>
             <button
@@ -4398,7 +4278,6 @@ export function EquipoAdminView({
         isOpen={fotoModalOpen}
         targetTitle={fotoModalTitle}
         currentUrl={fotoModalCurrentUrl}
-        proyectoId={config.id ?? 1}
         georefParams={{
           lat: config.centro_lat || -34.415,
           lng: config.centro_lng || -71.985,
@@ -4418,17 +4297,6 @@ export function EquipoAdminView({
             setWebConectImgUrl(newUrl);
             setWebContentMsg('Fotografía de conectividad actualizada. Haz clic en "Guardar Contenido Web" para guardarla en D1.');
           }
-        }}
-      />
-
-      <NuevaParcelacionModal
-        open={nuevaParcelacionOpen}
-        authToken={authToken}
-        onClose={() => setNuevaParcelacionOpen(false)}
-        onCreated={({ proyecto, proyectos: updatedList }) => {
-          setAdminProyectos(updatedList);
-          setNuevaParcelacionOpen(false);
-          onProjectCreated?.(proyecto, updatedList);
         }}
       />
     </div>

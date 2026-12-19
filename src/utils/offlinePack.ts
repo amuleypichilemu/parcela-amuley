@@ -6,8 +6,6 @@ import type {
   ProjectConfig,
 } from '../types/parcela';
 
-import { resolveProjectOfflineCacheKey } from './multiProyecto';
-
 export const OFFLINE_CACHE_KEY = 'amuley_offline_cache';
 export const TILE_CACHE_NAME = 'amuley-tiles-v1';
 export const APP_CACHE_NAME = 'amuley-app-v2';
@@ -107,16 +105,11 @@ export const OFFLINE_LANDMARKS: readonly OfflineLandmark[] = [
 export function readOfflineProyectoCache(
   storage: Pick<Storage, 'getItem'> | null | undefined = typeof window !== 'undefined'
     ? window.localStorage
-    : null,
-  proyectoId: number | string | null = 1
+    : null
 ): AmuleyOfflineCache | null {
   if (!storage) return null;
-  const scopedKey = resolveProjectOfflineCacheKey(proyectoId);
   try {
-    let raw = storage.getItem(scopedKey);
-    if (!raw && (Number(proyectoId) === 1 || !proyectoId)) {
-      raw = storage.getItem(OFFLINE_CACHE_KEY);
-    }
+    const raw = storage.getItem(OFFLINE_CACHE_KEY);
     if (!raw) return null;
     const parsed = JSON.parse(raw) as Partial<AmuleyOfflineCache>;
     if (!parsed || !parsed.proyecto || !parsed.proyecto.geojson || !Array.isArray(parsed.proyecto.lotes)) {
@@ -142,13 +135,10 @@ export function saveOfflineProyectoCache(
   },
   storage: Pick<Storage, 'getItem' | 'setItem'> | null | undefined = typeof window !== 'undefined'
     ? window.localStorage
-    : null,
-  proyectoId?: number | string | null
+    : null
 ): AmuleyOfflineCache | null {
   if (!storage) return null;
-  const resolvedId = proyectoId ?? patch.proyecto?.config?.id ?? 1;
-  const scopedKey = resolveProjectOfflineCacheKey(resolvedId);
-  const existing = readOfflineProyectoCache(storage, resolvedId);
+  const existing = readOfflineProyectoCache(storage);
   const proyecto = patch.proyecto ?? existing?.proyecto;
   if (!proyecto) return null;
 
@@ -162,7 +152,7 @@ export function saveOfflineProyectoCache(
   };
 
   try {
-    storage.setItem(scopedKey, JSON.stringify(next));
+    storage.setItem(OFFLINE_CACHE_KEY, JSON.stringify(next));
     return next;
   } catch {
     return null;
@@ -376,19 +366,14 @@ export async function downloadOfflineFieldPack(params: {
   }
   const tiles = Array.from(tilesMap.values());
 
-  const projectId = proyecto.config.id ?? 1;
-  const projectSlug = proyecto.config.slug;
   const assetUrls = new Set<string>([
     '/',
     '/manifest.json',
     '/amuley-logo.svg',
+    '/data/amuley_parcelas.geojson',
+    '/api/proyecto',
     '/api/indicadores',
-    projectSlug ? `/api/proyecto?proyecto=${encodeURIComponent(projectSlug)}` : '/api/proyecto',
   ]);
-  if (projectId === 1) {
-    assetUrls.add('/api/proyecto');
-    assetUrls.add('/data/amuley_parcelas.geojson');
-  }
   if (proyecto.config.hero_image_url) {
     assetUrls.add(proyecto.config.hero_image_url);
   }
@@ -413,8 +398,8 @@ export async function downloadOfflineFieldPack(params: {
 
   report('data', 'Guardando polígonos, valores y recursos locales...');
 
-  // 1. Persist structured JSON snapshot in localStorage scoped by proyecto_id
-  saveOfflineProyectoCache({ proyecto, indicadores }, undefined, projectId);
+  // 1. Persist structured JSON snapshot in localStorage
+  saveOfflineProyectoCache({ proyecto, indicadores });
 
   // 2. Cache app assets & JSON endpoints in Cache API concurrently with timeout
   if (typeof caches !== 'undefined') {
@@ -495,7 +480,7 @@ export async function downloadOfflineFieldPack(params: {
     bbox,
   };
 
-  saveOfflineProyectoCache({ proyecto, indicadores, tilePack }, undefined, projectId);
+  saveOfflineProyectoCache({ proyecto, indicadores, tilePack });
   completed = total;
   report('done', '✓ Listo para usar sin internet en terreno');
 

@@ -98,38 +98,7 @@ export interface VideoPromocional {
   orden?: number;
 }
 
-export interface ProjectSummary {
-  id: number;
-  slug: string;
-  brand_name: string;
-  brand_subtitle: string;
-  brand_color: string;
-  dominio_personalizado?: string;
-  comuna?: string;
-  region?: string;
-  sector?: string;
-  activo?: boolean;
-}
-
-export interface CreateProjectPayload {
-  brand_name: string;
-  slug: string;
-  dominio_personalizado?: string;
-  comuna: string;
-  region: string;
-  sector: string;
-  brand_color: string;
-  whatsapp_number?: string;
-}
-
 export interface ProjectConfig {
-  id?: number;
-  slug?: string;
-  dominio_personalizado?: string;
-  comuna?: string;
-  region?: string;
-  sector?: string;
-  activo?: boolean;
   brand_name: string;
   brand_subtitle: string;
   brand_color: string;

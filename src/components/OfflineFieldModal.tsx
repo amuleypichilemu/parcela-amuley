@@ -177,8 +177,8 @@ export function OfflineFieldModal({
               Modo Terreno Offline
             </h2>
             <p className="text-xs text-stone-500 mt-0.5">
-              Prepara tu teléfono con el mapa satelital, parcelas y ruta de llegada antes de salir a{' '}
-              {config.sector || config.comuna || 'Alto Ramírez'}.
+              Prepara tu teléfono con el mapa satelital, parcelas y ruta de llegada antes de salir a
+              Alto Ramírez.
             </p>
           </div>
 
@@ -376,7 +376,7 @@ export function OfflineFieldModal({
                   id="offline-route-heading"
                   className="font-display text-base font-semibold text-stone-900 mt-0.5"
                 >
-                  Cómo Llegar desde {config.comuna || 'Pichilemu'} al Portón de Acceso
+                  Cómo Llegar desde Pichilemu al Portón de Acceso
                 </h3>
               </div>
 
