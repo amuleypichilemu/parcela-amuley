@@ -30,8 +30,8 @@ export const MAPLIBRE_SATELLITE_SOURCE_CONFIG = {
 };
 
 export const MAPLIBRE_3D_CAMERA_CONFIG = {
-  pitch: 52,
-  maxPitch: 52,
+  pitch: 65,
+  maxPitch: 85,
   bearing: -25,
 } as const;
 

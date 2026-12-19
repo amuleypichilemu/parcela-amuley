@@ -125,11 +125,11 @@ test('getPolygonSelectionStyle boosts selected parcel and dims non-selected parc
   assert.equal(idle.fillOpacity, 0.36);
 });
 
-test('MapLibre satellite source caps requests at maxzoom 17 with tileSize 256 and 3D pitch maxes at 52°', () => {
+test('MapLibre satellite source caps requests at maxzoom 17 with tileSize 256 and 3D pitch uses 65° / maxPitch 85°', () => {
   assert.equal(MAPLIBRE_SATELLITE_SOURCE_CONFIG.maxzoom, 17);
   assert.equal(MAPLIBRE_SATELLITE_SOURCE_CONFIG.tileSize, 256);
-  assert.equal(MAPLIBRE_3D_CAMERA_CONFIG.pitch, 52);
-  assert.equal(MAPLIBRE_3D_CAMERA_CONFIG.maxPitch, 52);
+  assert.equal(MAPLIBRE_3D_CAMERA_CONFIG.pitch, 65);
+  assert.equal(MAPLIBRE_3D_CAMERA_CONFIG.maxPitch, 85);
   assert.equal(MAPLIBRE_PARCEL_FOCUS_FIT_OPTIONS.maxZoom, 16.6);
   assert.equal(MAPLIBRE_PARCEL_FOCUS_FIT_OPTIONS.padding, 110);
 });
