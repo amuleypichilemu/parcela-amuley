@@ -10,6 +10,7 @@ import {
   FileDown,
   FileSpreadsheet,
   FileText,
+  FolderCheck,
   KeyRound,
   Landmark,
   Layers,
@@ -71,6 +72,7 @@ const SECTION_ICONS: Record<string, typeof BookOpen> = {
   g: Sparkles,
   h: Clock,
   i: Youtube,
+  j: FolderCheck,
 };
 
 const PITCH_ICONS: Record<PitchAudienceId, typeof Rocket> = {
@@ -184,8 +186,8 @@ export function ManualOperativoTab({
           <p className="text-xs text-zinc-600 leading-relaxed">
             Guía paso a paso actualizada: Mapa ampliable con barra lateral translúcida, Videos Promocionales
             Adaptativos (YouTube 16:9 y Shorts 9:16), Modo Terreno Offline sin señal, CAD (.DXF) / MultiPolygon,
-            cotas DEM satelitales, Carpeta Legal R2 de 7 ranuras con alertas a 7 días y captura de leads,
-            Gestor de Contenido Total, Estudio Visual Dual (Fotos Reales + Workers AI) y multi-dominio.
+            cotas DEM satelitales, Carpeta Legal R2 de 7 ranuras, Postventa y Escrituras (4 fases / 10 hitos),
+            Gestor de Contenido Total, Estudio Visual Dual (Fotos Reales + Workers AI) y multi-parcelación.
           </p>
         </div>
 
@@ -511,11 +513,11 @@ export function ManualOperativoTab({
               en Cloudflare Pages (<code className="text-emerald-300">DB</code> D1,{' '}
               <code className="text-emerald-300">MEDIA_BUCKET</code> R2 y{' '}
               <code className="text-emerald-300">AI</code> Workers AI), configurar{' '}
-              <code className="text-amber-200">wrangler.toml</code>, definir secretos (
-              <code className="text-amber-200">SESSION_SECRET</code> /{' '}
-              <code className="text-amber-200">ADMIN_PASSCODE</code>) y el{' '}
-              <strong className="text-white">Script SQL Maestro Completo</strong> con las 6 tablas,
-              índices y datos semilla.
+              <code className="text-amber-200">wrangler.toml</code>, definir los secretos obligatorios (
+              <code className="text-amber-200">ADMIN_PASSCODE</code> y{' '}
+              <code className="text-amber-200">SESSION_SECRET</code>) y el{' '}
+              <strong className="text-white">Script SQL Maestro Definitivo</strong> con las 9 tablas
+              (incluyendo empresas, multi-parcelación y Postventa/Escrituras), índices únicos compuestos y datos semilla.
             </p>
           </div>
 

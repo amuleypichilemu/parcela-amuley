@@ -167,15 +167,57 @@ test('canAccessTechnicalManual strictly restricts technical manual to rol admin'
 });
 
 test('MASTER_SQL_SCRIPT and WRANGLER_TOML_TEMPLATE align with database/schema.sql and wrangler.toml bindings', () => {
-  const tables = ['proyectos', 'parcelas', 'avances_obra', 'usuarios', 'leads', 'documentos_legales'];
-  for (const tbl of tables) {
-    assert.match(MASTER_SQL_SCRIPT, new RegExp(`CREATE TABLE IF NOT EXISTS ${tbl}`, 'i'));
+  const tables = [
+    'empresas',
+    'usuarios',
+    'proyectos',
+    'parcelas',
+    'avances_obra',
+    'leads',
+    'documentos_legales',
+    'ventas_expedientes',
+    'ventas_documentos',
+  ];
+  const schemaActual = readFileSync('database/schema.sql', 'utf8');
+
+  for (const sqlText of [MASTER_SQL_SCRIPT, schemaActual]) {
+    for (const tbl of tables) {
+      assert.match(sqlText, new RegExp(`CREATE TABLE IF NOT EXISTS ${tbl}`, 'i'), `Missing table ${tbl}`);
+    }
+    const requiredCols = [
+      'contact_email',
+      'project_sector',
+      'project_location',
+      'cost_empalme',
+      'cost_cerco_ml',
+      'costo_pozo_metro_clp',
+      'costo_cerco_metro_clp',
+      'videos_promocionales_json',
+      'compra_tranquilidad_json',
+      'contenido_web_json',
+      'puntos_interes_json',
+      'superficie_util_m2',
+      'superficie_servidumbre_m2',
+      'precio_uf',
+      'precio_modo_master',
+      'imagen_ia_url',
+      'galeria_fotos_json',
+      'slot_id',
+    ];
+    for (const col of requiredCols) {
+      assert.match(sqlText, new RegExp(`\\b${col}\\b`), `Missing column ${col}`);
+    }
+    assert.match(sqlText, /UNIQUE\s*\(\s*proyecto_id\s*,\s*numero_lote\s*\)/i);
+    assert.match(sqlText, /UNIQUE\s*\(\s*proyecto_id\s*,\s*slot_id\s*\)/i);
+    assert.match(sqlText, /CREATE UNIQUE INDEX/i);
+    assert.match(sqlText, /INSERT OR IGNORE INTO proyectos/i);
   }
-  assert.match(MASTER_SQL_SCRIPT, /videos_promocionales_json/);
-  assert.match(MASTER_SQL_SCRIPT, /CREATE UNIQUE INDEX/i);
-  assert.match(MASTER_SQL_SCRIPT, /INSERT OR IGNORE INTO proyectos/i);
 
   assert.ok(TECHNICAL_DEPLOYMENT_STEPS.length >= 4);
+  const stepsJoined = TECHNICAL_DEPLOYMENT_STEPS.flatMap((s) => s.commandsOrNotes).join(' ');
+  assert.match(stepsJoined, /ADMIN_PASSCODE/);
+  assert.match(stepsJoined, /SESSION_SECRET/);
+
   const wranglerActual = readFileSync('wrangler.toml', 'utf8');
   assert.match(wranglerActual, /binding\s*=\s*"AI"/);
   assert.match(wranglerActual, /bf1e9d2d-a616-4c34-9077-b86f07590be3/);

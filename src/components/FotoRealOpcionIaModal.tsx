@@ -5,6 +5,7 @@ interface FotoRealOpcionIaModalProps {
   isOpen: boolean;
   targetTitle: string;
   currentUrl?: string;
+  proyectoId?: number;
   georefParams: {
     lat: number;
     lng: number;
@@ -30,6 +31,7 @@ export function FotoRealOpcionIaModal({
   isOpen,
   targetTitle,
   currentUrl,
+  proyectoId = 1,
   georefParams,
   authToken,
   onClose,
@@ -74,6 +76,7 @@ export function FotoRealOpcionIaModal({
           },
           body: JSON.stringify({
             tipo: 'upload_media',
+            proyecto_id: proyectoId,
             filename: file.name,
             contentType: file.type || 'image/jpeg',
             base64Data,
@@ -108,6 +111,7 @@ export function FotoRealOpcionIaModal({
         },
         body: JSON.stringify({
           action: 'generate',
+          proyecto_id: proyectoId,
           sector: sectorStr,
           cota_m: georefParams.cota_m,
           pendiente_pct: georefParams.pendiente_pct,
@@ -154,6 +158,7 @@ export function FotoRealOpcionIaModal({
         },
         body: JSON.stringify({
           tipo: 'upload_media',
+          proyecto_id: proyectoId,
           filename: `ia_render_${Date.now()}.jpg`,
           contentType: previewMimeType,
           base64Data: previewBase64,

@@ -2,10 +2,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { MANUAL_OPERATIVO_SECTIONS } from './manualOperativoPdf';
 
-test('MANUAL_OPERATIVO_SECTIONS has all 9 sections covering all system modules', () => {
-  assert.equal(MANUAL_OPERATIVO_SECTIONS.length, 9);
+test('MANUAL_OPERATIVO_SECTIONS has all 10 sections covering all system modules', () => {
+  assert.equal(MANUAL_OPERATIVO_SECTIONS.length, 10);
   const codes = MANUAL_OPERATIVO_SECTIONS.map((s) => s.code);
-  assert.deepEqual(codes, ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h', 'i']);
+  assert.deepEqual(codes, ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h', 'i', 'j']);
 });
 
 test('Section b covers Mapa Ampliable con barra lateral translúcida', () => {
@@ -54,4 +54,16 @@ test('Section i covers Videos Promocionales Adaptativos (YouTube)', () => {
   assert.match(ytBullets, /youtube-nocookie\.com/i);
   assert.match(ytBullets, /9:16/);
   assert.match(ytBullets, /videos_promocionales_json/);
+});
+
+test('Section j covers Postventa y Escrituras (4 fases, 10 hitos, R2)', () => {
+  const secJ = MANUAL_OPERATIVO_SECTIONS.find((s) => s.code === 'j');
+  assert.ok(secJ);
+  assert.match(secJ.title, /Postventa/i);
+  const joined = secJ.blocks.flatMap((b) => b.bullets).join(' ');
+  assert.match(joined, /Vendida/i);
+  assert.match(joined, /10 Hitos|10 hitos/i);
+  assert.match(joined, /F2890/);
+  assert.match(joined, /ventas_expedientes/);
+  assert.match(joined, /ventas_documentos/);
 });

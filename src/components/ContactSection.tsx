@@ -49,6 +49,7 @@ export function ContactSection({ lotes, preselectedLote, prefilledMessage, confi
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
+          proyecto_id: config?.id ?? 1,
           nombre,
           email,
           telefono,

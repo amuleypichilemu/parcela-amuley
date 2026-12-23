@@ -947,6 +947,7 @@ export function SidebarInspector({
                             method: 'POST',
                             headers: { 'Content-Type': 'application/json' },
                             body: JSON.stringify({
+                              proyecto_id: config?.id ?? 1,
                               nombre: kitNombre.trim(),
                               telefono: kitTelefono.trim(),
                               email: '',

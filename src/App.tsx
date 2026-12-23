@@ -39,6 +39,7 @@ import type {
   LoteRecord,
   ParcelaFeatureCollection,
   ProjectConfig,
+  ProjectSummary,
   TipoParcelaFilter,
 } from './types/parcela';
 import { evaluarPosicionEnLoteo } from './utils/herramientas';
@@ -51,6 +52,7 @@ import {
   normalizeNumeroLote,
 } from './utils/formatters';
 import { downloadAmuleyEps, downloadAmuleySvg } from './utils/logoExport';
+import { shouldShowPublicProjectSwitcher } from './utils/multiProyecto';
 import {
   readOfflineProyectoCache,
   saveOfflineProyectoCache,
@@ -58,6 +60,12 @@ import {
 } from './utils/offlinePack';
 import { matchesTipoParcela } from './utils/parcelFilters';
 import { captureReferralFromUrl } from './utils/referral';
+
+function readProyectoParamFromUrl(): string | null {
+  if (typeof window === 'undefined') return null;
+  const params = new URLSearchParams(window.location.search);
+  return params.get('proyecto') || params.get('proyecto_id') || null;
+}
 
 function normalizeLotesList(list: LoteRecord[]): LoteRecord[] {
   return list.map((l) => ({
@@ -98,11 +106,18 @@ const FILTER_OPTIONS: readonly ('Todos' | EstadoLote)[] = [
 
 export default function App() {
   const [viewMode, setViewMode] = useState<'public' | 'admin'>('public');
+  const [activeProyectoParam, setActiveProyectoParam] = useState<string | null>(() =>
+    readProyectoParamFromUrl()
+  );
+  const [availableProyectos, setAvailableProyectos] = useState<ProjectSummary[]>([]);
   const [geojson, setGeojson] = useState<ParcelaFeatureCollection | null>(null);
   const [lotes, setLotes] = useState<LoteRecord[]>([]);
   const [avances, setAvances] = useState<AvanceObraRecord[]>(FALLBACK_AVANCES);
   const [documentosLegales, setDocumentosLegales] = useState<DocumentoLegalRecord[]>([]);
   const [config, setConfig] = useState<ProjectConfig>(FALLBACK_CONFIG);
+  const activeProyectoId = config.id ?? 1;
+  const activeProyectoIdRef = useRef<number>(activeProyectoId);
+  activeProyectoIdRef.current = activeProyectoId;
   const [selectedLoteNumber, setSelectedLoteNumber] = useState<string | null>('1');
   const [preselectedInquiryLote, setPreselectedInquiryLote] = useState<string | null>('1');
   const [prefilledInquiryMsg, setPrefilledInquiryMsg] = useState<{
@@ -154,14 +169,17 @@ export default function App() {
   const isOnline = useOnlineStatus();
   const [usingOfflineCache, setUsingOfflineCache] = useState(false);
   const [offlineLastSavedAt, setOfflineLastSavedAt] = useState<string | null>(
-    () => readOfflineProyectoCache()?.savedAt ?? null
+    () => readOfflineProyectoCache(undefined, activeProyectoId)?.savedAt ?? null
   );
   const [offlineTilePack, setOfflineTilePack] = useState<OfflineTilePackMeta | null>(
-    () => readOfflineProyectoCache()?.tilePack ?? null
+    () => readOfflineProyectoCache(undefined, activeProyectoId)?.tilePack ?? null
   );
 
-  const hydrateFromOfflineCache = useCallback((): boolean => {
-    const cached = readOfflineProyectoCache();
+  const hydrateFromOfflineCache = useCallback((proyectoIdHint?: number): boolean => {
+    const cached = readOfflineProyectoCache(
+      undefined,
+      proyectoIdHint ?? activeProyectoIdRef.current
+    );
     if (!cached) return false;
     const normLotes = normalizeLotesList(cached.proyecto.lotes);
     const normGeo = normalizeGeoJsonCollection(cached.proyecto.geojson);
@@ -177,6 +195,9 @@ export default function App() {
       setSelectedLoteNumber((prev) =>
         prev && normLotes.some((l) => l.numero_lote === prev) ? prev : normLotes[0].numero_lote
       );
+    } else {
+      setSelectedLoteNumber(null);
+      setMapPopupOpen(false);
     }
     document.title = `${cached.proyecto.config.brand_name} | Plano Interactivo`;
     setOfflineLastSavedAt(cached.savedAt);
@@ -204,104 +225,196 @@ export default function App() {
     document.title = `${FALLBACK_CONFIG.brand_name} | Plano Interactivo`;
   }, []);
 
-  const fetchAllData = useCallback(async () => {
-    setLoading(true);
-    setError(null);
+  const fetchAllData = useCallback(
+    async (explicitParam?: string | null) => {
+      setLoading(true);
+      setError(null);
 
-    if (typeof navigator !== 'undefined' && !navigator.onLine) {
-      const hydrated = hydrateFromOfflineCache();
-      if (!hydrated) {
-        await loadFallbackData();
-      }
-      setLoading(false);
-      return;
-    }
+      const paramToFetch =
+        explicitParam !== undefined ? explicitParam : readProyectoParamFromUrl() ?? activeProyectoParam;
+      const previousId = activeProyectoIdRef.current;
 
-    try {
-      const res = await fetch('/api/proyecto', { cache: 'no-store' });
-      if (!res.ok) {
-        throw new Error(`HTTP ${res.status}`);
-      }
-
-      const data = (await res.json()) as {
-        config?: ProjectConfig;
-        lotes?: LoteRecord[];
-        avances?: AvanceObraRecord[];
-        documentos_legales?: DocumentoLegalRecord[];
-        geojson?: ParcelaFeatureCollection | null;
-      };
-
-      const nextConfig = data.config ?? FALLBACK_CONFIG;
-      const nextLotes = normalizeLotesList(
-        data.lotes && data.lotes.length > 0 ? data.lotes : FALLBACK_LOTES
-      );
-      const nextAvances =
-        data.avances && data.avances.length > 0 ? data.avances : FALLBACK_AVANCES;
-      const nextDocsLegales = Array.isArray(data.documentos_legales)
-        ? data.documentos_legales
-        : [];
-      let nextGeo = data.geojson ?? null;
-
-      if (!nextGeo) {
-        try {
-          const staticGeoRes = await fetch('/data/amuley_parcelas.geojson', {
-            cache: 'no-store',
-          });
-          if (staticGeoRes.ok) {
-            nextGeo = (await staticGeoRes.json()) as ParcelaFeatureCollection;
-          }
-        } catch {
-          nextGeo = FALLBACK_GEOJSON;
+      if (typeof navigator !== 'undefined' && !navigator.onLine) {
+        const numericHint =
+          paramToFetch && /^\d+$/.test(paramToFetch) ? Number(paramToFetch) : previousId;
+        const hydrated = hydrateFromOfflineCache(numericHint);
+        if (!hydrated && numericHint === 1) {
+          await loadFallbackData();
         }
+        setLoading(false);
+        return;
       }
 
-      const normalizedGeo = normalizeGeoJsonCollection(nextGeo ?? FALLBACK_GEOJSON);
+      try {
+        const apiUrl = paramToFetch
+          ? `/api/proyecto?proyecto=${encodeURIComponent(paramToFetch)}`
+          : '/api/proyecto';
+        const res = await fetch(apiUrl, {
+          cache: 'no-store',
+          headers: authToken ? { Authorization: `Bearer ${authToken}` } : {},
+        });
+        if (!res.ok) {
+          throw new Error(`HTTP ${res.status}`);
+        }
 
-      setConfig(nextConfig);
-      setLotes(nextLotes);
-      setAvances(nextAvances);
-      setDocumentosLegales(nextDocsLegales);
-      setGeojson(normalizedGeo);
-      setUsingOfflineCache(false);
-      document.title = `${nextConfig.brand_name} | Plano Interactivo`;
+        const data = (await res.json()) as {
+          config?: ProjectConfig;
+          proyecto_id?: number;
+          proyectos?: ProjectSummary[];
+          lotes?: LoteRecord[];
+          avances?: AvanceObraRecord[];
+          documentos_legales?: DocumentoLegalRecord[];
+          geojson?: ParcelaFeatureCollection | null;
+        };
 
-      const savedSnapshot = saveOfflineProyectoCache({
-        proyecto: {
-          config: nextConfig,
-          lotes: nextLotes,
-          avances: nextAvances,
-          documentos_legales: nextDocsLegales,
-          geojson: normalizedGeo,
-        },
-      });
-      if (savedSnapshot) {
-        setOfflineLastSavedAt(savedSnapshot.savedAt);
-        setOfflineTilePack(savedSnapshot.tilePack ?? null);
-      }
+        const nextConfig = data.config ?? FALLBACK_CONFIG;
+        const resolvedId = Number(data.proyecto_id ?? nextConfig.id ?? 1);
+        const isDefaultProject = resolvedId === 1;
 
-      if (nextLotes.length > 0) {
-        setSelectedLoteNumber((prev) =>
-          prev && nextLotes.some((l) => l.numero_lote === prev)
-            ? prev
-            : nextLotes[0].numero_lote
+        const nextLotes = normalizeLotesList(
+          Array.isArray(data.lotes)
+            ? data.lotes.length > 0
+              ? data.lotes
+              : isDefaultProject
+              ? FALLBACK_LOTES
+              : []
+            : isDefaultProject
+            ? FALLBACK_LOTES
+            : []
         );
+        const nextAvances = Array.isArray(data.avances)
+          ? data.avances.length > 0
+            ? data.avances
+            : isDefaultProject
+            ? FALLBACK_AVANCES
+            : []
+          : isDefaultProject
+          ? FALLBACK_AVANCES
+          : [];
+        const nextDocsLegales = Array.isArray(data.documentos_legales)
+          ? data.documentos_legales
+          : [];
+
+        let nextGeo = data.geojson ?? null;
+        if (!nextGeo && isDefaultProject) {
+          try {
+            const staticGeoRes = await fetch('/data/amuley_parcelas.geojson', {
+              cache: 'no-store',
+            });
+            if (staticGeoRes.ok) {
+              nextGeo = (await staticGeoRes.json()) as ParcelaFeatureCollection;
+            }
+          } catch {
+            nextGeo = FALLBACK_GEOJSON;
+          }
+        }
+        const normalizedGeo = normalizeGeoJsonCollection(
+          nextGeo ?? { type: 'FeatureCollection', features: [] }
+        );
+
+        const switchedProject = resolvedId !== previousId;
+        if (switchedProject) {
+          setMapPopupOpen(false);
+          setCompareLoteNumbers([]);
+          setStatusFilter('Todos');
+          setTipoFilter('Todas');
+          setGuidedLoteNumber(null);
+          setPrefilledInquiryMsg(null);
+        }
+
+        setConfig({ ...nextConfig, id: resolvedId });
+        if (Array.isArray(data.proyectos)) {
+          setAvailableProyectos(data.proyectos);
+        }
+        setLotes(nextLotes);
+        setAvances(nextAvances);
+        setDocumentosLegales(nextDocsLegales);
+        setGeojson(normalizedGeo);
+        setUsingOfflineCache(false);
+        document.title = `${nextConfig.brand_name} | Plano Interactivo`;
+
+        const savedSnapshot = saveOfflineProyectoCache(
+          {
+            proyecto: {
+              config: { ...nextConfig, id: resolvedId },
+              lotes: nextLotes,
+              avances: nextAvances,
+              documentos_legales: nextDocsLegales,
+              geojson: normalizedGeo,
+            },
+          },
+          undefined,
+          resolvedId
+        );
+        if (savedSnapshot) {
+          setOfflineLastSavedAt(savedSnapshot.savedAt);
+          setOfflineTilePack(savedSnapshot.tilePack ?? null);
+        } else {
+          const cachedMeta = readOfflineProyectoCache(undefined, resolvedId);
+          setOfflineLastSavedAt(cachedMeta?.savedAt ?? null);
+          setOfflineTilePack(cachedMeta?.tilePack ?? null);
+        }
+
+        if (nextLotes.length > 0) {
+          setSelectedLoteNumber((prev) =>
+            !switchedProject && prev && nextLotes.some((l) => l.numero_lote === prev)
+              ? prev
+              : nextLotes[0].numero_lote
+          );
+          setPreselectedInquiryLote(nextLotes[0].numero_lote);
+        } else {
+          setSelectedLoteNumber(null);
+          setPreselectedInquiryLote('General');
+        }
+
+        if (switchedProject) {
+          setFitTrigger((c) => c + 1);
+        }
+      } catch {
+        const numericHint =
+          paramToFetch && /^\d+$/.test(paramToFetch) ? Number(paramToFetch) : previousId;
+        const hydrated = hydrateFromOfflineCache(numericHint);
+        if (!hydrated && numericHint === 1) {
+          await loadFallbackData();
+        }
+      } finally {
+        setLoading(false);
       }
-    } catch {
-      const hydrated = hydrateFromOfflineCache();
-      if (!hydrated) {
-        await loadFallbackData();
+    },
+    [activeProyectoParam, authToken, hydrateFromOfflineCache, loadFallbackData]
+  );
+
+  const handleSwitchProyecto = useCallback(
+    (slugOrId: string, options?: { syncUrl?: boolean }) => {
+      const cleanParam = String(slugOrId || '').trim();
+      if (!cleanParam) return;
+      setActiveProyectoParam(cleanParam);
+      if (options?.syncUrl !== false && typeof window !== 'undefined') {
+        const nextUrl = new URL(window.location.href);
+        nextUrl.searchParams.set('proyecto', cleanParam);
+        window.history.pushState({ proyecto: cleanParam }, '', nextUrl.toString());
       }
-    } finally {
-      setLoading(false);
-    }
-  }, [hydrateFromOfflineCache, loadFallbackData]);
+      void fetchAllData(cleanParam);
+    },
+    [fetchAllData]
+  );
+
+  useEffect(() => {
+    const onPopState = () => {
+      const urlParam = readProyectoParamFromUrl();
+      setActiveProyectoParam(urlParam);
+      void fetchAllData(urlParam);
+    };
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
+  }, [fetchAllData]);
 
   useEffect(() => {
     captureReferralFromUrl();
-    fetchAllData();
+    void fetchAllData();
 
     if (typeof navigator !== 'undefined' && !navigator.onLine) {
-      const cached = readOfflineProyectoCache();
+      const cached = readOfflineProyectoCache(undefined, activeProyectoIdRef.current);
       if (cached?.indicadores?.uf && cached?.indicadores?.dolar) {
         setIndicators(cached.indicadores);
       }
@@ -317,11 +430,11 @@ export default function App() {
         if (data && data.uf && data.dolar) {
           const nextInd = { uf: data.uf, dolar: data.dolar, fuente: data.fuente };
           setIndicators(nextInd);
-          saveOfflineProyectoCache({ indicadores: nextInd });
+          saveOfflineProyectoCache({ indicadores: nextInd }, undefined, activeProyectoIdRef.current);
         }
       })
       .catch(() => {
-        const cached = readOfflineProyectoCache();
+        const cached = readOfflineProyectoCache(undefined, activeProyectoIdRef.current);
         if (cached?.indicadores?.uf && cached?.indicadores?.dolar) {
           setIndicators(cached.indicadores);
         }
@@ -544,6 +657,7 @@ export default function App() {
       },
       body: JSON.stringify({
         tipo: 'lote',
+        proyecto_id: activeProyectoId,
         numero_lote: numeroLote,
         ...patch,
       }),
@@ -569,6 +683,7 @@ export default function App() {
       },
       body: JSON.stringify({
         tipo: 'lotes_batch',
+        proyecto_id: activeProyectoId,
         updates,
       }),
     });
@@ -601,6 +716,7 @@ export default function App() {
       },
       body: JSON.stringify({
         tipo: 'proyecto',
+        proyecto_id: activeProyectoId,
         ...patch,
       }),
     });
@@ -608,7 +724,24 @@ export default function App() {
     if (!res.ok || !data.config) {
       throw new Error(data.error || 'Error al actualizar la configuración.');
     }
-    setConfig(data.config);
+    const savedCfg = data.config;
+    setConfig(savedCfg);
+    setAvailableProyectos((prev) =>
+      prev.map((p) =>
+        p.id === (savedCfg.id ?? activeProyectoId)
+          ? {
+              ...p,
+              brand_name: savedCfg.brand_name,
+              brand_subtitle: savedCfg.brand_subtitle,
+              brand_color: savedCfg.brand_color,
+              comuna: savedCfg.comuna ?? p.comuna,
+              region: savedCfg.region ?? p.region,
+              sector: savedCfg.sector ?? p.sector,
+              dominio_personalizado: savedCfg.dominio_personalizado ?? p.dominio_personalizado,
+            }
+          : p
+      )
+    );
   };
 
   const handleUploadGeoJson = async (
@@ -623,6 +756,7 @@ export default function App() {
       },
       body: JSON.stringify({
         tipo: 'geojson',
+        proyecto_id: activeProyectoId,
         geojson: payload,
         sync_superficie: Boolean(options?.syncSuperficie),
         prune_missing: Boolean(options?.pruneMissing),
@@ -683,6 +817,7 @@ export default function App() {
       },
       body: JSON.stringify({
         tipo: 'avance_upsert',
+        proyecto_id: activeProyectoId,
         ...payload,
       }),
     });
@@ -702,6 +837,7 @@ export default function App() {
       },
       body: JSON.stringify({
         tipo: 'avance_delete',
+        proyecto_id: activeProyectoId,
         id,
       }),
     });
@@ -729,6 +865,7 @@ export default function App() {
       },
       body: JSON.stringify({
         tipo: 'avance_upload_media',
+        proyecto_id: activeProyectoId,
         filename: file.name,
         contentType: file.type || 'image/jpeg',
         base64Data,
@@ -755,6 +892,7 @@ export default function App() {
       },
       body: JSON.stringify({
         tipo: 'legal_doc_upload',
+        proyecto_id: activeProyectoId,
         ...payload,
       }),
     });
@@ -777,6 +915,7 @@ export default function App() {
       },
       body: JSON.stringify({
         tipo: 'legal_doc_delete',
+        proyecto_id: activeProyectoId,
         tipo_doc,
       }),
     });
@@ -822,6 +961,7 @@ export default function App() {
           documentosLegales={documentosLegales}
           geojson={geojson}
           config={config}
+          proyectos={availableProyectos}
           authToken={authToken}
           adminUser={adminUser}
           ufRate={ufRate}
@@ -833,6 +973,32 @@ export default function App() {
           }}
           onLogout={handleLogout}
           onBackToMap={() => setViewMode('public')}
+          onSelectProyecto={(slugOrId) => handleSwitchProyecto(slugOrId, { syncUrl: true })}
+          onProjectCreated={(newProyecto, updatedList) => {
+            const createdId = Number(newProyecto.id ?? 1);
+            const nextParam = newProyecto.slug || String(createdId);
+            setAvailableProyectos(updatedList);
+            setActiveProyectoParam(nextParam);
+            if (typeof window !== 'undefined') {
+              const nextUrl = new URL(window.location.href);
+              nextUrl.searchParams.set('proyecto', nextParam);
+              window.history.pushState({ proyecto: nextParam }, '', nextUrl.toString());
+            }
+            setConfig({ ...newProyecto, id: createdId });
+            setLotes([]);
+            setAvances([]);
+            setDocumentosLegales([]);
+            setGeojson({ type: 'FeatureCollection', features: [] });
+            setSelectedLoteNumber(null);
+            setMapPopupOpen(false);
+            setCompareLoteNumbers([]);
+            setStatusFilter('Todos');
+            setTipoFilter('Todas');
+            setGuidedLoteNumber(null);
+            setPreselectedInquiryLote('General');
+            setFitTrigger((c) => c + 1);
+            document.title = `${newProyecto.brand_name} | Plano Interactivo`;
+          }}
           onSaveLote={handleSaveLote}
           onBatchUpdateLotes={handleBatchUpdateLotes}
           onSaveConfig={handleSaveConfig}
@@ -863,6 +1029,9 @@ export default function App() {
     );
   }
 
+  const showPublicProjectSwitcher = shouldShowPublicProjectSwitcher(availableProyectos);
+  const activePublicProjects = availableProyectos.filter((p) => p.activo !== false);
+
   return (
     <div className="min-h-screen flex flex-col bg-[#FAFAF9] text-stone-900">
       <TopMarqueeStrip text={config.marquee_text} />
@@ -884,8 +1053,28 @@ export default function App() {
               className="font-display text-sm sm:text-base lg:text-lg font-bold tracking-tight text-stone-900 whitespace-nowrap shrink-0"
             >
               <span className="hidden sm:inline">{config.brand_name}</span>
-              <span className="sm:hidden">Amuley</span>
+              <span className="sm:hidden max-w-[105px] truncate inline-block align-bottom">
+                {config.brand_name}
+              </span>
             </a>
+
+            {showPublicProjectSwitcher && (
+              <div className="inline-flex items-center shrink-0">
+                <select
+                  aria-label="Cambiar parcelación"
+                  data-testid="public-project-switcher"
+                  value={config.slug || String(activeProyectoId)}
+                  onChange={(e) => handleSwitchProyecto(e.target.value, { syncUrl: true })}
+                  className="max-w-[130px] sm:max-w-[185px] truncate text-[11px] sm:text-xs font-semibold bg-stone-100/95 hover:bg-stone-200/80 text-stone-800 border border-stone-200/80 rounded-full px-2.5 sm:px-3 py-1 sm:py-1.5 transition-colors cursor-pointer focus:outline-none focus:border-[#2D6A4F]"
+                >
+                  {activePublicProjects.map((proj) => (
+                    <option key={proj.id} value={proj.slug || String(proj.id)}>
+                      {proj.brand_name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
           </div>
 
           <nav

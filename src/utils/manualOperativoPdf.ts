@@ -298,6 +298,39 @@ export const MANUAL_OPERATIVO_SECTIONS: ManualSectionContent[] = [
     ],
     tip: 'Combina un recorrido aéreo panorámico principal (16:9) con cápsulas verticales Short (9:16) mostrando caminos, playas cercanas y avances de obra para elevar la conversión remota.',
   },
+  {
+    id: 'postventa-escrituras-r2',
+    code: 'j',
+    title: 'Postventa, Check-in de Escrituración y Repositorio Digital (D1 + R2)',
+    summary:
+      'Control integral de parcelas vendidas en "🗂️ Postventa y Escrituras": creación automática de expedientes, seguimiento de 4 fases (10 hitos legales) y resguardo privado en R2.',
+    blocks: [
+      {
+        subtitle: 'Creación automática al marcar como "Vendida" y gestión de expedientes',
+        bullets: [
+          'Al cambiar el estado de una parcela a "Vendida" (o "Vendido") en "Lotes y Precios", se abre automáticamente el formulario rápido para registrar al comprador (Nombre, RUT, Email, Teléfono, Precio UF y Modalidad: Contado, Instrucciones Notariales o Crédito Directo).',
+          'Cada expediente queda almacenado en la tabla ventas_expedientes aislado por proyecto_id y visible en la pestaña "🗂️ Postventa y Escrituras" con su barra de progreso (X / 10 hitos) y semáforo de estado (EN_NOTARIA, EN_CBR, INSCRITA_SII, ENTREGADA, ARCHIVADA o REPARADA).',
+          'Si un lote con expediente es devuelto posteriormente a Disponible o Reservado, permanece visible con la alerta "⚠️ Lote liberado (Venta caída)" y cuenta con confirmación inline "🗑️ Eliminar Expediente" para borrar registros y respaldos de prueba.',
+        ],
+      },
+      {
+        subtitle: 'Check-in de 4 Fases y 10 Hitos Legales',
+        bullets: [
+          'Fase 1 Notaría (Hitos 1-3): redacción de escritura, firma de partes ante notario y pago de gastos operacionales / instrucciones notariales.',
+          'Fase 2 Conservador de Bienes Raíces CBR (Hitos 4-6): ingreso de carátula CBR, subsanación de reparos (con estado REPARADA si aplica) e inscripción de dominio final + certificado de vigencia.',
+          'Fase 3 SII y TGR (Hitos 7-8) + Fase 4 Entrega Material (Hitos 9-10): aviso de transferencia SII Formulario 2890, actualización de rol propio, liberación de fondos y acta de entrega conforme en terreno.',
+        ],
+      },
+      {
+        subtitle: 'Carga privada de respaldos PDF en Cloudflare R2',
+        bullets: [
+          'Cada expediente dispone de 8 ranuras privadas en Cloudflare R2 (proyectos/{proyecto_id}/postventa/{expediente_id}/...): Escritura FEA, Instrucciones Notariales, Carátula CBR, Inscripción/Vigencia CBR, Certificado GP, Aviso SII F2890, Liberación de Fondos y Acta de Entrega.',
+          'Todos los documentos de postventa y sus rutas en D1 (ventas_documentos) permanecen restringidos exclusivamente al panel administrativo protegido con token Bearer.',
+        ],
+      },
+    ],
+    tip: 'Completa los 10 hitos del check-in y sube cada PDF oficial en R2 a medida que avanza el trámite; además puedes imprimir la ficha resumida del expediente en formato oficial Amuley.',
+  },
 ];
 
 export async function descargarManualOperativoPDF(config: ProjectConfig): Promise<void> {
@@ -386,7 +419,7 @@ export async function descargarManualOperativoPDF(config: ProjectConfig): Promis
     ['Fecha de emisión:', todayStr],
     ['Base de datos y media:', 'Cloudflare D1 (SQLite) + Cloudflare R2'],
     ['Motor cartográfico:', 'MapLibre GL JS (2D/3D, Ampliar Mapa + maxZoom 17.2)'],
-    ['Módulos documentados:', 'CAD, DEM, R2 Legal, CMS, IA Dual, Offline, YouTube, Ventas'],
+    ['Módulos documentados:', 'CAD, DEM, Legal R2, CMS, IA, Offline, YouTube, Postventa'],
   ];
   let metaY = 174;
   for (const [label, val] of coverMeta) {
@@ -532,10 +565,10 @@ export async function descargarManualOperativoPDF(config: ProjectConfig): Promis
   for (const item of sectionPages) {
     doc.setFillColor(248, 250, 252);
     doc.setDrawColor(228, 228, 231);
-    doc.roundedRect(MARGIN_X, tocY - 3.5, CONTENT_W, 18.5, 2, 2, 'FD');
+    doc.roundedRect(MARGIN_X, tocY - 3, CONTENT_W, 17.5, 2, 2, 'FD');
 
     doc.setFont('helvetica', 'bold');
-    doc.setFontSize(9);
+    doc.setFontSize(8.8);
     doc.setTextColor(24, 24, 27);
     doc.text(
       sanitizePdfText(`Sección (${item.code.toUpperCase()}) · ${item.title}`),
@@ -544,17 +577,17 @@ export async function descargarManualOperativoPDF(config: ProjectConfig): Promis
     );
 
     doc.setFont('helvetica', 'bold');
-    doc.setFontSize(8.8);
+    doc.setFontSize(8.6);
     doc.setTextColor(45, 106, 79);
     doc.text(`Pág. ${item.page}`, MARGIN_X + CONTENT_W - 4, tocY + 2, { align: 'right' });
 
     doc.setFont('helvetica', 'normal');
-    doc.setFontSize(7.4);
+    doc.setFontSize(7.2);
     doc.setTextColor(82, 82, 91);
     const descLines = doc.splitTextToSize(sanitizePdfText(item.summary), CONTENT_W - 22);
-    doc.text(descLines.slice(0, 2), MARGIN_X + 4, tocY + 7);
+    doc.text(descLines.slice(0, 2), MARGIN_X + 4, tocY + 6.5);
 
-    tocY += 21.8;
+    tocY += 20.5;
   }
 
   // =========================================================
