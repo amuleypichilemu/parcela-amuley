@@ -1,15 +1,4 @@
 import { jsonResponse } from '../../_utils/auth.js';
-import {
-  buildProjectR2Key,
-  DEFAULT_CONECTIVIDAD_IMAGE,
-  DEFAULT_HERO_IMAGE,
-  DEFAULT_MARQUEE,
-  DEFAULT_PUNTOS_INTERES,
-  ensureMultiProyectoSchema,
-  formatProyectoConfigFromRow,
-  normalizeDomainHost,
-  resolveProyectoRow,
-} from '../../_utils/proyectos.js';
 
 const VALID_ESTADOS = ['Disponible', 'Reservado', 'Vendido'];
 
@@ -133,49 +122,6 @@ export async function onRequestPost(context) {
     return jsonResponse({ error: 'Cuerpo JSON inválido.' }, 400);
   }
 
-  await ensureMultiProyectoSchema(env.DB);
-
-  const url = new URL(request.url);
-  const explicitProyectoIdRaw = body?.proyecto_id ?? url.searchParams.get('proyecto_id');
-  const explicitProyectoSlug = body?.proyecto ?? url.searchParams.get('proyecto');
-
-  let proyectoRow = null;
-  if (
-    explicitProyectoIdRaw !== undefined &&
-    explicitProyectoIdRaw !== null &&
-    String(explicitProyectoIdRaw).trim() !== ''
-  ) {
-    const numId = Number(explicitProyectoIdRaw);
-    if (!Number.isInteger(numId) || numId <= 0) {
-      return jsonResponse({ error: 'ID de proyecto inválido.' }, 400);
-    }
-    proyectoRow = await env.DB.prepare(`SELECT * FROM proyectos WHERE id = ? LIMIT 1`)
-      .bind(numId)
-      .first();
-  } else if (
-    explicitProyectoSlug !== undefined &&
-    explicitProyectoSlug !== null &&
-    String(explicitProyectoSlug).trim() !== ''
-  ) {
-    const slugStr = String(explicitProyectoSlug).trim();
-    proyectoRow = await env.DB.prepare(
-      `SELECT * FROM proyectos WHERE LOWER(slug) = LOWER(?) LIMIT 1`
-    )
-      .bind(slugStr)
-      .first();
-  } else {
-    const resolved = await resolveProyectoRow(env.DB, {
-      proyectoIdParam: '1',
-      includeInactive: true,
-    });
-    proyectoRow = resolved.row;
-  }
-
-  if (!proyectoRow) {
-    return jsonResponse({ error: 'Parcelación / proyecto no encontrado.' }, 404);
-  }
-
-  const proyectoId = Number(proyectoRow.id);
   const tipo = String(body?.tipo || 'lote');
   const now = new Date().toISOString();
 
@@ -185,10 +131,37 @@ export async function onRequestPost(context) {
       return jsonResponse({ error: 'Número de lote requerido.' }, 400);
     }
 
+    try {
+      const pInfo = await env.DB.prepare(`PRAGMA table_info(parcelas)`).all();
+      const pCols = new Set((pInfo.results || []).map((c) => String(c.name || '')));
+      if (!pCols.has('superficie_servidumbre_m2')) {
+        await env.DB.prepare(
+          `ALTER TABLE parcelas ADD COLUMN superficie_servidumbre_m2 REAL NOT NULL DEFAULT 0`
+        ).run();
+      }
+      if (!pCols.has('superficie_util_m2')) {
+        await env.DB.prepare(
+          `ALTER TABLE parcelas ADD COLUMN superficie_util_m2 REAL NOT NULL DEFAULT 5000`
+        ).run();
+      }
+      if (!pCols.has('precio_modo_master')) {
+        await env.DB.prepare(
+          `ALTER TABLE parcelas ADD COLUMN precio_modo_master TEXT NOT NULL DEFAULT 'uf'`
+        ).run();
+      }
+      if (!pCols.has('fecha_reserva')) {
+        await env.DB.prepare(
+          `ALTER TABLE parcelas ADD COLUMN fecha_reserva TEXT`
+        ).run();
+      }
+    } catch {
+      // Continuar
+    }
+
     const current = await env.DB.prepare(
-      `SELECT * FROM parcelas WHERE proyecto_id = ? AND numero_lote = ? LIMIT 1`
+      `SELECT * FROM parcelas WHERE proyecto_id = 1 AND numero_lote = ? LIMIT 1`
     )
-      .bind(proyectoId, numeroLote)
+      .bind(numeroLote)
       .first();
 
     if (!current) {
@@ -293,7 +266,7 @@ export async function onRequestPost(context) {
            superficie_util_m2 = ?, superficie_servidumbre_m2 = ?,
            orientacion = ?, topografia = ?, cota_min_m = ?, cota_max_m = ?,
            pendiente_pct = ?, vista_360_url = ?, notas = ?, fecha_reserva = ?, updated_at = ?
-       WHERE proyecto_id = ? AND numero_lote = ?`
+       WHERE proyecto_id = 1 AND numero_lote = ?`
     )
       .bind(
         rolSii,
@@ -313,7 +286,6 @@ export async function onRequestPost(context) {
         notas,
         nextFechaReserva,
         now,
-        proyectoId,
         numeroLote
       )
       .run();
@@ -323,14 +295,13 @@ export async function onRequestPost(context) {
               superficie_util_m2, superficie_servidumbre_m2,
               orientacion, topografia, cota_min_m, cota_max_m, pendiente_pct,
               rol_propio, vista_360_url, notas, fecha_reserva, updated_at
-       FROM parcelas WHERE proyecto_id = ? AND numero_lote = ? LIMIT 1`
+       FROM parcelas WHERE proyecto_id = 1 AND numero_lote = ? LIMIT 1`
     )
-      .bind(proyectoId, numeroLote)
+      .bind(numeroLote)
       .first();
 
     return jsonResponse({
       ok: true,
-      proyecto_id: proyectoId,
       lote: {
         ...updated,
         precio_modo_master: updated?.precio_modo_master || 'uf',
@@ -355,12 +326,31 @@ export async function onRequestPost(context) {
       return jsonResponse({ error: 'Lista de actualizaciones vacía.' }, 400);
     }
 
-    const existingRows = await env.DB.prepare(
-      `SELECT numero_lote FROM parcelas WHERE proyecto_id = ?`
-    )
-      .bind(proyectoId)
-      .all();
+    try {
+      const pInfo = await env.DB.prepare(`PRAGMA table_info(parcelas)`).all();
+      const pCols = new Set((pInfo.results || []).map((c) => String(c.name || '')));
+      if (!pCols.has('superficie_servidumbre_m2')) {
+        await env.DB.prepare(
+          `ALTER TABLE parcelas ADD COLUMN superficie_servidumbre_m2 REAL NOT NULL DEFAULT 0`
+        ).run();
+      }
+      if (!pCols.has('superficie_util_m2')) {
+        await env.DB.prepare(
+          `ALTER TABLE parcelas ADD COLUMN superficie_util_m2 REAL NOT NULL DEFAULT 5000`
+        ).run();
+      }
+      if (!pCols.has('precio_modo_master')) {
+        await env.DB.prepare(
+          `ALTER TABLE parcelas ADD COLUMN precio_modo_master TEXT NOT NULL DEFAULT 'uf'`
+        ).run();
+      }
+    } catch {
+      // Continuar
+    }
 
+    const existingRows = await env.DB.prepare(
+      `SELECT numero_lote FROM parcelas WHERE proyecto_id = 1`
+    ).all();
     const canonicalLotByLower = new Map();
     for (const row of existingRows.results || []) {
       const lotNum = String(row.numero_lote || '').trim();
@@ -507,10 +497,10 @@ export async function onRequestPost(context) {
 
       if (setClauses.length > 0) {
         setClauses.push('updated_at = ?');
-        bindings.push(now, proyectoId, canonicalNum);
+        bindings.push(now, canonicalNum);
         statements.push(
           env.DB.prepare(
-            `UPDATE parcelas SET ${setClauses.join(', ')} WHERE proyecto_id = ? AND numero_lote = ?`
+            `UPDATE parcelas SET ${setClauses.join(', ')} WHERE proyecto_id = 1 AND numero_lote = ?`
           ).bind(...bindings)
         );
       }
@@ -526,11 +516,9 @@ export async function onRequestPost(context) {
               orientacion, topografia, cota_min_m, cota_max_m, pendiente_pct,
               rol_propio, vista_360_url, notas, fecha_reserva, updated_at
        FROM parcelas
-       WHERE proyecto_id = ?
+       WHERE proyecto_id = 1
        ORDER BY CAST(numero_lote AS INTEGER) ASC, numero_lote ASC`
-    )
-      .bind(proyectoId)
-      .all();
+    ).all();
 
     const mapped = (all.results || []).map((row) => {
       const estadoNorm = normalizeEstadoLote(row.estado);
@@ -550,11 +538,67 @@ export async function onRequestPost(context) {
       };
     });
 
-    return jsonResponse({ ok: true, proyecto_id: proyectoId, updatedCount: statements.length, lotes: mapped });
+    return jsonResponse({ ok: true, updatedCount: statements.length, lotes: mapped });
   }
 
   if (tipo === 'proyecto') {
-    const current = proyectoRow;
+    const DEFAULT_MARQUEE =
+      'Preventa Exclusiva · Parcelas desde 5.000 m² · Rol Propio Individual · Alto Ramírez, Pichilemu';
+    const DEFAULT_HERO_IMAGE = '/src/assets/images/hero_pichilemu_coast_1797440650210.jpg';
+
+    try {
+      const proyInfo = await env.DB.prepare(`PRAGMA table_info(proyectos)`).all();
+      const proyCols = new Set((proyInfo.results || []).map((c) => String(c.name || '')));
+      if (!proyCols.has('marquee_text')) {
+        await env.DB.prepare(
+          `ALTER TABLE proyectos ADD COLUMN marquee_text TEXT NOT NULL DEFAULT 'Preventa Exclusiva · Parcelas desde 5.000 m² · Rol Propio Individual · Alto Ramírez, Pichilemu'`
+        ).run();
+      }
+      if (!proyCols.has('hero_image_url')) {
+        await env.DB.prepare(
+          `ALTER TABLE proyectos ADD COLUMN hero_image_url TEXT NOT NULL DEFAULT '/src/assets/images/hero_pichilemu_coast_1797440650210.jpg'`
+        ).run();
+      }
+      if (!proyCols.has('pozo_profundidad_base_m')) {
+        await env.DB.prepare(
+          `ALTER TABLE proyectos ADD COLUMN pozo_profundidad_base_m REAL NOT NULL DEFAULT 25`
+        ).run();
+      }
+      if (!proyCols.has('pozo_factor_gradiente')) {
+        await env.DB.prepare(
+          `ALTER TABLE proyectos ADD COLUMN pozo_factor_gradiente REAL NOT NULL DEFAULT 0.75`
+        ).run();
+      }
+      if (!proyCols.has('pozo_costo_metro_clp')) {
+        await env.DB.prepare(
+          `ALTER TABLE proyectos ADD COLUMN pozo_costo_metro_clp INTEGER NOT NULL DEFAULT 120000`
+        ).run();
+      }
+      if (!proyCols.has('cierre_costo_metro_clp')) {
+        await env.DB.prepare(
+          `ALTER TABLE proyectos ADD COLUMN cierre_costo_metro_clp INTEGER NOT NULL DEFAULT 12000`
+        ).run();
+      }
+      if (!proyCols.has('puntos_interes_json')) {
+        await env.DB.prepare(
+          `ALTER TABLE proyectos ADD COLUMN puntos_interes_json TEXT NOT NULL DEFAULT ''`
+        ).run();
+      }
+      if (!proyCols.has('videos_promocionales_json')) {
+        await env.DB.prepare(
+          `ALTER TABLE proyectos ADD COLUMN videos_promocionales_json TEXT NOT NULL DEFAULT ''`
+        ).run();
+      }
+    } catch {
+      // Continuar
+    }
+
+    const current = await env.DB.prepare(
+      `SELECT * FROM proyectos WHERE id = 1 LIMIT 1`
+    ).first();
+    if (!current) {
+      return jsonResponse({ error: 'Proyecto no encontrado.' }, 404);
+    }
 
     const brandName =
       typeof body?.brand_name === 'string' && body.brand_name.trim()
@@ -591,51 +635,6 @@ export async function onRequestPost(context) {
         : String(current.hero_image_url || DEFAULT_HERO_IMAGE);
     if (!isSafeImageUrl(rawHeroImage)) {
       return jsonResponse({ error: 'URL de fotografía de portada inválida.' }, 400);
-    }
-    const rawConectividadImage =
-      typeof body?.conectividad_image_url === 'string'
-        ? body.conectividad_image_url.trim().slice(0, 400) || DEFAULT_CONECTIVIDAD_IMAGE
-        : String(current.conectividad_image_url || DEFAULT_CONECTIVIDAD_IMAGE);
-    if (!isSafeImageUrl(rawConectividadImage)) {
-      return jsonResponse({ error: 'URL de fotografía de conectividad inválida.' }, 400);
-    }
-
-    const comuna =
-      typeof body?.comuna === 'string' && body.comuna.trim()
-        ? body.comuna.trim().slice(0, 80)
-        : String(current.comuna || 'Pichilemu');
-    const region =
-      typeof body?.region === 'string' && body.region.trim()
-        ? body.region.trim().slice(0, 80)
-        : String(current.region || "O'Higgins");
-    const sector =
-      typeof body?.sector === 'string' && body.sector.trim()
-        ? body.sector.trim().slice(0, 80)
-        : String(current.sector || 'Alto Ramírez');
-
-    let dominioPersonalizado = String(current.dominio_personalizado || '');
-    if (body?.dominio_personalizado !== undefined) {
-      const rawDom = String(body.dominio_personalizado || '').trim();
-      if (!rawDom) {
-        dominioPersonalizado = '';
-      } else {
-        const cleanDom = normalizeDomainHost(rawDom);
-        if (!cleanDom) {
-          return jsonResponse({ error: 'Dominio personalizado inválido.' }, 400);
-        }
-        const dupDom = await env.DB.prepare(
-          `SELECT id FROM proyectos WHERE LOWER(TRIM(dominio_personalizado)) = LOWER(?) AND id != ? LIMIT 1`
-        )
-          .bind(cleanDom, proyectoId)
-          .first();
-        if (dupDom) {
-          return jsonResponse(
-            { error: `El dominio "${cleanDom}" ya está asignado a otro proyecto.` },
-            409
-          );
-        }
-        dominioPersonalizado = cleanDom;
-      }
     }
 
     const costEscritura =
@@ -676,6 +675,30 @@ export async function onRequestPost(context) {
         ? Math.max(0, Math.round(Number(body.cierre_costo_metro_clp)))
         : Number(current.cierre_costo_metro_clp ?? 12000);
 
+    const DEFAULT_PUNTOS_INTERES = [
+      {
+        id: 'poi_1',
+        nombre: 'Centro de Pichilemu y servicios',
+        distancia_km: 14.5,
+        tiempo_min: 18,
+        descripcion: 'Supermercados, comercio local y playa principal La Puntilla.',
+      },
+      {
+        id: 'poi_2',
+        nombre: 'Punta de Lobos',
+        distancia_km: 17.2,
+        tiempo_min: 22,
+        descripcion: 'Santuario costero, miradores de acantilado y zona de surf.',
+      },
+      {
+        id: 'poi_3',
+        nombre: 'Laguna de Cáhuil y Barrancas',
+        distancia_km: 15.8,
+        tiempo_min: 20,
+        descripcion: 'Salinas artesanales, estero navegable y ruta costera hacia Bucalemu.',
+      },
+    ];
+
     let nextPuntosInteres = DEFAULT_PUNTOS_INTERES;
     if (Array.isArray(body?.puntos_interes)) {
       nextPuntosInteres = body.puntos_interes
@@ -710,34 +733,14 @@ export async function onRequestPost(context) {
     let nextCompraTranquilidad = null;
     if (body?.compra_tranquilidad && typeof body.compra_tranquilidad === 'object') {
       nextCompraTranquilidad = body.compra_tranquilidad;
-    } else if (
-      typeof current.compra_tranquilidad_json === 'string' &&
-      current.compra_tranquilidad_json.trim()
-    ) {
+    } else if (typeof current.compra_tranquilidad_json === 'string' && current.compra_tranquilidad_json.trim()) {
       try {
         nextCompraTranquilidad = JSON.parse(current.compra_tranquilidad_json);
       } catch {
         nextCompraTranquilidad = null;
       }
     }
-    const compraTranquilidadJson = nextCompraTranquilidad
-      ? JSON.stringify(nextCompraTranquilidad)
-      : '';
-
-    let nextContenidoWeb = null;
-    if (body?.contenido_web && typeof body.contenido_web === 'object') {
-      nextContenidoWeb = body.contenido_web;
-    } else if (
-      typeof current.contenido_web_json === 'string' &&
-      current.contenido_web_json.trim()
-    ) {
-      try {
-        nextContenidoWeb = JSON.parse(current.contenido_web_json);
-      } catch {
-        nextContenidoWeb = null;
-      }
-    }
-    const contenidoWebJson = nextContenidoWeb ? JSON.stringify(nextContenidoWeb) : '';
+    const compraTranquilidadJson = nextCompraTranquilidad ? JSON.stringify(nextCompraTranquilidad) : '';
 
     let nextVideosPromocionales = [];
     if (Array.isArray(body?.videos_promocionales)) {
@@ -758,13 +761,12 @@ export async function onRequestPost(context) {
       `UPDATE proyectos
        SET brand_name = ?, brand_subtitle = ?, brand_color = ?, whatsapp_number = ?,
            project_desc = ?, project_legal = ?, marquee_text = ?, hero_image_url = ?,
-           conectividad_image_url = ?, dominio_personalizado = ?, comuna = ?, region = ?, sector = ?,
            cost_escritura = ?, cost_agua = ?, cost_fosa = ?, cost_cerco = ?,
            pozo_profundidad_base_m = ?, pozo_factor_gradiente = ?,
            pozo_costo_metro_clp = ?, cierre_costo_metro_clp = ?,
            puntos_interes_json = ?, compra_tranquilidad_json = ?,
-           contenido_web_json = ?, videos_promocionales_json = ?, updated_at = ?
-       WHERE id = ?`
+           videos_promocionales_json = ?, updated_at = ?
+       WHERE id = 1`
     )
       .bind(
         brandName,
@@ -775,11 +777,6 @@ export async function onRequestPost(context) {
         projectLegal,
         marqueeText,
         rawHeroImage,
-        rawConectividadImage,
-        dominioPersonalizado,
-        comuna,
-        region,
-        sector,
         costEscritura,
         costAgua,
         costFosa,
@@ -790,21 +787,34 @@ export async function onRequestPost(context) {
         cierreCostoMetroClp,
         puntosInteresJson,
         compraTranquilidadJson,
-        contenidoWebJson,
         videosPromocionalesJson,
-        now,
-        proyectoId
+        now
       )
       .run();
 
-    const updatedRow = await env.DB.prepare(`SELECT * FROM proyectos WHERE id = ? LIMIT 1`)
-      .bind(proyectoId)
-      .first();
-
     return jsonResponse({
       ok: true,
-      proyecto_id: proyectoId,
-      config: formatProyectoConfigFromRow(updatedRow || current),
+      config: {
+        brand_name: brandName,
+        brand_subtitle: brandSubtitle,
+        brand_color: brandColor,
+        whatsapp_number: whatsappNumber,
+        project_desc: projectDesc,
+        project_legal: projectLegal,
+        marquee_text: marqueeText,
+        hero_image_url: rawHeroImage,
+        cost_escritura: costEscritura,
+        cost_agua: costAgua,
+        cost_fosa: costFosa,
+        cost_cerco: costCerco,
+        pozo_profundidad_base_m: pozoProfBaseM,
+        pozo_factor_gradiente: pozoFactorGradiente,
+        pozo_costo_metro_clp: pozoCostoMetroClp,
+        cierre_costo_metro_clp: cierreCostoMetroClp,
+        puntos_interes: nextPuntosInteres,
+        compra_tranquilidad: nextCompraTranquilidad,
+        videos_promocionales: nextVideosPromocionales,
+      },
     });
   }
 
@@ -951,25 +961,68 @@ export async function onRequestPost(context) {
     };
     const { centroLat, centroLng } = computeGeoJsonCentroid(cleanGeoJson);
     const serializedGeoJson = JSON.stringify(cleanGeoJson);
-    const geojsonKey = buildProjectR2Key(proyectoId, 'plano');
+    const geojsonKey = 'data/amuley_parcelas.geojson';
     const geojsonUrl = `/api/proyecto?media=${encodeURIComponent(geojsonKey)}`;
 
     try {
+      // 1. Subir a R2 MEDIA_BUCKET si está configurado
       if (env.MEDIA_BUCKET) {
         await env.MEDIA_BUCKET.put(geojsonKey, serializedGeoJson, {
           httpMetadata: { contentType: 'application/geo+json; charset=utf-8' },
         });
       }
 
+      // 2. Asegurar columnas en proyectos y parcelas si D1 es anterior
+      const tableInfo = await env.DB.prepare(`PRAGMA table_info(proyectos)`).all();
+      const existingCols = new Set(
+        (tableInfo.results || []).map((c) => String(c.name || ''))
+      );
+      if (!existingCols.has('geojson_parcelas_url')) {
+        await env.DB.prepare(
+          `ALTER TABLE proyectos ADD COLUMN geojson_parcelas_url TEXT NOT NULL DEFAULT ''`
+        ).run();
+      }
+      if (!existingCols.has('geojson_parcelas_json')) {
+        await env.DB.prepare(
+          `ALTER TABLE proyectos ADD COLUMN geojson_parcelas_json TEXT NOT NULL DEFAULT ''`
+        ).run();
+      }
+      if (!existingCols.has('centro_lat')) {
+        await env.DB.prepare(
+          `ALTER TABLE proyectos ADD COLUMN centro_lat REAL NOT NULL DEFAULT -34.415`
+        ).run();
+      }
+      if (!existingCols.has('centro_lng')) {
+        await env.DB.prepare(
+          `ALTER TABLE proyectos ADD COLUMN centro_lng REAL NOT NULL DEFAULT -71.9857`
+        ).run();
+      }
+
+      const parcelaTableInfo = await env.DB.prepare(`PRAGMA table_info(parcelas)`).all();
+      const parcelaCols = new Set(
+        (parcelaTableInfo.results || []).map((c) => String(c.name || ''))
+      );
+      if (!parcelaCols.has('superficie_servidumbre_m2')) {
+        await env.DB.prepare(
+          `ALTER TABLE parcelas ADD COLUMN superficie_servidumbre_m2 REAL NOT NULL DEFAULT 0`
+        ).run();
+      }
+      if (!parcelaCols.has('superficie_util_m2')) {
+        await env.DB.prepare(
+          `ALTER TABLE parcelas ADD COLUMN superficie_util_m2 REAL NOT NULL DEFAULT 5000`
+        ).run();
+      }
+
       const pruneMissing = body?.prune_missing === true;
 
+      // 3. Guardar GeoJSON, URL y centroide en proyectos + sincronizar parcelas en batch preparado
       const statements = [
         env.DB.prepare(
           `UPDATE proyectos
            SET geojson_key = ?, geojson_parcelas_url = ?, geojson_parcelas_json = ?,
                centro_lat = ?, centro_lng = ?, updated_at = ?
-           WHERE id = ?`
-        ).bind(geojsonKey, geojsonUrl, serializedGeoJson, centroLat, centroLng, now, proyectoId),
+           WHERE id = 1`
+        ).bind(geojsonKey, geojsonUrl, serializedGeoJson, centroLat, centroLng, now),
       ];
 
       for (const item of lotMetaList) {
@@ -982,21 +1035,13 @@ export async function onRequestPost(context) {
                   superficie_util_m2, superficie_servidumbre_m2,
                   orientacion, topografia, cota_min_m, cota_max_m, pendiente_pct, rol_propio,
                   vista_360_url, notas, updated_at
-                ) VALUES (?, ?, ?, 'Disponible', 25900000, 670, ?, ?, ?, 'Norte', 'Planicie suave', 140, 148, 4.5, 1, '', 'Parcela sincronizada desde plano georreferenciado.', ?)
-                ON CONFLICT(proyecto_id, numero_lote) DO UPDATE SET
+                ) VALUES (1, ?, ?, 'Disponible', 25900000, 670, ?, ?, ?, 'Norte', 'Planicie suave', 140, 148, 4.5, 1, '', 'Parcela sincronizada desde plano georreferenciado.', ?)
+                ON CONFLICT(numero_lote) DO UPDATE SET
                   superficie_m2 = excluded.superficie_m2,
                   superficie_servidumbre_m2 = excluded.superficie_servidumbre_m2,
                   superficie_util_m2 = ROUND(MAX(0, excluded.superficie_m2 - excluded.superficie_servidumbre_m2), 2),
                   updated_at = excluded.updated_at`
-              ).bind(
-                proyectoId,
-                item.numeroLote,
-                item.rolSii,
-                item.superficieM2,
-                item.utilM2,
-                item.servidumbreM2,
-                now
-              )
+              ).bind(item.numeroLote, item.rolSii, item.superficieM2, item.utilM2, item.servidumbreM2, now)
             );
           } else {
             statements.push(
@@ -1006,12 +1051,12 @@ export async function onRequestPost(context) {
                   superficie_util_m2, superficie_servidumbre_m2,
                   orientacion, topografia, cota_min_m, cota_max_m, pendiente_pct, rol_propio,
                   vista_360_url, notas, updated_at
-                ) VALUES (?, ?, ?, 'Disponible', 25900000, 670, ?, ?, 0, 'Norte', 'Planicie suave', 140, 148, 4.5, 1, '', 'Parcela sincronizada desde plano georreferenciado.', ?)
-                ON CONFLICT(proyecto_id, numero_lote) DO UPDATE SET
+                ) VALUES (1, ?, ?, 'Disponible', 25900000, 670, ?, ?, 0, 'Norte', 'Planicie suave', 140, 148, 4.5, 1, '', 'Parcela sincronizada desde plano georreferenciado.', ?)
+                ON CONFLICT(numero_lote) DO UPDATE SET
                   superficie_m2 = excluded.superficie_m2,
                   superficie_util_m2 = ROUND(MAX(0, excluded.superficie_m2 - COALESCE(parcelas.superficie_servidumbre_m2, 0)), 2),
                   updated_at = excluded.updated_at`
-              ).bind(proyectoId, item.numeroLote, item.rolSii, item.superficieM2, item.superficieM2, now)
+              ).bind(item.numeroLote, item.rolSii, item.superficieM2, item.superficieM2, now)
             );
           }
         } else {
@@ -1022,33 +1067,23 @@ export async function onRequestPost(context) {
                 superficie_util_m2, superficie_servidumbre_m2,
                 orientacion, topografia, cota_min_m, cota_max_m, pendiente_pct, rol_propio,
                 vista_360_url, notas, updated_at
-              ) VALUES (?, ?, ?, 'Disponible', 25900000, 670, ?, ?, ?, 'Norte', 'Planicie suave', 140, 148, 4.5, 1, '', 'Parcela sincronizada desde plano georreferenciado.', ?)`
-            ).bind(
-              proyectoId,
-              item.numeroLote,
-              item.rolSii,
-              item.superficieM2,
-              item.utilM2,
-              item.servidumbreM2,
-              now
-            )
+              ) VALUES (1, ?, ?, 'Disponible', 25900000, 670, ?, ?, ?, 'Norte', 'Planicie suave', 140, 148, 4.5, 1, '', 'Parcela sincronizada desde plano georreferenciado.', ?)`
+            ).bind(item.numeroLote, item.rolSii, item.superficieM2, item.utilM2, item.servidumbreM2, now)
           );
         }
       }
 
       if (pruneMissing) {
         const existingRows = await env.DB.prepare(
-          `SELECT numero_lote FROM parcelas WHERE proyecto_id = ?`
-        )
-          .bind(proyectoId)
-          .all();
+          `SELECT numero_lote FROM parcelas WHERE proyecto_id = 1`
+        ).all();
         for (const row of existingRows.results || []) {
           const existingNum = String(row.numero_lote || '').trim();
           if (existingNum && !seenLotNumbers.has(existingNum)) {
             statements.push(
               env.DB.prepare(
-                `DELETE FROM parcelas WHERE proyecto_id = ? AND numero_lote = ?`
-              ).bind(proyectoId, existingNum)
+                `DELETE FROM parcelas WHERE proyecto_id = 1 AND numero_lote = ?`
+              ).bind(existingNum)
             );
           }
         }
@@ -1057,19 +1092,16 @@ export async function onRequestPost(context) {
       await env.DB.batch(statements);
 
       const parcelasResult = await env.DB.prepare(
-        `SELECT numero_lote, rol_sii, estado, precio_clp, precio_uf, precio_modo_master, superficie_m2,
+        `SELECT numero_lote, rol_sii, estado, precio_clp, precio_uf, superficie_m2,
                 superficie_util_m2, superficie_servidumbre_m2,
                 orientacion, topografia, cota_min_m, cota_max_m, pendiente_pct,
-                rol_propio, vista_360_url, notas, fecha_reserva, updated_at
-         FROM parcelas WHERE proyecto_id = ?
+                rol_propio, vista_360_url, notas, updated_at
+         FROM parcelas WHERE proyecto_id = 1
          ORDER BY CAST(numero_lote AS INTEGER) ASC, numero_lote ASC`
-      )
-        .bind(proyectoId)
-        .all();
+      ).all();
 
       return jsonResponse({
         ok: true,
-        proyecto_id: proyectoId,
         count: normalizedFeatures.length,
         geojson_parcelas_url: geojsonUrl,
         centro_lat: centroLat,
@@ -1082,17 +1114,14 @@ export async function onRequestPost(context) {
             r.superficie_util_m2 !== undefined && r.superficie_util_m2 !== null
               ? Math.max(0, round2(Number(r.superficie_util_m2)))
               : Math.max(0, round2(total - serv));
-          const estadoNorm = normalizeEstadoLote(r.estado);
           return {
             ...r,
             numero_lote: normalizeNumeroLote(r.numero_lote) || String(r.numero_lote ?? '').trim(),
-            estado: estadoNorm,
-            precio_modo_master: r.precio_modo_master || 'uf',
+            estado: normalizeEstadoLote(r.estado),
             superficie_m2: total,
             superficie_servidumbre_m2: serv,
             superficie_util_m2: util,
             rol_propio: Boolean(r.rol_propio),
-            fecha_reserva: estadoNorm === 'Reservado' ? r.fecha_reserva || r.updated_at || now : null,
           };
         }),
       });
@@ -1111,19 +1140,16 @@ export async function onRequestPost(context) {
     }
   }
 
-  if (tipo === 'avance_upload_media' || tipo === 'upload_media') {
-    const filename = String(body?.filename || (tipo === 'avance_upload_media' ? 'avance.jpg' : 'media.jpg')).replace(
-      /[^a-zA-Z0-9._-]/g,
-      '_'
-    );
+  if (tipo === 'avance_upload_media') {
+    const filename = String(body?.filename || 'avance.jpg').replace(/[^a-zA-Z0-9._-]/g, '_');
     const contentType = String(body?.contentType || 'image/jpeg');
     const base64Data = String(body?.base64Data || '');
 
     if (!['image/jpeg', 'image/png', 'image/webp'].includes(contentType)) {
       return jsonResponse({ error: 'Formato de imagen no soportado (usa JPG, PNG o WebP).' }, 400);
     }
-    if (!base64Data || base64Data.length > 12_000_000) {
-      return jsonResponse({ error: 'Imagen vacía o demasiado pesada (máximo 8 MB).' }, 400);
+    if (!base64Data || base64Data.length > 4_500_000) {
+      return jsonResponse({ error: 'Imagen vacía o demasiado pesada (máximo 3 MB).' }, 400);
     }
     if (!env.MEDIA_BUCKET) {
       return jsonResponse({ error: 'Binding MEDIA_BUCKET R2 no configurado.' }, 503);
@@ -1135,16 +1161,13 @@ export async function onRequestPost(context) {
       bytes[i] = binary.charCodeAt(i);
     }
 
-    const category = tipo === 'avance_upload_media' ? 'avances' : 'media';
-    const key = buildProjectR2Key(proyectoId, category, `${Date.now()}_${filename}`);
+    const key = `media/avances/${Date.now()}_${filename}`;
     await env.MEDIA_BUCKET.put(key, bytes, {
       httpMetadata: { contentType },
     });
 
     return jsonResponse({
       ok: true,
-      proyecto_id: proyectoId,
-      r2_key: key,
       url: `/api/proyecto?media=${encodeURIComponent(key)}`,
     });
   }
@@ -1169,29 +1192,26 @@ export async function onRequestPost(context) {
       await env.DB.prepare(
         `UPDATE avances_obra
          SET titulo = ?, fecha = ?, descripcion = ?, imagen_url = ?, orden = ?, updated_at = ?
-         WHERE id = ? AND proyecto_id = ?`
+         WHERE id = ? AND proyecto_id = 1`
       )
-        .bind(titulo, fecha, descripcion, imagenUrl, orden, now, Number(idParam), proyectoId)
+        .bind(titulo, fecha, descripcion, imagenUrl, orden, now, Number(idParam))
         .run();
     } else {
       await env.DB.prepare(
         `INSERT INTO avances_obra (proyecto_id, titulo, fecha, descripcion, imagen_url, orden, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?)`
+         VALUES (1, ?, ?, ?, ?, ?, ?)`
       )
-        .bind(proyectoId, titulo, fecha, descripcion, imagenUrl, orden, now)
+        .bind(titulo, fecha, descripcion, imagenUrl, orden, now)
         .run();
     }
 
     const avancesRes = await env.DB.prepare(
       `SELECT id, titulo, fecha, descripcion, imagen_url, orden, updated_at
-       FROM avances_obra WHERE proyecto_id = ? ORDER BY orden ASC, id ASC`
-    )
-      .bind(proyectoId)
-      .all();
+       FROM avances_obra WHERE proyecto_id = 1 ORDER BY orden ASC, id ASC`
+    ).all();
 
     return jsonResponse({
       ok: true,
-      proyecto_id: proyectoId,
       avances: (avancesRes.results || []).map((r) => ({
         ...r,
         id: String(r.id),
@@ -1206,20 +1226,17 @@ export async function onRequestPost(context) {
       return jsonResponse({ error: 'ID de hito inválido.' }, 400);
     }
 
-    await env.DB.prepare(`DELETE FROM avances_obra WHERE id = ? AND proyecto_id = ?`)
-      .bind(Number(idParam), proyectoId)
+    await env.DB.prepare(`DELETE FROM avances_obra WHERE id = ? AND proyecto_id = 1`)
+      .bind(Number(idParam))
       .run();
 
     const avancesRes = await env.DB.prepare(
       `SELECT id, titulo, fecha, descripcion, imagen_url, orden, updated_at
-       FROM avances_obra WHERE proyecto_id = ? ORDER BY orden ASC, id ASC`
-    )
-      .bind(proyectoId)
-      .all();
+       FROM avances_obra WHERE proyecto_id = 1 ORDER BY orden ASC, id ASC`
+    ).all();
 
     return jsonResponse({
       ok: true,
-      proyecto_id: proyectoId,
       avances: (avancesRes.results || []).map((r) => ({
         ...r,
         id: String(r.id),
@@ -1266,12 +1283,32 @@ export async function onRequestPost(context) {
       return jsonResponse({ error: 'Tipo de documento legal no válido.' }, 400);
     }
 
+    try {
+      await env.DB.prepare(
+        `CREATE TABLE IF NOT EXISTS documentos_legales (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          proyecto_id INTEGER NOT NULL DEFAULT 1,
+          tipo_doc TEXT NOT NULL UNIQUE,
+          titulo TEXT NOT NULL DEFAULT '',
+          archivo_url TEXT NOT NULL,
+          r2_key TEXT NOT NULL DEFAULT '',
+          nombre_archivo TEXT NOT NULL DEFAULT '',
+          fecha_emision TEXT DEFAULT '',
+          fecha_vencimiento TEXT DEFAULT '',
+          vigencia_dias INTEGER,
+          subido_por TEXT NOT NULL DEFAULT '',
+          updated_at TEXT NOT NULL,
+          FOREIGN KEY (proyecto_id) REFERENCES proyectos(id)
+        )`
+      ).run();
+    } catch {
+      // Continuar si ya existe
+    }
+
     const listLegalDocs = async () => {
       const res = await env.DB.prepare(
-        `SELECT * FROM documentos_legales WHERE proyecto_id = ?`
-      )
-        .bind(proyectoId)
-        .all();
+        `SELECT * FROM documentos_legales WHERE proyecto_id = 1`
+      ).all();
       return (res.results || []).map((row) => ({
         tipo_doc: String(row.tipo_doc || ''),
         titulo: String(row.titulo || ''),
@@ -1292,9 +1329,9 @@ export async function onRequestPost(context) {
     if (tipo === 'legal_doc_delete') {
       try {
         const existing = await env.DB.prepare(
-          `SELECT r2_key FROM documentos_legales WHERE proyecto_id = ? AND tipo_doc = ? LIMIT 1`
+          `SELECT r2_key FROM documentos_legales WHERE proyecto_id = 1 AND tipo_doc = ? LIMIT 1`
         )
-          .bind(proyectoId, tipoDoc)
+          .bind(tipoDoc)
           .first();
         if (existing?.r2_key && env.MEDIA_BUCKET) {
           await env.MEDIA_BUCKET.delete(String(existing.r2_key));
@@ -1304,13 +1341,13 @@ export async function onRequestPost(context) {
       }
 
       await env.DB.prepare(
-        `DELETE FROM documentos_legales WHERE proyecto_id = ? AND tipo_doc = ?`
+        `DELETE FROM documentos_legales WHERE proyecto_id = 1 AND tipo_doc = ?`
       )
-        .bind(proyectoId, tipoDoc)
+        .bind(tipoDoc)
         .run();
 
       const documentos_legales = await listLegalDocs();
-      return jsonResponse({ ok: true, proyecto_id: proyectoId, documentos_legales });
+      return jsonResponse({ ok: true, documentos_legales });
     }
 
     if (!env.MEDIA_BUCKET) {
@@ -1338,16 +1375,17 @@ export async function onRequestPost(context) {
       bytes[i] = binary.charCodeAt(i);
     }
 
-    const r2Key = buildProjectR2Key(proyectoId, 'legales', `${tipoDoc}_${Date.now()}_${filename}`);
+    const r2Key = `media/legal/${tipoDoc}_${Date.now()}_${filename}`;
     await env.MEDIA_BUCKET.put(r2Key, bytes, {
       httpMetadata: { contentType: 'application/pdf' },
     });
 
+    // Limpiar versión anterior del mismo slot en R2 si existía
     try {
       const previous = await env.DB.prepare(
-        `SELECT r2_key FROM documentos_legales WHERE proyecto_id = ? AND tipo_doc = ? LIMIT 1`
+        `SELECT r2_key FROM documentos_legales WHERE proyecto_id = 1 AND tipo_doc = ? LIMIT 1`
       )
-        .bind(proyectoId, tipoDoc)
+        .bind(tipoDoc)
         .first();
       if (previous?.r2_key && String(previous.r2_key) !== r2Key) {
         await env.MEDIA_BUCKET.delete(String(previous.r2_key));
@@ -1376,8 +1414,8 @@ export async function onRequestPost(context) {
       `INSERT INTO documentos_legales (
         proyecto_id, tipo_doc, titulo, archivo_url, r2_key, nombre_archivo,
         fecha_emision, fecha_vencimiento, vigencia_dias, subido_por, updated_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-      ON CONFLICT(proyecto_id, tipo_doc) DO UPDATE SET
+      ) VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      ON CONFLICT(tipo_doc) DO UPDATE SET
         titulo = excluded.titulo,
         archivo_url = excluded.archivo_url,
         r2_key = excluded.r2_key,
@@ -1389,7 +1427,6 @@ export async function onRequestPost(context) {
         updated_at = excluded.updated_at`
     )
       .bind(
-        proyectoId,
         tipoDoc,
         slotMeta.titulo,
         archivoUrl,
@@ -1404,7 +1441,7 @@ export async function onRequestPost(context) {
       .run();
 
     const documentos_legales = await listLegalDocs();
-    return jsonResponse({ ok: true, proyecto_id: proyectoId, documentos_legales });
+    return jsonResponse({ ok: true, documentos_legales });
   }
 
   return jsonResponse({ error: 'Tipo de actualización no soportado.' }, 400);

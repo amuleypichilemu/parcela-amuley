@@ -1,9 +1,4 @@
 import { jsonResponse } from '../../_utils/auth.js';
-import {
-  buildProjectR2Key,
-  ensureMultiProyectoSchema,
-  resolveProyectoRow,
-} from '../../_utils/proyectos.js';
 
 const SCENE_DESCRIPTIONS = {
   'Vista Aérea Panorámica':
@@ -63,16 +58,6 @@ export async function onRequestPost(context) {
       return jsonResponse({ error: 'Binding DB de Cloudflare D1 no configurado.' }, 503);
     }
 
-    await ensureMultiProyectoSchema(env.DB);
-    const { row: proyectoRow } = await resolveProyectoRow(env.DB, {
-      proyectoIdParam: body?.proyecto_id ?? 1,
-      includeInactive: true,
-    });
-    if (!proyectoRow) {
-      return jsonResponse({ error: 'Proyecto destino no encontrado en D1.' }, 404);
-    }
-    const proyectoId = Number(proyectoRow.id ?? 1);
-
     const target = body?.target === 'parcela' ? 'parcela' : 'portada';
     const numeroLote = clampText(body?.numero_lote, 32, '');
     const mimeType = String(body?.mimeType || 'image/jpeg').trim().toLowerCase();
@@ -104,7 +89,7 @@ export async function onRequestPost(context) {
       target === 'portada'
         ? 'portada'
         : `lote_${numeroLote.replace(/[^a-zA-Z0-9_-]/g, '_')}`;
-    const r2Key = buildProjectR2Key(proyectoId, 'ia', `${safeSlug}_${Date.now()}.${ext}`);
+    const r2Key = `media/ia/${safeSlug}_${Date.now()}.${ext}`;
 
     await env.MEDIA_BUCKET.put(r2Key, bytes, {
       httpMetadata: { contentType: mimeType },
@@ -115,20 +100,17 @@ export async function onRequestPost(context) {
 
     if (target === 'portada') {
       await env.DB.prepare(
-        `UPDATE proyectos SET hero_image_url = ?, updated_at = ? WHERE id = ?`
+        `UPDATE proyectos SET hero_image_url = ?, updated_at = ? WHERE id = 1`
       )
-        .bind(publicUrl, now, proyectoId)
+        .bind(publicUrl, now)
         .run();
 
       const updatedProyecto = await env.DB.prepare(
-        `SELECT * FROM proyectos WHERE id = ? LIMIT 1`
-      )
-        .bind(proyectoId)
-        .first();
+        `SELECT * FROM proyectos WHERE id = 1 LIMIT 1`
+      ).first();
 
       return jsonResponse({
         ok: true,
-        proyecto_id: proyectoId,
         target: 'portada',
         r2_key: r2Key,
         url: publicUrl,
@@ -137,9 +119,9 @@ export async function onRequestPost(context) {
     }
 
     const existingLote = await env.DB.prepare(
-      `SELECT numero_lote FROM parcelas WHERE proyecto_id = ? AND numero_lote = ? LIMIT 1`
+      `SELECT numero_lote FROM parcelas WHERE proyecto_id = 1 AND numero_lote = ? LIMIT 1`
     )
-      .bind(proyectoId, numeroLote)
+      .bind(numeroLote)
       .first();
 
     if (!existingLote) {
@@ -147,20 +129,19 @@ export async function onRequestPost(context) {
     }
 
     await env.DB.prepare(
-      `UPDATE parcelas SET vista_360_url = ?, updated_at = ? WHERE proyecto_id = ? AND numero_lote = ?`
+      `UPDATE parcelas SET vista_360_url = ?, updated_at = ? WHERE proyecto_id = 1 AND numero_lote = ?`
     )
-      .bind(publicUrl, now, proyectoId, numeroLote)
+      .bind(publicUrl, now, numeroLote)
       .run();
 
     const updatedLote = await env.DB.prepare(
-      `SELECT * FROM parcelas WHERE proyecto_id = ? AND numero_lote = ? LIMIT 1`
+      `SELECT * FROM parcelas WHERE proyecto_id = 1 AND numero_lote = ? LIMIT 1`
     )
-      .bind(proyectoId, numeroLote)
+      .bind(numeroLote)
       .first();
 
     return jsonResponse({
       ok: true,
-      proyecto_id: proyectoId,
       target: 'parcela',
       r2_key: r2Key,
       url: publicUrl,
