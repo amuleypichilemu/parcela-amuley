@@ -400,27 +400,7 @@ export async function upsertPostventaExpediente(db, proyectoId, body) {
       .bind(proyectoId, numeroLote)
       .first();
 
-    const parcelaIdRaw = String(body?.parcela_id ?? body?.lote_id ?? '').trim();
-    // Mantener 'Vendido' para respetar CHECK (estado IN ('Disponible', 'Reservado', 'Vendido')) en D1
-    // y compatibilidad visual del mapa (rojo #DC2626), registrando además fecha_venta.
-    const updateParcelaStmt = parcelaIdRaw
-      ? db
-          .prepare(
-            `UPDATE parcelas
-             SET estado = 'Vendido', fecha_venta = ?, fecha_reserva = NULL, updated_at = ?
-             WHERE CAST(proyecto_id AS TEXT) = CAST(? AS TEXT)
-               AND (CAST(id AS TEXT) = CAST(? AS TEXT) OR LOWER(numero_lote) = LOWER(?))`
-          )
-          .bind(nowIso, nowIso, proyectoId, parcelaIdRaw, numeroLote)
-      : db
-          .prepare(
-            `UPDATE parcelas
-             SET estado = 'Vendido', fecha_venta = ?, fecha_reserva = NULL, updated_at = ?
-             WHERE CAST(proyecto_id AS TEXT) = CAST(? AS TEXT)
-               AND LOWER(numero_lote) = LOWER(?)`
-          )
-          .bind(nowIso, nowIso, proyectoId, numeroLote);
-
+    // Ejecutar INSERT/UPDATE en ventas_expedientes primero para capturar meta.last_row_id real de D1
     const writeExpStmt = existing
       ? db
           .prepare(
@@ -475,23 +455,98 @@ export async function upsertPostventaExpediente(db, proyectoId, body) {
             nowIso
           );
 
-    // Actualizar parcela a 'Vendido' y crear/actualizar expediente en la misma operación
-    if (typeof db.batch === 'function') {
-      await db.batch([updateParcelaStmt, writeExpStmt]);
-    } else {
-      await updateParcelaStmt.run();
-      await writeExpStmt.run();
+    const writeResult = await writeExpStmt.run();
+    const persistedExpId = existing
+      ? existing.id
+      : writeResult?.meta?.last_row_id ?? null;
+
+    // Verificar si la columna fecha_venta existe en parcelas antes de incluirla
+    let hasFechaVenta = false;
+    try {
+      const parcelaInfo = await db.prepare(`PRAGMA table_info(parcelas)`).all();
+      const parcelaCols = new Set((parcelaInfo?.results || []).map((c) => String(c?.name || '')));
+      hasFechaVenta = parcelaCols.has('fecha_venta');
+    } catch {
+      hasFechaVenta = false;
     }
 
-    const saved = await db
-      .prepare(
-        `SELECT * FROM ventas_expedientes
-         WHERE CAST(proyecto_id AS TEXT) = CAST(? AS TEXT)
-           AND LOWER(numero_lote) = LOWER(?)
-         LIMIT 1`
-      )
-      .bind(proyectoId, numeroLote)
-      .first();
+    // Actualizar estado de la parcela a 'Vendido' en Cloudflare D1 usando TRIM(numero_lote) y CAST(proyecto_id AS TEXT)
+    const parcelaIdRaw = String(body?.parcela_id ?? body?.lote_id ?? '').trim();
+    let parcelaUpdateResult = null;
+    if (hasFechaVenta) {
+      try {
+        parcelaUpdateResult = await db
+          .prepare(
+            `UPDATE parcelas
+             SET estado = 'Vendido', fecha_venta = ?, fecha_reserva = NULL, updated_at = ?
+             WHERE TRIM(numero_lote) = TRIM(?)
+               AND CAST(proyecto_id AS TEXT) = CAST(? AS TEXT)`
+          )
+          .bind(nowIso, nowIso, numeroLote, proyectoId)
+          .run();
+      } catch {
+        parcelaUpdateResult = null;
+      }
+    }
+
+    if (!parcelaUpdateResult) {
+      parcelaUpdateResult = await db
+        .prepare(
+          `UPDATE parcelas
+           SET estado = 'Vendido', updated_at = ?
+           WHERE TRIM(numero_lote) = TRIM(?)
+             AND CAST(proyecto_id AS TEXT) = CAST(? AS TEXT)`
+        )
+        .bind(nowIso, numeroLote, proyectoId)
+        .run();
+    }
+
+    if (
+      parcelaIdRaw &&
+      parcelaUpdateResult?.meta?.changes === 0
+    ) {
+      await db
+        .prepare(
+          `UPDATE parcelas
+           SET estado = 'Vendido', updated_at = ?
+           WHERE CAST(id AS TEXT) = CAST(? AS TEXT)
+             AND CAST(proyecto_id AS TEXT) = CAST(? AS TEXT)`
+        )
+        .bind(nowIso, parcelaIdRaw, proyectoId)
+        .run();
+    }
+
+    // Releer el expediente real recién guardado desde D1 usando meta.last_row_id
+    let saved = null;
+    if (persistedExpId !== null && persistedExpId !== undefined && String(persistedExpId).trim() !== '') {
+      saved = await db
+        .prepare(
+          `SELECT * FROM ventas_expedientes
+           WHERE CAST(id AS TEXT) = CAST(? AS TEXT)
+           LIMIT 1`
+        )
+        .bind(persistedExpId)
+        .first();
+    }
+    if (!saved) {
+      saved = await db
+        .prepare(
+          `SELECT * FROM ventas_expedientes
+           WHERE CAST(proyecto_id AS TEXT) = CAST(? AS TEXT)
+             AND TRIM(LOWER(numero_lote)) = TRIM(LOWER(?))
+           LIMIT 1`
+        )
+        .bind(proyectoId, numeroLote)
+        .first();
+    }
+
+    if (!saved) {
+      return {
+        error: 'No se pudo confirmar el guardado del expediente en Cloudflare D1.',
+        detail: 'La consulta posterior al INSERT no encontró la fila en ventas_expedientes.',
+        status: 500,
+      };
+    }
 
     const [expedientes, documentos, lotes] = await Promise.all([
       listPostventaExpedientes(db, proyectoId),
@@ -499,18 +554,15 @@ export async function upsertPostventaExpediente(db, proyectoId, body) {
       listProyectoLotesSafe(db, proyectoId, nowIso),
     ]);
 
-    const normalizedSaved = saved
-      ? normalizeExpedienteRow(saved, proyectoId)
-      : expedientes.find((e) => e.numero_lote.toLowerCase() === numeroLote.toLowerCase()) || null;
-
-    const expDocs = normalizedSaved
-      ? documentos.filter((d) => Number(d.expediente_id) === Number(normalizedSaved.id))
-      : [];
+    const normalizedSaved = normalizeExpedienteRow(saved, proyectoId);
+    const expDocs = documentos.filter(
+      (d) => Number(d.expediente_id) === Number(normalizedSaved.id)
+    );
 
     return {
       ok: true,
       proyecto_id: proyectoId,
-      expediente: normalizedSaved ? { ...normalizedSaved, documentos: expDocs } : null,
+      expediente: { ...normalizedSaved, documentos: expDocs },
       expedientes,
       documentos,
       lotes,
@@ -519,10 +571,6 @@ export async function upsertPostventaExpediente(db, proyectoId, body) {
     const detail = getSqlErrorDetail(err);
     return { error: detail, detail, status: 500 };
   }
-}
-
-function serializeFaseValue(val) {
-  return typeof val === 'string' ? val : JSON.stringify(val);
 }
 
 export async function updatePostventaExpediente(db, proyectoId, expIdRaw, body) {
@@ -586,28 +634,25 @@ export async function updatePostventaExpediente(db, proyectoId, expIdRaw, body) 
       .bind(fase1, fase2, fase3, fase4, estadoGlobal, nowIso, existing.id, proyectoId)
       .run();
 
-    const updated = await db
+    // Releer la fila recién actualizada directamente desde Cloudflare D1
+    const freshRow = await db
       .prepare(
         `SELECT * FROM ventas_expedientes
          WHERE CAST(id AS TEXT) = CAST(? AS TEXT)
-           AND CAST(proyecto_id AS TEXT) = CAST(? AS TEXT)
          LIMIT 1`
       )
-      .bind(existing.id, proyectoId)
+      .bind(existing.id)
       .first();
 
-    const mergedRow = {
-      ...existing,
-      ...(updated && typeof updated === 'object' ? updated : {}),
-      fase1_notaria: fase1,
-      fase2_cbr: fase2,
-      fase3_sii: fase3,
-      fase4_entrega: fase4,
-      estado_global: estadoGlobal,
-      updated_at: nowIso,
-    };
+    if (!freshRow) {
+      return {
+        error: 'No se pudo leer el expediente actualizado desde Cloudflare D1.',
+        detail: `No se encontró el expediente id=${existing.id} después del UPDATE.`,
+        status: 500,
+      };
+    }
 
-    const normalizedExp = normalizeExpedienteRow(mergedRow, proyectoId);
+    const normalizedExp = normalizeExpedienteRow(freshRow, proyectoId);
     const documentos = await listPostventaDocumentos(db, proyectoId);
     const expDocs = documentos.filter(
       (d) => Number(d.expediente_id) === Number(normalizedExp.id)
