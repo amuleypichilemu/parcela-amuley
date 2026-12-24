@@ -98,38 +98,7 @@ export interface VideoPromocional {
   orden?: number;
 }
 
-export interface ProjectSummary {
-  id: number;
-  slug: string;
-  brand_name: string;
-  brand_subtitle: string;
-  brand_color: string;
-  dominio_personalizado?: string;
-  comuna?: string;
-  region?: string;
-  sector?: string;
-  activo?: boolean;
-}
-
-export interface CreateProjectPayload {
-  brand_name: string;
-  slug: string;
-  dominio_personalizado?: string;
-  comuna: string;
-  region: string;
-  sector: string;
-  brand_color: string;
-  whatsapp_number?: string;
-}
-
 export interface ProjectConfig {
-  id?: number;
-  slug?: string;
-  dominio_personalizado?: string;
-  comuna?: string;
-  region?: string;
-  sector?: string;
-  activo?: boolean;
   brand_name: string;
   brand_subtitle: string;
   brand_color: string;
@@ -209,49 +178,3 @@ export interface DocumentoLegalRecord {
   subido_por?: string;
   updated_at: string;
 }
-
-export type EstadoGlobalVenta = 'EN_NOTARIA' | 'EN_CBR' | 'INSCRITA_SII' | 'ENTREGADA' | 'ARCHIVADA' | 'REPARADA';
-export type ModalidadPagoVenta = 'Contado' | 'Instrucciones Notariales' | 'Crédito Directo';
-
-export interface VentasExpedienteRecord {
-  id: number;
-  proyecto_id: number;
-  numero_lote: string;
-  comprador_nombre: string;
-  comprador_rut: string;
-  comprador_email: string;
-  comprador_telefono: string;
-  precio_uf: number;
-  modalidad_pago: ModalidadPagoVenta;
-  estado_global: EstadoGlobalVenta;
-  fase1_notaria: string; // JSON array of booleans/notes for hitos 1-3
-  fase2_cbr: string; // hitos 4-6
-  fase3_sii: string; // hitos 7-8
-  fase4_entrega: string; // hitos 9-10
-  created_at: string;
-  updated_at: string;
-}
-
-export type PostventaDocTipo =
-  | 'escritura_fea'
-  | 'instrucciones_notariales'
-  | 'caratula_cbr'
-  | 'inscripcion_vigencia_cbr'
-  | 'certificado_gp'
-  | 'aviso_sii_f2890'
-  | 'liberacion_fondos'
-  | 'acta_entrega';
-
-export interface VentasDocumentoRecord {
-  id: number;
-  proyecto_id: number;
-  expediente_id: number;
-  tipo_documento: PostventaDocTipo;
-  titulo: string;
-  archivo_url: string;
-  r2_key?: string;
-  nombre_archivo: string;
-  subido_por?: string;
-  updated_at: string;
-}
-

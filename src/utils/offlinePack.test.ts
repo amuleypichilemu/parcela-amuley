@@ -92,12 +92,11 @@ test('saveOfflineProyectoCache and readOfflineProyectoCache round-trip project s
   );
 
   assert.ok(saved);
-  assert.ok(mem.has(`${OFFLINE_CACHE_KEY}_1`));
-  const restored = readOfflineProyectoCache(mockStorage, 1);
+  assert.ok(mem.has(OFFLINE_CACHE_KEY));
+  const restored = readOfflineProyectoCache(mockStorage);
   assert.equal(restored?.proyecto.config.brand_name, 'Parcelas Amuley');
   assert.equal(restored?.indicadores?.uf.valor, 41566.06);
   assert.equal(restored?.proyecto.geojson.features.length, 1);
-  assert.equal(readOfflineProyectoCache(mockStorage, 2), null);
 });
 
 test('getProjectAccessCoordinates produces copyable coordinates and Google Maps / Waze URLs', () => {

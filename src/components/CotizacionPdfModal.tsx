@@ -70,7 +70,6 @@ export function CotizacionPdfModal({
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          proyecto_id: config?.id ?? 1,
           nombre: nombre.trim(),
           telefono: whatsapp.trim(),
           email: '',

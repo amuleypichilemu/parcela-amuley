@@ -131,20 +131,6 @@ export function EstudioVisualIaTab({
   const [pollinationsUrl, setPollinationsUrl] = useState<string | null>(null);
   const [fallbackToSatellite, setFallbackToSatellite] = useState<string | null>(null);
 
-  useEffect(() => {
-    setComuna(config.comuna || defaultLoc.comuna);
-    setRegion(config.region || defaultLoc.region);
-    setSector(config.sector || defaultLoc.sector);
-    setPreviewDataUrl(null);
-    setPreviewBase64(null);
-    setPromptUsado(null);
-    setPollinationsUrl(null);
-    setFallbackToSatellite(null);
-    setStatusMsg(null);
-    setErrorMsg(null);
-    setSelectedLoteNumber(initialTargetLote || lotes[0]?.numero_lote || '1');
-  }, [config.id]);
-
   const handleImageLoaded = (imgEl: HTMLImageElement) => {
     setGenerating(false);
     setFallbackToSatellite(null);
@@ -273,7 +259,6 @@ export function EstudioVisualIaTab({
         },
         body: JSON.stringify({
           action: 'generate',
-          proyecto_id: config.id ?? 1,
           objetivo: targetMode,
           numero_lote: targetMode === 'parcela' ? activeParcel?.numero_lote || '' : '',
           comuna,
@@ -339,7 +324,6 @@ export function EstudioVisualIaTab({
         },
         body: JSON.stringify({
           action: 'save_r2',
-          proyecto_id: config.id ?? 1,
           target: targetMode,
           numero_lote: targetMode === 'parcela' ? activeParcel?.numero_lote : undefined,
           imageBase64: previewBase64,
