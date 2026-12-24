@@ -4478,9 +4478,23 @@ export function EquipoAdminView({
           lote={ventaModalLote}
           proyectoId={config.id ?? 1}
           token={authToken}
-          onSuccess={(updatedLotes) => {
-            if (updatedLotes && updatedLotes.length > 0) {
-              onLotesUpdated?.(updatedLotes);
+          onSuccess={(updatedLotes, soldNumeroLote) => {
+            const targetNumero = String(soldNumeroLote || ventaModalLote.numero_lote || '').trim();
+            const nowIso = new Date().toISOString();
+            if (Array.isArray(updatedLotes) && updatedLotes.length > 0) {
+              const patched = updatedLotes.map((l) =>
+                l?.numero_lote?.toLowerCase() === targetNumero.toLowerCase()
+                  ? { ...l, estado: 'Vendido' as const, fecha_reserva: null, fecha_venta: l.fecha_venta || nowIso }
+                  : l
+              );
+              onLotesUpdated?.(patched);
+            } else if (targetNumero) {
+              const patched = lotes.map((l) =>
+                l?.numero_lote?.toLowerCase() === targetNumero.toLowerCase()
+                  ? { ...l, estado: 'Vendido' as const, fecha_reserva: null, fecha_venta: nowIso, updated_at: nowIso }
+                  : l
+              );
+              onLotesUpdated?.(patched);
             }
             setVentaModalLote(null);
             setActiveTab('postventa');

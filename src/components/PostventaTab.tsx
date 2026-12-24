@@ -1,5 +1,12 @@
 import React, { useEffect, useState } from 'react';
 import type { LoteRecord, VentasExpedienteRecord, VentasDocumentoRecord, PostventaDocTipo, EstadoGlobalVenta } from '../types/parcela';
+import {
+  formatSafePostventaDate,
+  getSafeExpedienteDocumentos,
+  isLoteMarkedSold,
+  safeNormalizeExpediente,
+  safeParseHitos,
+} from '../utils/postventa';
 
 interface PostventaTabProps {
   proyectoId: number;
@@ -71,13 +78,18 @@ export const PostventaTab: React.FC<PostventaTabProps> = ({
         }),
       });
       const data = await res.json().catch(() => ({}));
-      if (res.ok && data.ok) {
-        setExpedientes(data.expedientes || []);
-        setDocumentos(data.documentos || []);
-        if (selectedExp) {
-          const updatedCurrent = (data.expedientes || []).find((e: VentasExpedienteRecord) => e.id === selectedExp.id);
-          if (updatedCurrent) setSelectedExp(updatedCurrent);
-          else setSelectedExp(null);
+      if (res.ok && data?.ok) {
+        const nextExps: VentasExpedienteRecord[] = (Array.isArray(data?.expedientes) ? data.expedientes : [])
+          .map((item: unknown) => safeNormalizeExpediente(item))
+          .filter((item: VentasExpedienteRecord | null): item is VentasExpedienteRecord => Boolean(item));
+        const nextDocs: VentasDocumentoRecord[] = Array.isArray(data?.documentos)
+          ? data.documentos.filter((d: unknown): d is VentasDocumentoRecord => Boolean(d && typeof d === 'object'))
+          : [];
+        setExpedientes(nextExps);
+        setDocumentos(nextDocs);
+        if (selectedExp?.id !== undefined) {
+          const updatedCurrent = nextExps.find((e) => e?.id === selectedExp?.id) || null;
+          setSelectedExp(updatedCurrent);
         }
       } else {
         setErrorMsg(data.error || data.detail || 'Error al cargar expedientes de postventa.');
@@ -112,20 +124,19 @@ export const PostventaTab: React.FC<PostventaTabProps> = ({
     }
   }, [confirmingDocId]);
 
-  const parseHitos = (jsonStr: string, count: number): boolean[] => {
-    try {
-      const arr = JSON.parse(jsonStr);
-      if (Array.isArray(arr)) {
-        return Array.from({ length: count }, (_, i) => Boolean(arr[i]));
-      }
-    } catch {}
-    return Array(count).fill(false);
-  };
-
-  const handleToggleHito = async (exp: VentasExpedienteRecord, faseKey: 'fase1_notaria' | 'fase2_cbr' | 'fase3_sii' | 'fase4_entrega', index: number) => {
+  const handleToggleHito = async (
+    exp: VentasExpedienteRecord | null | undefined,
+    faseKey: 'fase1_notaria' | 'fase2_cbr' | 'fase3_sii' | 'fase4_entrega',
+    index: number
+  ) => {
+    if (!exp || !Number.isFinite(Number(exp?.id))) return;
     const counts = { fase1_notaria: 3, fase2_cbr: 3, fase3_sii: 2, fase4_entrega: 2 };
-    const currentFlags = parseHitos(exp[faseKey], counts[faseKey]);
+    const currentFlags = safeParseHitos(exp?.[faseKey], counts[faseKey]);
     currentFlags[index] = !currentFlags[index];
+    const optimisticExp = safeNormalizeExpediente(
+      { ...exp, [faseKey]: JSON.stringify(currentFlags) },
+      exp
+    );
     setErrorMsg('');
 
     try {
@@ -143,13 +154,21 @@ export const PostventaTab: React.FC<PostventaTabProps> = ({
         }),
       });
       const data = await res.json().catch(() => ({}));
-      if (res.ok && data.ok) {
-        setExpedientes((prev) => prev.map((e) => (e.id === exp.id ? data.expediente : e)));
-        if (selectedExp && selectedExp.id === exp.id) {
-          setSelectedExp(data.expediente);
+      if (res.ok && data?.ok) {
+        const mergedExp = safeNormalizeExpediente(data?.expediente, optimisticExp || exp);
+        if (mergedExp) {
+          setExpedientes((prev) =>
+            (Array.isArray(prev) ? prev : []).map((e) => (e?.id === exp.id ? mergedExp : e))
+          );
+          setSelectedExp((prev) => (prev?.id === exp.id ? mergedExp : prev));
+        }
+        if (Array.isArray(data?.documentos)) {
+          setDocumentos(
+            data.documentos.filter((d: unknown): d is VentasDocumentoRecord => Boolean(d && typeof d === 'object'))
+          );
         }
       } else {
-        setErrorMsg(data.error || data.detail || 'Error al guardar hito.');
+        setErrorMsg(data?.error || data?.detail || 'Error al guardar hito.');
       }
     } catch (err: any) {
       console.error('Error updating hito:', err);
@@ -157,7 +176,15 @@ export const PostventaTab: React.FC<PostventaTabProps> = ({
     }
   };
 
-  const handleUpdateEstadoGlobal = async (exp: VentasExpedienteRecord, nuevoEstado: EstadoGlobalVenta) => {
+  const handleUpdateEstadoGlobal = async (
+    exp: VentasExpedienteRecord | null | undefined,
+    nuevoEstado: EstadoGlobalVenta
+  ) => {
+    if (!exp || !Number.isFinite(Number(exp?.id))) return;
+    const optimisticExp = safeNormalizeExpediente(
+      { ...exp, estado_global: nuevoEstado },
+      exp
+    );
     setErrorMsg('');
     try {
       const res = await fetch('/api/admin/actualizar', {
@@ -174,13 +201,21 @@ export const PostventaTab: React.FC<PostventaTabProps> = ({
         }),
       });
       const data = await res.json().catch(() => ({}));
-      if (res.ok && data.ok) {
-        setExpedientes((prev) => prev.map((e) => (e.id === exp.id ? data.expediente : e)));
-        if (selectedExp && selectedExp.id === exp.id) {
-          setSelectedExp(data.expediente);
+      if (res.ok && data?.ok) {
+        const mergedExp = safeNormalizeExpediente(data?.expediente, optimisticExp || exp);
+        if (mergedExp) {
+          setExpedientes((prev) =>
+            (Array.isArray(prev) ? prev : []).map((e) => (e?.id === exp.id ? mergedExp : e))
+          );
+          setSelectedExp((prev) => (prev?.id === exp.id ? mergedExp : prev));
+        }
+        if (Array.isArray(data?.documentos)) {
+          setDocumentos(
+            data.documentos.filter((d: unknown): d is VentasDocumentoRecord => Boolean(d && typeof d === 'object'))
+          );
         }
       } else {
-        setErrorMsg(data.error || data.detail || 'Error al actualizar estado global.');
+        setErrorMsg(data?.error || data?.detail || 'Error al actualizar estado global.');
       }
     } catch (err: any) {
       console.error('Error updating estado global:', err);
@@ -205,9 +240,15 @@ export const PostventaTab: React.FC<PostventaTabProps> = ({
         }),
       });
       const data = await res.json().catch(() => ({}));
-      if (res.ok && data.ok) {
-        setExpedientes(data.expedientes || []);
-        setDocumentos(data.documentos || []);
+      if (res.ok && data?.ok) {
+        const nextExps = (Array.isArray(data?.expedientes) ? data.expedientes : [])
+          .map((item: unknown) => safeNormalizeExpediente(item))
+          .filter((item: VentasExpedienteRecord | null): item is VentasExpedienteRecord => Boolean(item));
+        const nextDocs = Array.isArray(data?.documentos)
+          ? data.documentos.filter((d: unknown): d is VentasDocumentoRecord => Boolean(d && typeof d === 'object'))
+          : [];
+        setExpedientes(nextExps);
+        setDocumentos(nextDocs);
         if (selectedExp?.id === expId) {
           setSelectedExp(null);
         }
@@ -248,8 +289,11 @@ export const PostventaTab: React.FC<PostventaTabProps> = ({
             }),
           });
           const data = await res.json().catch(() => ({}));
-          if (res.ok && data.ok) {
-            setDocumentos(data.documentos || []);
+          if (res.ok && data?.ok) {
+            const nextDocs = Array.isArray(data?.documentos)
+              ? data.documentos.filter((d: unknown): d is VentasDocumentoRecord => Boolean(d && typeof d === 'object'))
+              : [];
+            setDocumentos(nextDocs);
             setSuccessMsg(`Documento ${file.name} subido correctamente.`);
             fetchExpedientes();
           } else {
@@ -287,8 +331,11 @@ export const PostventaTab: React.FC<PostventaTabProps> = ({
         }),
       });
       const data = await res.json().catch(() => ({}));
-      if (res.ok && data.ok) {
-        setDocumentos(data.documentos || []);
+      if (res.ok && data?.ok) {
+        const nextDocs = Array.isArray(data?.documentos)
+          ? data.documentos.filter((d: unknown): d is VentasDocumentoRecord => Boolean(d && typeof d === 'object'))
+          : [];
+        setDocumentos(nextDocs);
         setConfirmingDocId(null);
         setSuccessMsg('Documento eliminado correctamente.');
       } else {
@@ -390,28 +437,33 @@ export const PostventaTab: React.FC<PostventaTabProps> = ({
         </div>
       ) : (
         <div className="grid grid-cols-1 gap-6">
-          {expedientes.map((exp) => {
-            const lote = lotes.find((l) => l.numero_lote.toLowerCase() === exp.numero_lote.toLowerCase());
-            const isVendido = lote?.estado === 'Vendido';
-            const f1 = parseHitos(exp.fase1_notaria || '', 3);
-            const f2 = parseHitos(exp.fase2_cbr || '', 3);
-            const f3 = parseHitos(exp.fase3_sii || '', 2);
-            const f4 = parseHitos(exp.fase4_entrega || '', 2);
+          {(Array.isArray(expedientes) ? expedientes : []).map((exp) => {
+            if (!exp) return null;
+            const safeLoteNum = String(exp?.numero_lote ?? '').trim();
+            const safeLotes = Array.isArray(lotes) ? lotes : [];
+            const lote = safeLotes.find(
+              (l) => String(l?.numero_lote ?? '').trim().toLowerCase() === safeLoteNum.toLowerCase()
+            );
+            const isVendido = isLoteMarkedSold(lote?.estado);
+            const f1 = safeParseHitos(exp?.fase1_notaria, 3);
+            const f2 = safeParseHitos(exp?.fase2_cbr, 3);
+            const f3 = safeParseHitos(exp?.fase3_sii, 2);
+            const f4 = safeParseHitos(exp?.fase4_entrega, 2);
             const totalCompleted = [...f1, ...f2, ...f3, ...f4].filter(Boolean).length;
             const progressPct = Math.round((totalCompleted / 10) * 100);
 
             return (
               <div
-                key={exp.id}
+                key={exp?.id}
                 className="rounded-3xl bg-white p-6 shadow-sm border border-zinc-200 dark:bg-zinc-900 dark:border-zinc-800 md:p-8 transition-all hover:shadow-md"
               >
                 <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 pb-6 border-b border-zinc-100 dark:border-zinc-800">
                   <div>
                     <div className="flex flex-wrap items-center gap-3">
                       <span className="rounded-xl bg-emerald-600 px-3 py-1 text-sm font-bold text-white">
-                        Parcela #{exp.numero_lote}
+                        Parcela #{safeLoteNum || '—'}
                       </span>
-                      {getStatusBadge(exp.estado_global)}
+                      {getStatusBadge((exp?.estado_global ?? 'EN_NOTARIA') as EstadoGlobalVenta)}
                       {!isVendido && (
                         <span className="rounded-full bg-amber-100 px-3 py-1 text-xs font-semibold text-amber-800 dark:bg-amber-950/60 dark:text-amber-300">
                           ⚠️ Lote liberado (Venta caída / {lote?.estado || 'Disponible'})
@@ -419,8 +471,8 @@ export const PostventaTab: React.FC<PostventaTabProps> = ({
                       )}
                     </div>
                     <div className="mt-3 text-sm text-zinc-700 dark:text-zinc-300">
-                      <span className="font-semibold">{exp.comprador_nombre}</span> {exp.comprador_rut ? `(RUT: ${exp.comprador_rut})` : ''} ·{' '}
-                      <span className="text-emerald-600 font-semibold">{exp.precio_uf} UF</span> ({exp.modalidad_pago})
+                      <span className="font-semibold">{exp?.comprador_nombre || 'Sin nombre'}</span> {exp?.comprador_rut ? `(RUT: ${exp.comprador_rut})` : ''} ·{' '}
+                      <span className="text-emerald-600 font-semibold">{exp?.precio_uf ?? 0} UF</span> ({exp?.modalidad_pago || 'Contado'})
                     </div>
                   </div>
 
@@ -477,26 +529,39 @@ export const PostventaTab: React.FC<PostventaTabProps> = ({
       )}
 
       {/* Modal / Drawer for selected expedition details & 10 hitos */}
-      {selectedExp && (
+      {selectedExp && (() => {
+        const modalDocs = getSafeExpedienteDocumentos(selectedExp, documentos);
+        const f1Flags = safeParseHitos(selectedExp?.fase1_notaria, 3);
+        const f2Flags = safeParseHitos(selectedExp?.fase2_cbr, 3);
+        const f3Flags = safeParseHitos(selectedExp?.fase3_sii, 2);
+        const f4Flags = safeParseHitos(selectedExp?.fase4_entrega, 2);
+        const safeNum = selectedExp?.numero_lote ?? '—';
+        const safeNombre = selectedExp?.comprador_nombre ?? 'Sin nombre';
+        const safeRut = selectedExp?.comprador_rut || 'Sin RUT';
+        const safePrecio = selectedExp?.precio_uf ?? 0;
+        const safeModalidad = selectedExp?.modalidad_pago ?? 'Contado';
+        const safeEstadoGlobal = (selectedExp?.estado_global ?? 'EN_NOTARIA') as EstadoGlobalVenta;
+
+        return (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-xs overflow-y-auto">
           <div className="w-full max-w-4xl max-h-[90vh] overflow-y-auto rounded-3xl bg-white p-6 shadow-2xl dark:bg-zinc-900 md:p-8 space-y-6">
             <div className="flex items-center justify-between pb-4 border-b border-zinc-200 dark:border-zinc-800">
               <div>
                 <h3 className="text-xl font-bold text-zinc-900 dark:text-zinc-100">
-                  Expediente de Postventa · Parcela #{selectedExp.numero_lote}
+                  Expediente de Postventa · Parcela #{safeNum}
                 </h3>
                 <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-0.5">
-                  Comprador: <span className="font-semibold text-zinc-700 dark:text-zinc-300">{selectedExp.comprador_nombre}</span> ({selectedExp.comprador_rut || 'Sin RUT'}) · {selectedExp.precio_uf} UF ({selectedExp.modalidad_pago})
+                  Comprador: <span className="font-semibold text-zinc-700 dark:text-zinc-300">{safeNombre}</span> ({safeRut}) · {safePrecio} UF ({safeModalidad})
                 </p>
               </div>
               <div className="flex items-center gap-3">
                 <button
-                  onClick={() => handlePrintItem(`Expediente Parcela #${selectedExp.numero_lote} - ${selectedExp.comprador_nombre}`, `<p><strong>Comprador:</strong> ${selectedExp.comprador_nombre} (${selectedExp.comprador_rut})</p><p><strong>Precio:</strong> ${selectedExp.precio_uf} UF</p><p><strong>Modalidad:</strong> ${selectedExp.modalidad_pago}</p><p><strong>Estado Global:</strong> ${selectedExp.estado_global}</p>`)}
+                  onClick={() => handlePrintItem(`Expediente Parcela #${safeNum} - ${safeNombre}`, `<p><strong>Comprador:</strong> ${safeNombre} (${safeRut})</p><p><strong>Precio:</strong> ${safePrecio} UF</p><p><strong>Modalidad:</strong> ${safeModalidad}</p><p><strong>Estado Global:</strong> ${safeEstadoGlobal}</p>`)}
                   className="rounded-xl border border-zinc-300 px-3 py-1.5 text-xs font-semibold text-zinc-700 hover:bg-zinc-100 dark:border-zinc-700 dark:text-zinc-300 dark:hover:bg-zinc-800"
                 >
                   🖨️ Imprimir Expediente
                 </button>
-                {confirmingExpId === selectedExp.id ? (
+                {confirmingExpId === selectedExp?.id ? (
                   <div className="flex items-center gap-2">
                     <button
                       onClick={() => handleDeleteExpediente(selectedExp.id)}
@@ -513,7 +578,7 @@ export const PostventaTab: React.FC<PostventaTabProps> = ({
                   </div>
                 ) : (
                   <button
-                    onClick={() => setConfirmingExpId(selectedExp.id)}
+                    onClick={() => selectedExp?.id !== undefined && setConfirmingExpId(selectedExp.id)}
                     className="rounded-xl bg-red-50 hover:bg-red-100 px-3 py-1.5 text-xs font-semibold text-red-700 dark:bg-red-950/50 dark:text-red-300 cursor-pointer"
                   >
                     🗑️ Eliminar
@@ -535,7 +600,7 @@ export const PostventaTab: React.FC<PostventaTabProps> = ({
                   Estado Global del Trámite
                 </label>
                 <select
-                  value={selectedExp.estado_global}
+                  value={safeEstadoGlobal}
                   onChange={(e) => handleUpdateEstadoGlobal(selectedExp, e.target.value as EstadoGlobalVenta)}
                   className="rounded-xl border border-zinc-300 bg-white px-4 py-2 text-sm font-semibold text-zinc-900 dark:bg-zinc-800 dark:border-zinc-600 dark:text-zinc-100 focus:outline-hidden"
                 >
@@ -548,7 +613,7 @@ export const PostventaTab: React.FC<PostventaTabProps> = ({
                 </select>
               </div>
               <div className="text-xs text-zinc-500 dark:text-zinc-400">
-                Última actualización: {new Date(selectedExp.updated_at).toLocaleString('es-CL')}
+                Última actualización: {formatSafePostventaDate(selectedExp?.updated_at)}
               </div>
             </div>
 
@@ -561,20 +626,17 @@ export const PostventaTab: React.FC<PostventaTabProps> = ({
                   Fase Notaría (Hitos 1 a 3)
                 </h4>
                 <div className="space-y-2">
-                  {FASE1_HITOS.map((hito, idx) => {
-                    const flags = parseHitos(selectedExp.fase1_notaria, 3);
-                    return (
-                      <label key={idx} className="flex items-start gap-3 cursor-pointer text-sm text-zinc-700 dark:text-zinc-300 hover:bg-zinc-50 dark:hover:bg-zinc-800/50 p-2 rounded-xl">
-                        <input
-                          type="checkbox"
-                          checked={Boolean(flags[idx])}
-                          onChange={() => handleToggleHito(selectedExp, 'fase1_notaria', idx)}
-                          className="mt-0.5 h-4 w-4 rounded border-zinc-300 text-emerald-600 focus:ring-emerald-500"
-                        />
-                        <span className={flags[idx] ? 'line-through text-zinc-400 dark:text-zinc-500' : ''}>{hito}</span>
-                      </label>
-                    );
-                  })}
+                  {FASE1_HITOS.map((hito, idx) => (
+                    <label key={idx} className="flex items-start gap-3 cursor-pointer text-sm text-zinc-700 dark:text-zinc-300 hover:bg-zinc-50 dark:hover:bg-zinc-800/50 p-2 rounded-xl">
+                      <input
+                        type="checkbox"
+                        checked={Boolean(f1Flags?.[idx] ?? false)}
+                        onChange={() => handleToggleHito(selectedExp, 'fase1_notaria', idx)}
+                        className="mt-0.5 h-4 w-4 rounded border-zinc-300 text-emerald-600 focus:ring-emerald-500"
+                      />
+                      <span className={f1Flags?.[idx] ? 'line-through text-zinc-400 dark:text-zinc-500' : ''}>{hito}</span>
+                    </label>
+                  ))}
                 </div>
               </div>
 
@@ -585,20 +647,17 @@ export const PostventaTab: React.FC<PostventaTabProps> = ({
                   Fase Conservador CBR (Hitos 4 a 6)
                 </h4>
                 <div className="space-y-2">
-                  {FASE2_HITOS.map((hito, idx) => {
-                    const flags = parseHitos(selectedExp.fase2_cbr, 3);
-                    return (
-                      <label key={idx} className="flex items-start gap-3 cursor-pointer text-sm text-zinc-700 dark:text-zinc-300 hover:bg-zinc-50 dark:hover:bg-zinc-800/50 p-2 rounded-xl">
-                        <input
-                          type="checkbox"
-                          checked={Boolean(flags[idx])}
-                          onChange={() => handleToggleHito(selectedExp, 'fase2_cbr', idx)}
-                          className="mt-0.5 h-4 w-4 rounded border-zinc-300 text-emerald-600 focus:ring-emerald-500"
-                        />
-                        <span className={flags[idx] ? 'line-through text-zinc-400 dark:text-zinc-500' : ''}>{hito}</span>
-                      </label>
-                    );
-                  })}
+                  {FASE2_HITOS.map((hito, idx) => (
+                    <label key={idx} className="flex items-start gap-3 cursor-pointer text-sm text-zinc-700 dark:text-zinc-300 hover:bg-zinc-50 dark:hover:bg-zinc-800/50 p-2 rounded-xl">
+                      <input
+                        type="checkbox"
+                        checked={Boolean(f2Flags?.[idx] ?? false)}
+                        onChange={() => handleToggleHito(selectedExp, 'fase2_cbr', idx)}
+                        className="mt-0.5 h-4 w-4 rounded border-zinc-300 text-emerald-600 focus:ring-emerald-500"
+                      />
+                      <span className={f2Flags?.[idx] ? 'line-through text-zinc-400 dark:text-zinc-500' : ''}>{hito}</span>
+                    </label>
+                  ))}
                 </div>
               </div>
 
@@ -609,20 +668,17 @@ export const PostventaTab: React.FC<PostventaTabProps> = ({
                   Fase SII y TGR (Hitos 7 y 8)
                 </h4>
                 <div className="space-y-2">
-                  {FASE3_HITOS.map((hito, idx) => {
-                    const flags = parseHitos(selectedExp.fase3_sii, 2);
-                    return (
-                      <label key={idx} className="flex items-start gap-3 cursor-pointer text-sm text-zinc-700 dark:text-zinc-300 hover:bg-zinc-50 dark:hover:bg-zinc-800/50 p-2 rounded-xl">
-                        <input
-                          type="checkbox"
-                          checked={Boolean(flags[idx])}
-                          onChange={() => handleToggleHito(selectedExp, 'fase3_sii', idx)}
-                          className="mt-0.5 h-4 w-4 rounded border-zinc-300 text-emerald-600 focus:ring-emerald-500"
-                        />
-                        <span className={flags[idx] ? 'line-through text-zinc-400 dark:text-zinc-500' : ''}>{hito}</span>
-                      </label>
-                    );
-                  })}
+                  {FASE3_HITOS.map((hito, idx) => (
+                    <label key={idx} className="flex items-start gap-3 cursor-pointer text-sm text-zinc-700 dark:text-zinc-300 hover:bg-zinc-50 dark:hover:bg-zinc-800/50 p-2 rounded-xl">
+                      <input
+                        type="checkbox"
+                        checked={Boolean(f3Flags?.[idx] ?? false)}
+                        onChange={() => handleToggleHito(selectedExp, 'fase3_sii', idx)}
+                        className="mt-0.5 h-4 w-4 rounded border-zinc-300 text-emerald-600 focus:ring-emerald-500"
+                      />
+                      <span className={f3Flags?.[idx] ? 'line-through text-zinc-400 dark:text-zinc-500' : ''}>{hito}</span>
+                    </label>
+                  ))}
                 </div>
               </div>
 
@@ -633,20 +689,17 @@ export const PostventaTab: React.FC<PostventaTabProps> = ({
                   Fase Entrega Terreno (Hitos 9 y 10)
                 </h4>
                 <div className="space-y-2">
-                  {FASE4_HITOS.map((hito, idx) => {
-                    const flags = parseHitos(selectedExp.fase4_entrega, 2);
-                    return (
-                      <label key={idx} className="flex items-start gap-3 cursor-pointer text-sm text-zinc-700 dark:text-zinc-300 hover:bg-zinc-50 dark:hover:bg-zinc-800/50 p-2 rounded-xl">
-                        <input
-                          type="checkbox"
-                          checked={Boolean(flags[idx])}
-                          onChange={() => handleToggleHito(selectedExp, 'fase4_entrega', idx)}
-                          className="mt-0.5 h-4 w-4 rounded border-zinc-300 text-emerald-600 focus:ring-emerald-500"
-                        />
-                        <span className={flags[idx] ? 'line-through text-zinc-400 dark:text-zinc-500' : ''}>{hito}</span>
-                      </label>
-                    );
-                  })}
+                  {FASE4_HITOS.map((hito, idx) => (
+                    <label key={idx} className="flex items-start gap-3 cursor-pointer text-sm text-zinc-700 dark:text-zinc-300 hover:bg-zinc-50 dark:hover:bg-zinc-800/50 p-2 rounded-xl">
+                      <input
+                        type="checkbox"
+                        checked={Boolean(f4Flags?.[idx] ?? false)}
+                        onChange={() => handleToggleHito(selectedExp, 'fase4_entrega', idx)}
+                        className="mt-0.5 h-4 w-4 rounded border-zinc-300 text-emerald-600 focus:ring-emerald-500"
+                      />
+                      <span className={f4Flags?.[idx] ? 'line-through text-zinc-400 dark:text-zinc-500' : ''}>{hito}</span>
+                    </label>
+                  ))}
                 </div>
               </div>
             </div>
@@ -658,22 +711,22 @@ export const PostventaTab: React.FC<PostventaTabProps> = ({
               </h4>
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 {DOC_SLOTS.map((slot) => {
-                  const existingDoc = documentos.find(
-                    (d) => d.expediente_id === selectedExp.id && d.tipo_documento === slot.tipo
+                  const existingDoc = modalDocs.find(
+                    (d) => d?.tipo_documento === slot.tipo
                   );
                   return (
                     <div key={slot.tipo} className="rounded-2xl border border-zinc-200 p-4 dark:border-zinc-800 flex items-center justify-between gap-4">
                       <div className="min-w-0 flex-1">
                         <p className="text-xs font-bold text-zinc-900 dark:text-zinc-100 truncate">{slot.label}</p>
                         <p className="text-xs text-zinc-500 dark:text-zinc-400 truncate">{slot.desc}</p>
-                        {existingDoc && (
+                        {existingDoc?.archivo_url && (
                           <a
                             href={existingDoc.archivo_url}
                             target="_blank"
                             rel="noreferrer"
                             className="inline-block mt-1 text-xs font-semibold text-emerald-600 hover:underline"
                           >
-                            📄 {existingDoc.nombre_archivo} (Ver PDF)
+                            📄 {existingDoc?.nombre_archivo || 'documento.pdf'} (Ver PDF)
                           </a>
                         )}
                       </div>
@@ -686,17 +739,19 @@ export const PostventaTab: React.FC<PostventaTabProps> = ({
                             className="hidden"
                             onChange={(e) => {
                               const f = e.target.files?.[0];
-                              if (f) handleFileUpload(selectedExp.id, slot.tipo, f);
+                              if (f && selectedExp?.id !== undefined) {
+                                handleFileUpload(selectedExp.id, slot.tipo, f);
+                              }
                             }}
                           />
                         </label>
-                        {existingDoc &&
+                        {existingDoc?.id !== undefined &&
                           (confirmingDocId === existingDoc.id ? (
                             <div className="flex items-center gap-1">
                               <button
                                 type="button"
                                 disabled={deletingDocId === existingDoc.id}
-                                onClick={() => handleDeleteDocument(selectedExp.id, existingDoc.id)}
+                                onClick={() => selectedExp?.id !== undefined && handleDeleteDocument(selectedExp.id, existingDoc.id)}
                                 className="rounded-xl bg-red-600 px-2.5 py-2 text-xs font-semibold text-white hover:bg-red-700 cursor-pointer disabled:opacity-50"
                               >
                                 {deletingDocId === existingDoc.id ? 'Borrando...' : '¿Confirmar?'}
@@ -730,7 +785,8 @@ export const PostventaTab: React.FC<PostventaTabProps> = ({
             {successMsg && <div className="rounded-xl bg-emerald-50 p-3 text-xs text-emerald-700">{successMsg}</div>}
           </div>
         </div>
-      )}
+        );
+      })()}
     </div>
   );
 };

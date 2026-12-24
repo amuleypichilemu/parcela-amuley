@@ -519,19 +519,32 @@ test('Consolidated Postventa actions in actualizar.js handle PRAGMA migration, C
           if (/SELECT \* FROM parcelas/i.test(sql)) {
             return { results: parcelas };
           }
+          if (/PRAGMA table_info\(parcelas\)/i.test(sql)) {
+            return {
+              results: [{ name: 'id' }, { name: 'proyecto_id' }, { name: 'numero_lote' }, { name: 'estado' }],
+            };
+          }
           return { results: [] };
         },
         async run() {
           executedSqls.push(sql);
-          if (/ALTER TABLE ventas_expedientes ADD COLUMN/i.test(sql)) {
+          if (/ALTER TABLE (ventas_expedientes|parcelas) ADD COLUMN/i.test(sql)) {
             alteredCols.push(sql);
           } else if (/UPDATE parcelas[\s\S]*SET estado = 'Vendido'/i.test(sql)) {
+            const fechaVenta = args[0];
+            const proyArg = args[2];
+            const idOrNumA = args[3];
+            const numB = args.length >= 5 ? args[4] : args[3];
             const target = parcelas.find(
               (p) =>
-                String(p.proyecto_id) === String(args[1]) &&
-                String(p.numero_lote).toLowerCase() === String(args[2]).toLowerCase()
+                String(p.proyecto_id) === String(proyArg) &&
+                (String(p.id) === String(idOrNumA) ||
+                  String(p.numero_lote).toLowerCase() === String(numB).toLowerCase())
             );
-            if (target) target.estado = 'Vendido';
+            if (target) {
+              target.estado = 'Vendido';
+              target.fecha_venta = fechaVenta;
+            }
           } else if (/INSERT INTO ventas_expedientes/i.test(sql)) {
             expedientes.push({
               id: expedientes.length + 1,
@@ -621,10 +634,11 @@ test('Consolidated Postventa actions in actualizar.js handle PRAGMA migration, C
       data: { user },
     });
 
-  // 1) Create expediente + auto-migrate missing columns + mark parcel 'Vendido'
+  // 1) Create expediente + auto-migrate missing columns (incl. parcelas.fecha_venta) + mark parcel 'Vendido'
   const createRes = await callActualizar({
     tipo: 'postventa_create',
     proyecto_id: '1',
+    parcela_id: 1,
     numero_lote: '7',
     comprador_nombre: 'Ana Soto',
     precio_uf: 720,
@@ -633,15 +647,18 @@ test('Consolidated Postventa actions in actualizar.js handle PRAGMA migration, C
   assert.equal(createRes.status, 200);
   const created = (await createRes.json()) as {
     ok: boolean;
-    expediente: { id: number; numero_lote: string };
-    lotes: Array<{ numero_lote: string; estado: string }>;
+    expediente: { id: number; numero_lote: string; documentos?: unknown[] };
+    lotes: Array<{ numero_lote: string; estado: string; fecha_venta?: string | null }>;
   };
   assert.equal(created.ok, true);
   assert.equal(created.expediente.numero_lote, '7');
+  assert.equal(Array.isArray(created.expediente.documentos), true);
   assert.equal(parcelas[0].estado, 'Vendido');
+  assert.ok(parcelas[0].fecha_venta);
   assert.equal(created.lotes[0].estado, 'Vendido');
   assert.ok(alteredCols.some((q) => /comprador_email/i.test(q)));
   assert.ok(alteredCols.some((q) => /fase4_entrega/i.test(q)));
+  assert.ok(alteredCols.some((q) => /fecha_venta/i.test(q)));
 
   // 2) List expedientes
   const listRes = await callActualizar({ tipo: 'postventa_list', proyecto_id: '1' });
@@ -649,7 +666,7 @@ test('Consolidated Postventa actions in actualizar.js handle PRAGMA migration, C
   const listed = (await listRes.json()) as { ok: boolean; expedientes: unknown[] };
   assert.equal(listed.expedientes.length, 1);
 
-  // 3) Update hitos + estado_global
+  // 3) Update hitos + estado_global (returns complete expediente + documentos array)
   const updRes = await callActualizar({
     tipo: 'postventa_update',
     proyecto_id: '1',
@@ -658,8 +675,23 @@ test('Consolidated Postventa actions in actualizar.js handle PRAGMA migration, C
     estado_global: 'EN_CBR',
   });
   assert.equal(updRes.status, 200);
-  const updated = (await updRes.json()) as { ok: boolean; expediente: { estado_global: string } };
+  const updated = (await updRes.json()) as {
+    ok: boolean;
+    expediente: {
+      id: number;
+      numero_lote: string;
+      estado_global: string;
+      fase1_notaria: string;
+      documentos?: unknown[];
+    };
+    documentos?: unknown[];
+  };
+  assert.equal(updated.expediente.id, created.expediente.id);
+  assert.equal(updated.expediente.numero_lote, '7');
   assert.equal(updated.expediente.estado_global, 'EN_CBR');
+  assert.equal(updated.expediente.fase1_notaria, '[true,true,false]');
+  assert.equal(Array.isArray(updated.expediente.documentos), true);
+  assert.equal(Array.isArray(updated.documentos), true);
 
   // 4) Upload PDF (no ON CONFLICT)
   const docRes = await callActualizar({

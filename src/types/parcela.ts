@@ -21,6 +21,7 @@ export interface LoteRecord {
   notas: string;
   precio_modo_master?: 'uf' | 'clp';
   fecha_reserva?: string | null;
+  fecha_venta?: string | null;
   updated_at: string;
 }
 
@@ -230,6 +231,7 @@ export interface VentasExpedienteRecord {
   fase4_entrega: string; // hitos 9-10
   created_at: string;
   updated_at: string;
+  documentos?: VentasDocumentoRecord[];
 }
 
 export type PostventaDocTipo =
