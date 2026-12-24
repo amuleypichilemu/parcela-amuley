@@ -130,6 +130,7 @@ interface EquipoAdminViewProps {
   proyectos?: ProjectSummary[];
   onSelectProyecto?: (slugOrId: string) => void;
   onProjectCreated?: (newProyecto: ProjectConfig, updatedList: ProjectSummary[]) => void;
+  onLotesUpdated?: (updatedLotes: LoteRecord[]) => void;
 }
 
 const ESTADOS: readonly EstadoLote[] = ['Disponible', 'Reservado', 'Vendido'];
@@ -162,6 +163,7 @@ export function EquipoAdminView({
   proyectos,
   onSelectProyecto,
   onProjectCreated,
+  onLotesUpdated,
 }: EquipoAdminViewProps) {
   const [checkingAuth, setCheckingAuth] = useState(true);
   const [needsSetup, setNeedsSetup] = useState(false);
@@ -4476,7 +4478,10 @@ export function EquipoAdminView({
           lote={ventaModalLote}
           proyectoId={config.id ?? 1}
           token={authToken}
-          onSuccess={() => {
+          onSuccess={(updatedLotes) => {
+            if (updatedLotes && updatedLotes.length > 0) {
+              onLotesUpdated?.(updatedLotes);
+            }
             setVentaModalLote(null);
             setActiveTab('postventa');
           }}

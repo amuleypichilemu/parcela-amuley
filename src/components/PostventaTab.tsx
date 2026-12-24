@@ -50,16 +50,27 @@ export const PostventaTab: React.FC<PostventaTabProps> = ({
   const [selectedExp, setSelectedExp] = useState<VentasExpedienteRecord | null>(null);
   const [uploadingTipo, setUploadingTipo] = useState<PostventaDocTipo | null>(null);
   const [confirmingExpId, setConfirmingExpId] = useState<number | null>(null);
+  const [confirmingDocId, setConfirmingDocId] = useState<number | null>(null);
+  const [deletingDocId, setDeletingDocId] = useState<number | null>(null);
   const [errorMsg, setErrorMsg] = useState('');
   const [successMsg, setSuccessMsg] = useState('');
 
   const fetchExpedientes = async () => {
     setLoading(true);
+    setErrorMsg('');
     try {
-      const res = await fetch(`/api/admin/postventa/expedientes?proyecto_id=${proyectoId}`, {
-        headers: { Authorization: `Bearer ${token}` },
+      const res = await fetch('/api/admin/actualizar', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({
+          tipo: 'postventa_list',
+          proyecto_id: proyectoId,
+        }),
       });
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
       if (res.ok && data.ok) {
         setExpedientes(data.expedientes || []);
         setDocumentos(data.documentos || []);
@@ -68,9 +79,12 @@ export const PostventaTab: React.FC<PostventaTabProps> = ({
           if (updatedCurrent) setSelectedExp(updatedCurrent);
           else setSelectedExp(null);
         }
+      } else {
+        setErrorMsg(data.error || data.detail || 'Error al cargar expedientes de postventa.');
       }
-    } catch (err) {
+    } catch (err: any) {
       console.error('Error fetching expedientes:', err);
+      setErrorMsg(err?.message || 'Error de conexión al cargar expedientes.');
     } finally {
       setLoading(false);
     }
@@ -89,6 +103,15 @@ export const PostventaTab: React.FC<PostventaTabProps> = ({
     }
   }, [confirmingExpId]);
 
+  useEffect(() => {
+    if (confirmingDocId !== null) {
+      const timer = setTimeout(() => {
+        setConfirmingDocId(null);
+      }, 4000);
+      return () => clearTimeout(timer);
+    }
+  }, [confirmingDocId]);
+
   const parseHitos = (jsonStr: string, count: number): boolean[] => {
     try {
       const arr = JSON.parse(jsonStr);
@@ -103,71 +126,85 @@ export const PostventaTab: React.FC<PostventaTabProps> = ({
     const counts = { fase1_notaria: 3, fase2_cbr: 3, fase3_sii: 2, fase4_entrega: 2 };
     const currentFlags = parseHitos(exp[faseKey], counts[faseKey]);
     currentFlags[index] = !currentFlags[index];
+    setErrorMsg('');
 
     try {
-      const res = await fetch(`/api/admin/postventa/expedientes/${exp.id}/hitos`, {
-        method: 'PATCH',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${token}`,
-        },
-        body: JSON.stringify({
-          proyecto_id: proyectoId,
-          [faseKey]: currentFlags,
-        }),
-      });
-      const data = await res.json();
-      if (res.ok && data.ok) {
-        setExpedientes((prev) => prev.map((e) => (e.id === exp.id ? data.expediente : e)));
-        if (selectedExp && selectedExp.id === exp.id) {
-          setSelectedExp(data.expediente);
-        }
-      }
-    } catch (err) {
-      console.error('Error updating hito:', err);
-    }
-  };
-
-  const handleUpdateEstadoGlobal = async (exp: VentasExpedienteRecord, nuevoEstado: EstadoGlobalVenta) => {
-    try {
-      const res = await fetch(`/api/admin/postventa/expedientes/${exp.id}/hitos`, {
-        method: 'PATCH',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${token}`,
-        },
-        body: JSON.stringify({
-          proyecto_id: proyectoId,
-          estado_global: nuevoEstado,
-        }),
-      });
-      const data = await res.json();
-      if (res.ok && data.ok) {
-        setExpedientes((prev) => prev.map((e) => (e.id === exp.id ? data.expediente : e)));
-        if (selectedExp && selectedExp.id === exp.id) {
-          setSelectedExp(data.expediente);
-        }
-      }
-    } catch (err) {
-      console.error('Error updating estado global:', err);
-    }
-  };
-
-  const handleDeleteExpediente = async (expId: number) => {
-    try {
-      const res = await fetch(`/api/admin/postventa/expediente`, {
+      const res = await fetch('/api/admin/actualizar', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
           Authorization: `Bearer ${token}`,
         },
         body: JSON.stringify({
-          action: 'delete',
+          tipo: 'postventa_update',
+          proyecto_id: proyectoId,
+          id: exp.id,
+          [faseKey]: currentFlags,
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && data.ok) {
+        setExpedientes((prev) => prev.map((e) => (e.id === exp.id ? data.expediente : e)));
+        if (selectedExp && selectedExp.id === exp.id) {
+          setSelectedExp(data.expediente);
+        }
+      } else {
+        setErrorMsg(data.error || data.detail || 'Error al guardar hito.');
+      }
+    } catch (err: any) {
+      console.error('Error updating hito:', err);
+      setErrorMsg(err?.message || 'Error de conexión al guardar hito.');
+    }
+  };
+
+  const handleUpdateEstadoGlobal = async (exp: VentasExpedienteRecord, nuevoEstado: EstadoGlobalVenta) => {
+    setErrorMsg('');
+    try {
+      const res = await fetch('/api/admin/actualizar', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({
+          tipo: 'postventa_update',
+          proyecto_id: proyectoId,
+          id: exp.id,
+          estado_global: nuevoEstado,
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && data.ok) {
+        setExpedientes((prev) => prev.map((e) => (e.id === exp.id ? data.expediente : e)));
+        if (selectedExp && selectedExp.id === exp.id) {
+          setSelectedExp(data.expediente);
+        }
+      } else {
+        setErrorMsg(data.error || data.detail || 'Error al actualizar estado global.');
+      }
+    } catch (err: any) {
+      console.error('Error updating estado global:', err);
+      setErrorMsg(err?.message || 'Error de conexión al actualizar estado.');
+    }
+  };
+
+  const handleDeleteExpediente = async (expId: number) => {
+    setErrorMsg('');
+    setSuccessMsg('');
+    try {
+      const res = await fetch('/api/admin/actualizar', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({
+          tipo: 'postventa_delete',
           id: expId,
           proyecto_id: proyectoId,
         }),
       });
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
       if (res.ok && data.ok) {
         setExpedientes(data.expedientes || []);
         setDocumentos(data.documentos || []);
@@ -175,11 +212,12 @@ export const PostventaTab: React.FC<PostventaTabProps> = ({
           setSelectedExp(null);
         }
         setConfirmingExpId(null);
+        setSuccessMsg('Expediente eliminado correctamente.');
       } else {
-        throw new Error(data.error || 'Error al eliminar expediente.');
+        throw new Error(data.error || data.detail || 'Error al eliminar expediente.');
       }
     } catch (err: any) {
-      setErrorMsg(err.message || 'Error de conexión.');
+      setErrorMsg(err?.message || 'Error de conexión.');
     }
   };
 
@@ -194,37 +232,72 @@ export const PostventaTab: React.FC<PostventaTabProps> = ({
       reader.onload = async () => {
         const base64 = (reader.result as string).split(',')[1];
         try {
-          const res = await fetch(`/api/admin/postventa/expedientes/${expId}/documentos`, {
+          const res = await fetch('/api/admin/actualizar', {
             method: 'POST',
             headers: {
               'Content-Type': 'application/json',
               Authorization: `Bearer ${token}`,
             },
             body: JSON.stringify({
+              tipo: 'postventa_doc_upload',
               proyecto_id: proyectoId,
+              expediente_id: expId,
               tipo_documento: tipoDoc,
               filename: file.name,
               base64Data: base64,
             }),
           });
-          const data = await res.json();
+          const data = await res.json().catch(() => ({}));
           if (res.ok && data.ok) {
             setDocumentos(data.documentos || []);
             setSuccessMsg(`Documento ${file.name} subido correctamente.`);
             fetchExpedientes();
           } else {
-            throw new Error(data.error || 'Error al subir documento.');
+            throw new Error(data.error || data.detail || 'Error al subir documento.');
           }
         } catch (e: any) {
-          setErrorMsg(e.message);
+          setErrorMsg(e?.message || 'Error al subir documento.');
         } finally {
           setUploadingTipo(null);
         }
       };
       reader.readAsDataURL(file);
     } catch (e: any) {
-      setErrorMsg(e.message);
+      setErrorMsg(e?.message || 'Error al leer archivo.');
       setUploadingTipo(null);
+    }
+  };
+
+  const handleDeleteDocument = async (expId: number, docId: number) => {
+    setDeletingDocId(docId);
+    setErrorMsg('');
+    setSuccessMsg('');
+    try {
+      const res = await fetch('/api/admin/actualizar', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({
+          tipo: 'postventa_doc_delete',
+          proyecto_id: proyectoId,
+          expediente_id: expId,
+          doc_id: docId,
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && data.ok) {
+        setDocumentos(data.documentos || []);
+        setConfirmingDocId(null);
+        setSuccessMsg('Documento eliminado correctamente.');
+      } else {
+        throw new Error(data.error || data.detail || 'Error al eliminar documento.');
+      }
+    } catch (err: any) {
+      setErrorMsg(err?.message || 'Error de conexión al eliminar documento.');
+    } finally {
+      setDeletingDocId(null);
     }
   };
 
@@ -295,6 +368,17 @@ export const PostventaTab: React.FC<PostventaTabProps> = ({
           </div>
         </div>
       </div>
+
+      {errorMsg && !selectedExp && (
+        <div className="rounded-xl bg-red-50 border border-red-200 p-3 text-sm text-red-700 dark:bg-red-950/50 dark:border-red-900 dark:text-red-300">
+          {errorMsg}
+        </div>
+      )}
+      {successMsg && !selectedExp && (
+        <div className="rounded-xl bg-emerald-50 border border-emerald-200 p-3 text-sm text-emerald-700 dark:bg-emerald-950/50 dark:border-emerald-900 dark:text-emerald-300">
+          {successMsg}
+        </div>
+      )}
 
       {loading ? (
         <div className="py-12 text-center text-zinc-500">Cargando expedientes de postventa...</div>
@@ -593,7 +677,7 @@ export const PostventaTab: React.FC<PostventaTabProps> = ({
                           </a>
                         )}
                       </div>
-                      <div>
+                      <div className="flex items-center gap-2 shrink-0">
                         <label className="cursor-pointer rounded-xl bg-zinc-100 px-3 py-2 text-xs font-semibold text-zinc-700 hover:bg-zinc-200 dark:bg-zinc-800 dark:text-zinc-300 dark:hover:bg-zinc-700 transition-all">
                           {uploadingTipo === slot.tipo ? 'Subiendo...' : existingDoc ? 'Reemplazar' : 'Subir PDF'}
                           <input
@@ -606,6 +690,35 @@ export const PostventaTab: React.FC<PostventaTabProps> = ({
                             }}
                           />
                         </label>
+                        {existingDoc &&
+                          (confirmingDocId === existingDoc.id ? (
+                            <div className="flex items-center gap-1">
+                              <button
+                                type="button"
+                                disabled={deletingDocId === existingDoc.id}
+                                onClick={() => handleDeleteDocument(selectedExp.id, existingDoc.id)}
+                                className="rounded-xl bg-red-600 px-2.5 py-2 text-xs font-semibold text-white hover:bg-red-700 cursor-pointer disabled:opacity-50"
+                              >
+                                {deletingDocId === existingDoc.id ? 'Borrando...' : '¿Confirmar?'}
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setConfirmingDocId(null)}
+                                className="rounded-xl bg-zinc-200 px-2 py-2 text-xs font-semibold text-zinc-700 dark:bg-zinc-700 dark:text-zinc-200 cursor-pointer"
+                              >
+                                No
+                              </button>
+                            </div>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => setConfirmingDocId(existingDoc.id)}
+                              className="rounded-xl bg-red-50 px-2.5 py-2 text-xs font-semibold text-red-700 hover:bg-red-100 dark:bg-red-950/50 dark:text-red-300 cursor-pointer"
+                              title="Eliminar PDF"
+                            >
+                              🗑️
+                            </button>
+                          ))}
                       </div>
                     </div>
                   );

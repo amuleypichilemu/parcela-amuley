@@ -7,7 +7,7 @@ interface VentaExpedienteModalProps {
   lote: LoteRecord;
   proyectoId: number;
   token: string;
-  onSuccess: () => void;
+  onSuccess: (updatedLotes?: LoteRecord[]) => void;
 }
 
 export const VentaExpedienteModal: React.FC<VentaExpedienteModalProps> = ({
@@ -39,13 +39,14 @@ export const VentaExpedienteModal: React.FC<VentaExpedienteModalProps> = ({
     setErrorMsg('');
 
     try {
-      const res = await fetch('/api/admin/postventa/expediente', {
+      const res = await fetch('/api/admin/actualizar', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
           Authorization: `Bearer ${token}`,
         },
         body: JSON.stringify({
+          tipo: 'postventa_create',
           proyecto_id: proyectoId,
           numero_lote: lote.numero_lote,
           comprador_nombre: compradorNombre.trim(),
@@ -58,15 +59,17 @@ export const VentaExpedienteModal: React.FC<VentaExpedienteModalProps> = ({
         }),
       });
 
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
       if (!res.ok || !data.ok) {
-        throw new Error(data.error || 'Error al registrar expediente de venta.');
+        throw new Error(
+          data.error || data.detail || 'Error al registrar expediente de venta.'
+        );
       }
 
-      onSuccess();
+      onSuccess(Array.isArray(data.lotes) ? data.lotes : undefined);
       onClose();
     } catch (err: any) {
-      setErrorMsg(err.message || 'Error de conexión.');
+      setErrorMsg(err?.message || 'Error de conexión.');
     } finally {
       setSaving(false);
     }

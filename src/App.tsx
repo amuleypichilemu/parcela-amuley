@@ -1022,6 +1022,11 @@ export default function App() {
               );
             }
           }}
+          onLotesUpdated={(updatedLotes) => {
+            if (Array.isArray(updatedLotes) && updatedLotes.length > 0) {
+              setLotes(normalizeLotesList(updatedLotes));
+            }
+          }}
           onOpenLogoModal={() => setLogoModalOpen(true)}
         />
         <LogoDownloadModal open={logoModalOpen} onClose={() => setLogoModalOpen(false)} />
