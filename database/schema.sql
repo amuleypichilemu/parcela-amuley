@@ -1,40 +1,82 @@
--- Esquema definitivo de producción Cloudflare D1 para Parcelas Amuley
+-- =====================================================================
+-- SCRIPT SQL MAESTRO DEFINITIVO · CLOUDFLARE D1 (SQLite Edge)
+-- Plataforma PropTech Multi-Parcelación y Postventa · Parcelas Amuley
+-- =====================================================================
+
+CREATE TABLE IF NOT EXISTS empresas (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  nombre TEXT NOT NULL,
+  rut TEXT NOT NULL DEFAULT '',
+  slug TEXT NOT NULL UNIQUE,
+  email_contacto TEXT NOT NULL DEFAULT '',
+  telefono TEXT NOT NULL DEFAULT '',
+  plan TEXT NOT NULL DEFAULT 'pro',
+  activa INTEGER NOT NULL DEFAULT 1,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS usuarios (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  empresa_id INTEGER NOT NULL DEFAULT 1,
+  email TEXT NOT NULL UNIQUE,
+  nombre TEXT NOT NULL,
+  rol TEXT NOT NULL DEFAULT 'admin',
+  password_hash TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  FOREIGN KEY (empresa_id) REFERENCES empresas(id)
+);
 
 CREATE TABLE IF NOT EXISTS proyectos (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
+  empresa_id INTEGER NOT NULL DEFAULT 1,
   slug TEXT NOT NULL UNIQUE,
+  dominio_personalizado TEXT NOT NULL DEFAULT '',
+  comuna TEXT NOT NULL DEFAULT 'Pichilemu',
+  region TEXT NOT NULL DEFAULT 'O''Higgins',
+  sector TEXT NOT NULL DEFAULT 'Alto Ramírez',
+  activo INTEGER NOT NULL DEFAULT 1,
   brand_name TEXT NOT NULL,
   brand_subtitle TEXT NOT NULL,
   brand_color TEXT NOT NULL DEFAULT '#2D6A4F',
   whatsapp_number TEXT NOT NULL,
+  contact_email TEXT NOT NULL DEFAULT 'amuleypichilemu@gmail.com',
   project_desc TEXT NOT NULL,
+  project_sector TEXT NOT NULL DEFAULT 'Alto Ramírez, Pichilemu',
   project_legal TEXT NOT NULL,
+  project_location TEXT NOT NULL DEFAULT 'Pichilemu, Región de O''Higgins, Chile',
   marquee_text TEXT NOT NULL DEFAULT 'Preventa Exclusiva · Parcelas desde 5.000 m² · Rol Propio Individual · Alto Ramírez, Pichilemu',
   hero_image_url TEXT NOT NULL DEFAULT '/src/assets/images/hero_pichilemu_coast_1797440650210.jpg',
+  conectividad_image_url TEXT NOT NULL DEFAULT '/src/assets/images/parcela_vista_mar_1797440652100.jpg',
   centro_lat REAL NOT NULL DEFAULT -34.415,
   centro_lng REAL NOT NULL DEFAULT -71.9857,
   cost_escritura INTEGER NOT NULL DEFAULT 690000,
+  cost_empalme INTEGER NOT NULL DEFAULT 1850000,
   cost_agua INTEGER NOT NULL DEFAULT 3500000,
   cost_fosa INTEGER NOT NULL DEFAULT 1800000,
   cost_cerco INTEGER NOT NULL DEFAULT 3480000,
+  cost_cerco_ml INTEGER NOT NULL DEFAULT 12000,
   pozo_profundidad_base_m REAL NOT NULL DEFAULT 25,
   pozo_factor_gradiente REAL NOT NULL DEFAULT 0.75,
   pozo_costo_metro_clp INTEGER NOT NULL DEFAULT 120000,
+  costo_pozo_metro_clp INTEGER NOT NULL DEFAULT 120000,
   cierre_costo_metro_clp INTEGER NOT NULL DEFAULT 12000,
+  costo_cerco_metro_clp INTEGER NOT NULL DEFAULT 12000,
   puntos_interes_json TEXT NOT NULL DEFAULT '',
-  geojson_key TEXT NOT NULL DEFAULT 'data/amuley_parcelas.geojson',
-  geojson_parcelas_url TEXT NOT NULL DEFAULT '/api/proyecto?media=data%2Famuley_parcelas.geojson',
-  geojson_parcelas_json TEXT NOT NULL DEFAULT '',
-  conectividad_image_url TEXT NOT NULL DEFAULT '/src/assets/images/parcela_vista_mar_1797440652100.jpg',
+  compra_tranquilidad_json TEXT NOT NULL DEFAULT '',
   contenido_web_json TEXT NOT NULL DEFAULT '',
   videos_promocionales_json TEXT NOT NULL DEFAULT '',
-  updated_at TEXT NOT NULL
+  geojson_key TEXT NOT NULL DEFAULT 'proyectos/1/plano.geojson',
+  geojson_parcelas_url TEXT NOT NULL DEFAULT '/api/proyecto?media=proyectos%2F1%2Fplano.geojson',
+  geojson_parcelas_json TEXT NOT NULL DEFAULT '',
+  updated_at TEXT NOT NULL,
+  FOREIGN KEY (empresa_id) REFERENCES empresas(id)
 );
 
 CREATE TABLE IF NOT EXISTS parcelas (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   proyecto_id INTEGER NOT NULL DEFAULT 1,
-  numero_lote TEXT NOT NULL UNIQUE,
+  numero_lote TEXT NOT NULL,
   rol_sii TEXT NOT NULL DEFAULT '',
   estado TEXT NOT NULL DEFAULT 'Disponible' CHECK (estado IN ('Disponible', 'Reservado', 'Vendido')),
   precio_clp INTEGER NOT NULL DEFAULT 0,
@@ -50,10 +92,13 @@ CREATE TABLE IF NOT EXISTS parcelas (
   pendiente_pct REAL NOT NULL DEFAULT 4.5,
   rol_propio INTEGER NOT NULL DEFAULT 1,
   vista_360_url TEXT NOT NULL DEFAULT '',
+  imagen_ia_url TEXT NOT NULL DEFAULT '',
+  galeria_fotos_json TEXT NOT NULL DEFAULT '[]',
   r2_media_key TEXT NOT NULL DEFAULT '',
   notas TEXT NOT NULL DEFAULT '',
   fecha_reserva TEXT,
   updated_at TEXT NOT NULL,
+  UNIQUE (proyecto_id, numero_lote),
   FOREIGN KEY (proyecto_id) REFERENCES proyectos(id)
 );
 
@@ -67,15 +112,6 @@ CREATE TABLE IF NOT EXISTS avances_obra (
   orden INTEGER NOT NULL DEFAULT 1,
   updated_at TEXT NOT NULL,
   FOREIGN KEY (proyecto_id) REFERENCES proyectos(id)
-);
-
-CREATE TABLE IF NOT EXISTS usuarios (
-  id INTEGER PRIMARY KEY AUTOINCREMENT,
-  email TEXT NOT NULL UNIQUE,
-  nombre TEXT NOT NULL,
-  rol TEXT NOT NULL DEFAULT 'admin',
-  password_hash TEXT NOT NULL,
-  created_at TEXT NOT NULL
 );
 
 CREATE TABLE IF NOT EXISTS leads (
@@ -96,7 +132,8 @@ CREATE TABLE IF NOT EXISTS leads (
 CREATE TABLE IF NOT EXISTS documentos_legales (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   proyecto_id INTEGER NOT NULL DEFAULT 1,
-  tipo_doc TEXT NOT NULL UNIQUE,
+  slot_id TEXT DEFAULT NULL,
+  tipo_doc TEXT NOT NULL,
   titulo TEXT NOT NULL DEFAULT '',
   archivo_url TEXT NOT NULL,
   r2_key TEXT NOT NULL DEFAULT '',
@@ -106,33 +143,119 @@ CREATE TABLE IF NOT EXISTS documentos_legales (
   vigencia_dias INTEGER,
   subido_por TEXT NOT NULL DEFAULT '',
   updated_at TEXT NOT NULL,
+  UNIQUE (proyecto_id, tipo_doc),
+  UNIQUE (proyecto_id, slot_id),
   FOREIGN KEY (proyecto_id) REFERENCES proyectos(id)
 );
 
--- Semilla inicial del proyecto, parcelas e hitos de avance
+CREATE TABLE IF NOT EXISTS ventas_expedientes (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  proyecto_id INTEGER NOT NULL DEFAULT 1,
+  numero_lote TEXT NOT NULL,
+  comprador_nombre TEXT NOT NULL,
+  comprador_rut TEXT NOT NULL DEFAULT '',
+  comprador_email TEXT NOT NULL DEFAULT '',
+  comprador_telefono TEXT NOT NULL DEFAULT '',
+  precio_uf REAL NOT NULL DEFAULT 0,
+  modalidad_pago TEXT NOT NULL DEFAULT 'Contado' CHECK (modalidad_pago IN ('Contado', 'Instrucciones Notariales', 'Crédito Directo')),
+  estado_global TEXT NOT NULL DEFAULT 'EN_NOTARIA' CHECK (estado_global IN ('EN_NOTARIA', 'EN_CBR', 'INSCRITA_SII', 'ENTREGADA', 'ARCHIVADA', 'REPARADA')),
+  fase1_notaria TEXT NOT NULL DEFAULT '',
+  fase2_cbr TEXT NOT NULL DEFAULT '',
+  fase3_sii TEXT NOT NULL DEFAULT '',
+  fase4_entrega TEXT NOT NULL DEFAULT '',
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  UNIQUE (proyecto_id, numero_lote),
+  FOREIGN KEY (proyecto_id) REFERENCES proyectos(id)
+);
+
+CREATE TABLE IF NOT EXISTS ventas_documentos (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  proyecto_id INTEGER NOT NULL DEFAULT 1,
+  expediente_id INTEGER NOT NULL,
+  tipo_documento TEXT NOT NULL,
+  titulo TEXT NOT NULL DEFAULT '',
+  archivo_url TEXT NOT NULL,
+  r2_key TEXT NOT NULL DEFAULT '',
+  nombre_archivo TEXT NOT NULL DEFAULT '',
+  subido_por TEXT NOT NULL DEFAULT '',
+  updated_at TEXT NOT NULL,
+  UNIQUE (proyecto_id, expediente_id, tipo_documento),
+  FOREIGN KEY (proyecto_id) REFERENCES proyectos(id),
+  FOREIGN KEY (expediente_id) REFERENCES ventas_expedientes(id) ON DELETE CASCADE
+);
+
+-- Índices únicos y de optimización multi-proyecto para consultas frecuentes
+CREATE UNIQUE INDEX IF NOT EXISTS idx_empresas_slug ON empresas(slug);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_usuarios_email ON usuarios(email);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_proyectos_slug ON proyectos(slug);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_parcelas_proyecto_lote ON parcelas(proyecto_id, numero_lote);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_documentos_legales_proyecto_slot ON documentos_legales(proyecto_id, slot_id);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_documentos_legales_proyecto_tipo ON documentos_legales(proyecto_id, tipo_doc);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_ventas_expedientes_proyecto_lote ON ventas_expedientes(proyecto_id, numero_lote);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_ventas_documentos_proyecto_exp_tipo ON ventas_documentos(proyecto_id, expediente_id, tipo_documento);
+CREATE INDEX IF NOT EXISTS idx_parcelas_proyecto_estado ON parcelas(proyecto_id, estado);
+CREATE INDEX IF NOT EXISTS idx_avances_proyecto_orden ON avances_obra(proyecto_id, orden);
+CREATE INDEX IF NOT EXISTS idx_leads_proyecto_created ON leads(proyecto_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_leads_vendedor ON leads(vendedor_referido_email);
+CREATE INDEX IF NOT EXISTS idx_ventas_expedientes_estado ON ventas_expedientes(proyecto_id, estado_global);
+
+-- Semilla inicial de empresa, proyecto, parcelas e hitos de avance
+INSERT OR IGNORE INTO empresas (
+  id, nombre, rut, slug, email_contacto, telefono, plan, activa, created_at, updated_at
+) VALUES (
+  1,
+  'Parcelas Amuley SpA',
+  '77.000.000-0',
+  'amuley',
+  'amuleypichilemu@gmail.com',
+  '56987654321',
+  'enterprise',
+  1,
+  datetime('now'),
+  datetime('now')
+);
+
 INSERT OR IGNORE INTO proyectos (
-  id, slug, brand_name, brand_subtitle, brand_color, whatsapp_number,
-  project_desc, project_legal, marquee_text, hero_image_url,
+  id, empresa_id, slug, dominio_personalizado, comuna, region, sector, activo,
+  brand_name, brand_subtitle, brand_color, whatsapp_number, contact_email,
+  project_desc, project_sector, project_legal, project_location, marquee_text, hero_image_url,
   centro_lat, centro_lng,
-  cost_escritura, cost_agua, cost_fosa, cost_cerco,
+  cost_escritura, cost_empalme, cost_agua, cost_fosa, cost_cerco, cost_cerco_ml,
+  costo_pozo_metro_clp, pozo_profundidad_base_m, pozo_factor_gradiente, costo_cerco_metro_clp,
   geojson_key, geojson_parcelas_url, updated_at
 ) VALUES (
   1,
+  1,
   'amuley-pichilemu',
+  '',
+  'Pichilemu',
+  'O''Higgins',
+  'Alto Ramírez',
+  1,
   'Parcelas Amuley',
   'Alto Ramírez, Pichilemu · Rol Propio',
   '#2D6A4F',
   '56987654321',
+  'amuleypichilemu@gmail.com',
   'Selecciona cualquier parcela en el mapa satelital para ver su precio en tiempo real, topografía, recorrido 360°, trayectoria solar y costos llave en mano.',
+  'Alto Ramírez, Pichilemu',
   'Rol propio individual, listas para escriturar.',
+  'Pichilemu, Región de O''Higgins, Chile',
   'Preventa Exclusiva · Parcelas desde 5.000 m² · Rol Propio Individual · Alto Ramírez, Pichilemu',
   '/src/assets/images/hero_pichilemu_coast_1797440650210.jpg',
   -34.415,
   -71.9857,
   690000,
+  1850000,
   3500000,
   1800000,
   3480000,
+  12000,
+  120000,
+  25,
+  0.75,
+  12000,
   'data/amuley_parcelas.geojson',
   '/api/proyecto?media=data%2Famuley_parcelas.geojson',
   datetime('now')

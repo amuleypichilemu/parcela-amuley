@@ -96,6 +96,14 @@ export function extractRequestHost(request) {
   return String(rawHost).split(',')[0].trim().toLowerCase().replace(/:\d+$/, '');
 }
 
+export function normalizeProyectoId(raw, fallback = 1) {
+  if (raw === null || raw === undefined) return fallback;
+  const str = String(raw).trim();
+  if (!str) return fallback;
+  const num = Number(str);
+  return Number.isInteger(num) && num > 0 ? num : fallback;
+}
+
 export async function ensureMultiProyectoSchema(db) {
   if (!db) return;
 
@@ -310,10 +318,62 @@ export async function ensureMultiProyectoSchema(db) {
   } catch {
     // Continuar
   }
+
+  // Asegurar que el proyecto principal tenga id = 1 y slug = 'amuley'
+  try {
+    const mainById = await db
+      .prepare(`SELECT id, slug FROM proyectos WHERE CAST(id AS TEXT) = '1' LIMIT 1`)
+      .first();
+    if (mainById) {
+      const currentSlug = String(mainById.slug || '').trim().toLowerCase();
+      if (currentSlug !== 'amuley') {
+        const slugConflict = await db
+          .prepare(
+            `SELECT id FROM proyectos WHERE LOWER(slug) = 'amuley' AND CAST(id AS TEXT) != '1' LIMIT 1`
+          )
+          .first();
+        if (!slugConflict) {
+          await db
+            .prepare(`UPDATE proyectos SET slug = 'amuley' WHERE CAST(id AS TEXT) = '1'`)
+            .run();
+        }
+      }
+    } else {
+      const legacyMain = await db
+        .prepare(
+          `SELECT rowid, id, slug FROM proyectos
+           WHERE (id IS NULL OR TRIM(CAST(id AS TEXT)) = '' OR LOWER(COALESCE(slug, '')) IN ('amuley', 'amuley-pichilemu'))
+           ORDER BY rowid ASC LIMIT 1`
+        )
+        .first();
+      if (legacyMain) {
+        const slugConflict = await db
+          .prepare(`SELECT rowid FROM proyectos WHERE LOWER(slug) = 'amuley' AND rowid != ? LIMIT 1`)
+          .bind(legacyMain.rowid)
+          .first();
+        if (!slugConflict) {
+          await db
+            .prepare(`UPDATE proyectos SET id = 1, slug = 'amuley' WHERE rowid = ?`)
+            .bind(legacyMain.rowid)
+            .run();
+        } else {
+          await db
+            .prepare(`UPDATE proyectos SET id = 1 WHERE rowid = ?`)
+            .bind(legacyMain.rowid)
+            .run();
+        }
+      }
+    }
+  } catch {
+    // Continuar
+  }
 }
 
 export async function listAllProyectoSummaries(db, { onlyActive = false } = {}) {
-  const whereClause = onlyActive ? `WHERE COALESCE(activo, 1) = 1` : '';
+  const validIdClause = `id IS NOT NULL AND TRIM(CAST(id AS TEXT)) != ''`;
+  const whereClause = onlyActive
+    ? `WHERE ${validIdClause} AND COALESCE(activo, 1) = 1`
+    : `WHERE ${validIdClause}`;
   try {
     const res = await db
       .prepare(
@@ -325,33 +385,46 @@ export async function listAllProyectoSummaries(db, { onlyActive = false } = {}) 
                 COALESCE(activo, 1) AS activo
          FROM proyectos
          ${whereClause}
-         ORDER BY id ASC`
+         ORDER BY CAST(id AS INTEGER) ASC`
       )
       .all();
-    return (res.results || []).map((r) => ({
-      id: Number(r.id ?? 1),
-      slug: String(r.slug || `proyecto-${r.id ?? 1}`),
-      brand_name: String(r.brand_name || 'Parcelas Amuley'),
-      brand_subtitle: String(r.brand_subtitle || ''),
-      brand_color: String(r.brand_color || '#2D6A4F'),
-      dominio_personalizado: String(r.dominio_personalizado || ''),
-      comuna: String(r.comuna || 'Pichilemu'),
-      region: String(r.region || "O'Higgins"),
-      sector: String(r.sector || 'Alto Ramírez'),
-      activo: Number(r.activo ?? 1) === 1,
-    }));
+    return (res.results || [])
+      .filter((r) => {
+        if (r.id === null || r.id === undefined) return false;
+        const idStr = String(r.id).trim();
+        if (!idStr) return false;
+        const num = Number(idStr);
+        return Number.isInteger(num) && num > 0;
+      })
+      .map((r) => {
+        const numericId = normalizeProyectoId(r.id, 1);
+        const fallbackSlug = numericId === 1 ? 'amuley' : `proyecto-${numericId}`;
+        return {
+          id: numericId,
+          slug: String(r.slug || fallbackSlug).trim() || fallbackSlug,
+          brand_name: String(r.brand_name || 'Parcelas Amuley'),
+          brand_subtitle: String(r.brand_subtitle || ''),
+          brand_color: String(r.brand_color || '#2D6A4F'),
+          dominio_personalizado: String(r.dominio_personalizado || ''),
+          comuna: String(r.comuna || 'Pichilemu'),
+          region: String(r.region || "O'Higgins"),
+          sector: String(r.sector || 'Alto Ramírez'),
+          activo: Number(r.activo ?? 1) === 1,
+        };
+      });
   } catch {
     return [];
   }
 }
 
 export async function resolveProyectoRow(db, { proyectoParam, proyectoIdParam, host, includeInactive = false } = {}) {
+  const validIdCondition = `id IS NOT NULL AND TRIM(CAST(id AS TEXT)) != ''`;
   const activeCondition = includeInactive ? '' : 'AND COALESCE(activo, 1) = 1';
 
   const numericId = Number(proyectoIdParam);
   if (Number.isInteger(numericId) && numericId > 0) {
     const byId = await db
-      .prepare(`SELECT * FROM proyectos WHERE id = ? LIMIT 1`)
+      .prepare(`SELECT * FROM proyectos WHERE ${validIdCondition} AND CAST(id AS TEXT) = CAST(? AS TEXT) LIMIT 1`)
       .bind(numericId)
       .first();
     if (byId) return { row: byId, matchedCustomDomain: false };
@@ -362,7 +435,7 @@ export async function resolveProyectoRow(db, { proyectoParam, proyectoIdParam, h
     const asInt = /^\d+$/.test(rawParam) ? parseInt(rawParam, 10) : -1;
     const byParam = await db
       .prepare(
-        `SELECT * FROM proyectos WHERE (id = ? OR LOWER(slug) = LOWER(?)) ${activeCondition} LIMIT 1`
+        `SELECT * FROM proyectos WHERE ${validIdCondition} AND (CAST(id AS TEXT) = CAST(? AS TEXT) OR LOWER(slug) = LOWER(?)) ${activeCondition} LIMIT 1`
       )
       .bind(asInt, rawParam)
       .first();
@@ -374,7 +447,7 @@ export async function resolveProyectoRow(db, { proyectoParam, proyectoIdParam, h
     try {
       const byHost = await db
         .prepare(
-          `SELECT * FROM proyectos WHERE LOWER(TRIM(dominio_personalizado)) = ? AND TRIM(dominio_personalizado) != '' ${activeCondition} LIMIT 1`
+          `SELECT * FROM proyectos WHERE ${validIdCondition} AND LOWER(TRIM(dominio_personalizado)) = ? AND TRIM(dominio_personalizado) != '' ${activeCondition} LIMIT 1`
         )
         .bind(cleanHost)
         .first();
@@ -386,9 +459,14 @@ export async function resolveProyectoRow(db, { proyectoParam, proyectoIdParam, h
 
   const fallback =
     (await db
-      .prepare(`SELECT * FROM proyectos WHERE COALESCE(activo, 1) = 1 ORDER BY id ASC LIMIT 1`)
+      .prepare(
+        `SELECT * FROM proyectos WHERE ${validIdCondition} AND COALESCE(activo, 1) = 1 ORDER BY CAST(id AS INTEGER) ASC LIMIT 1`
+      )
       .first()) ||
-    (await db.prepare(`SELECT * FROM proyectos ORDER BY id ASC LIMIT 1`).first());
+    (await db
+      .prepare(`SELECT * FROM proyectos WHERE ${validIdCondition} ORDER BY CAST(id AS INTEGER) ASC LIMIT 1`)
+      .first()) ||
+    (await db.prepare(`SELECT * FROM proyectos ORDER BY rowid ASC LIMIT 1`).first());
 
   return { row: fallback || null, matchedCustomDomain: false };
 }
@@ -454,8 +532,8 @@ export function formatProyectoConfigFromRow(proyectoRow) {
   }
 
   return {
-    id: Number(proyectoRow.id ?? 1),
-    slug: String(proyectoRow.slug ?? 'amuley-pichilemu'),
+    id: normalizeProyectoId(proyectoRow.id, 1),
+    slug: String(proyectoRow.slug || 'amuley').trim() || 'amuley',
     dominio_personalizado: String(proyectoRow.dominio_personalizado ?? ''),
     comuna: String(proyectoRow.comuna ?? 'Pichilemu'),
     region: String(proyectoRow.region ?? "O'Higgins"),

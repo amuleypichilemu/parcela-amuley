@@ -1,4 +1,10 @@
 import { jsonResponse } from '../_utils/auth.js';
+import {
+  ensureMultiProyectoSchema,
+  extractRequestHost,
+  normalizeProyectoId,
+  resolveProyectoRow,
+} from '../_utils/proyectos.js';
 
 const NO_EMAIL_ACTIONS = new Set(['WHATSAPP', 'COTIZACION_PDF', 'KIT_TECNICO']);
 
@@ -24,7 +30,7 @@ async function ensureLeadsSchema(db) {
 }
 
 export async function onRequestGet(context) {
-  const { env, data } = context;
+  const { request, env, data } = context;
 
   if (!data.user) {
     return jsonResponse({ error: 'Acceso autorizado requerido para consultar leads.' }, 401);
@@ -33,27 +39,45 @@ export async function onRequestGet(context) {
     return jsonResponse({ error: 'Binding DB de Cloudflare D1 no configurado.' }, 503);
   }
 
+  await ensureMultiProyectoSchema(env.DB);
   await ensureLeadsSchema(env.DB);
+
+  const url = new URL(request.url);
+  const { row: proyectoRow } = await resolveProyectoRow(env.DB, {
+    proyectoParam: url.searchParams.get('proyecto'),
+    proyectoIdParam: url.searchParams.get('proyecto_id'),
+    host: extractRequestHost(request),
+    includeInactive: true,
+  });
+
+  if (!proyectoRow) {
+    return jsonResponse({ leads: [] });
+  }
+  const proyectoId = normalizeProyectoId(proyectoRow.id, 1);
 
   try {
     const result = await env.DB.prepare(
-      `SELECT id, nombre, email, telefono, numero_lote, mensaje, origen, accion_origen,
+      `SELECT id, proyecto_id, nombre, email, telefono, numero_lote, mensaje, origen, accion_origen,
               vendedor_referido_email, created_at
        FROM leads
-       WHERE proyecto_id = 1
+       WHERE CAST(proyecto_id AS TEXT) = CAST(? AS TEXT)
        ORDER BY id DESC
        LIMIT 200`
-    ).all();
-    return jsonResponse({ leads: result.results || [] });
+    )
+      .bind(proyectoId)
+      .all();
+    return jsonResponse({ leads: result.results || [], proyecto_id: proyectoId });
   } catch {
     const result = await env.DB.prepare(
-      `SELECT id, nombre, email, telefono, numero_lote, mensaje, origen, created_at
+      `SELECT id, proyecto_id, nombre, email, telefono, numero_lote, mensaje, origen, created_at
        FROM leads
-       WHERE proyecto_id = 1
+       WHERE CAST(proyecto_id AS TEXT) = CAST(? AS TEXT)
        ORDER BY id DESC
        LIMIT 200`
-    ).all();
-    return jsonResponse({ leads: result.results || [] });
+    )
+      .bind(proyectoId)
+      .all();
+    return jsonResponse({ leads: result.results || [], proyecto_id: proyectoId });
   }
 }
 
@@ -71,7 +95,15 @@ export async function onRequestPost(context) {
     return jsonResponse({ error: 'Cuerpo JSON inválido.' }, 400);
   }
 
+  await ensureMultiProyectoSchema(env.DB);
   await ensureLeadsSchema(env.DB);
+
+  const { row: proyectoRow } = await resolveProyectoRow(env.DB, {
+    proyectoParam: body?.proyecto,
+    proyectoIdParam: body?.proyecto_id,
+    host: extractRequestHost(request),
+  });
+  const proyectoId = normalizeProyectoId(proyectoRow?.id, 1);
 
   const nombre = String(body?.nombre || '').trim();
   const email = String(body?.email || '').trim();
@@ -109,9 +141,10 @@ export async function onRequestPost(context) {
       `INSERT INTO leads (
          proyecto_id, nombre, email, telefono, numero_lote, mensaje,
          origen, accion_origen, vendedor_referido_email, created_at
-       ) VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
     )
       .bind(
+        proyectoId,
         nombre.slice(0, 120),
         email.slice(0, 140),
         telefono.slice(0, 40),
@@ -127,9 +160,10 @@ export async function onRequestPost(context) {
   } catch {
     const info = await env.DB.prepare(
       `INSERT INTO leads (proyecto_id, nombre, email, telefono, numero_lote, mensaje, origen, created_at)
-       VALUES (1, ?, ?, ?, ?, ?, ?, ?)`
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
     )
       .bind(
+        proyectoId,
         nombre.slice(0, 120),
         email.slice(0, 140),
         telefono.slice(0, 40),
@@ -147,6 +181,7 @@ export async function onRequestPost(context) {
       ok: true,
       lead: {
         id: String(lastId),
+        proyecto_id: proyectoId,
         nombre: nombre.slice(0, 120),
         email: email.slice(0, 140),
         telefono: telefono.slice(0, 40),
