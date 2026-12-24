@@ -191,13 +191,13 @@ export async function onRequestPost(context) {
   const geojsonKey = `proyectos/${newId}/plano.geojson`;
   const geojsonUrl = `/api/proyecto?media=${encodeURIComponent(geojsonKey)}`;
   await env.DB.prepare(
-    `UPDATE proyectos SET geojson_key = ?, geojson_parcelas_url = ? WHERE id = ?`
+    `UPDATE proyectos SET geojson_key = ?, geojson_parcelas_url = ? WHERE CAST(id AS TEXT) = CAST(? AS TEXT)`
   )
     .bind(geojsonKey, geojsonUrl, newId)
     .run();
 
   const createdRow = await env.DB.prepare(
-    `SELECT * FROM proyectos WHERE id = ? LIMIT 1`
+    `SELECT * FROM proyectos WHERE CAST(id AS TEXT) = CAST(? AS TEXT) LIMIT 1`
   )
     .bind(newId)
     .first();

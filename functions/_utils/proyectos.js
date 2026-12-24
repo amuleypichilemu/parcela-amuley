@@ -421,11 +421,16 @@ export async function resolveProyectoRow(db, { proyectoParam, proyectoIdParam, h
   const validIdCondition = `id IS NOT NULL AND TRIM(CAST(id AS TEXT)) != ''`;
   const activeCondition = includeInactive ? '' : 'AND COALESCE(activo, 1) = 1';
 
-  const numericId = Number(proyectoIdParam);
-  if (Number.isInteger(numericId) && numericId > 0) {
+  const rawIdStr =
+    proyectoIdParam !== undefined && proyectoIdParam !== null
+      ? String(proyectoIdParam).trim()
+      : '';
+  if (rawIdStr) {
     const byId = await db
-      .prepare(`SELECT * FROM proyectos WHERE ${validIdCondition} AND CAST(id AS TEXT) = CAST(? AS TEXT) LIMIT 1`)
-      .bind(numericId)
+      .prepare(
+        `SELECT * FROM proyectos WHERE ${validIdCondition} AND (CAST(id AS TEXT) = CAST(? AS TEXT) OR LOWER(slug) = LOWER(?)) LIMIT 1`
+      )
+      .bind(rawIdStr, rawIdStr)
       .first();
     if (byId) return { row: byId, matchedCustomDomain: false };
   }

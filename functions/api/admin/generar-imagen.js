@@ -116,13 +116,13 @@ export async function onRequestPost(context) {
 
     if (target === 'portada') {
       await env.DB.prepare(
-        `UPDATE proyectos SET hero_image_url = ?, updated_at = ? WHERE id = ?`
+        `UPDATE proyectos SET hero_image_url = ?, updated_at = ? WHERE CAST(id AS TEXT) = CAST(? AS TEXT)`
       )
         .bind(publicUrl, now, proyectoId)
         .run();
 
       const updatedProyecto = await env.DB.prepare(
-        `SELECT * FROM proyectos WHERE id = ? LIMIT 1`
+        `SELECT * FROM proyectos WHERE CAST(id AS TEXT) = CAST(? AS TEXT) LIMIT 1`
       )
         .bind(proyectoId)
         .first();

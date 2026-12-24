@@ -140,36 +140,33 @@ export async function onRequestPost(context) {
   const explicitProyectoIdRaw = body?.proyecto_id ?? url.searchParams.get('proyecto_id');
   const explicitProyectoSlug = body?.proyecto ?? url.searchParams.get('proyecto');
 
-  let proyectoRow = null;
-  if (
+  const rawTarget =
     explicitProyectoIdRaw !== undefined &&
     explicitProyectoIdRaw !== null &&
     String(explicitProyectoIdRaw).trim() !== ''
-  ) {
-    const numId = Number(explicitProyectoIdRaw);
-    if (!Number.isInteger(numId) || numId <= 0) {
-      return jsonResponse({ error: 'ID de proyecto inválido.' }, 400);
-    }
-    proyectoRow = await env.DB.prepare(`SELECT * FROM proyectos WHERE id = ? LIMIT 1`)
-      .bind(numId)
-      .first();
-  } else if (
-    explicitProyectoSlug !== undefined &&
-    explicitProyectoSlug !== null &&
-    String(explicitProyectoSlug).trim() !== ''
-  ) {
-    const slugStr = String(explicitProyectoSlug).trim();
+      ? String(explicitProyectoIdRaw).trim()
+      : explicitProyectoSlug !== undefined &&
+        explicitProyectoSlug !== null &&
+        String(explicitProyectoSlug).trim() !== ''
+      ? String(explicitProyectoSlug).trim()
+      : '';
+
+  let proyectoRow = null;
+  if (rawTarget) {
     proyectoRow = await env.DB.prepare(
-      `SELECT * FROM proyectos WHERE LOWER(slug) = LOWER(?) LIMIT 1`
+      `SELECT * FROM proyectos WHERE CAST(id AS TEXT) = CAST(? AS TEXT) OR LOWER(slug) = LOWER(?) LIMIT 1`
     )
-      .bind(slugStr)
+      .bind(rawTarget, rawTarget)
       .first();
-  } else {
+  }
+  if (!proyectoRow && (!rawTarget || rawTarget === '1' || rawTarget.toLowerCase() === 'amuley')) {
     const resolved = await resolveProyectoRow(env.DB, {
       proyectoIdParam: '1',
       includeInactive: true,
     });
-    proyectoRow = resolved.row;
+    proyectoRow =
+      resolved.row ||
+      (await env.DB.prepare(`SELECT * FROM proyectos LIMIT 1`).first());
   }
 
   if (!proyectoRow) {
@@ -653,7 +650,7 @@ export async function onRequestPost(context) {
           return jsonResponse({ error: 'Dominio personalizado inválido.' }, 400);
         }
         const dupDom = await env.DB.prepare(
-          `SELECT id FROM proyectos WHERE LOWER(TRIM(dominio_personalizado)) = LOWER(?) AND id != ? LIMIT 1`
+          `SELECT id FROM proyectos WHERE LOWER(TRIM(dominio_personalizado)) = LOWER(?) AND CAST(id AS TEXT) != CAST(? AS TEXT) LIMIT 1`
         )
           .bind(cleanDom, proyectoId)
           .first();
@@ -793,7 +790,7 @@ export async function onRequestPost(context) {
            pozo_costo_metro_clp = ?, cierre_costo_metro_clp = ?,
            puntos_interes_json = ?, compra_tranquilidad_json = ?,
            contenido_web_json = ?, videos_promocionales_json = ?, updated_at = ?
-       WHERE id = ?`
+       WHERE CAST(id AS TEXT) = CAST(? AS TEXT)`
     )
       .bind(
         brandName,
@@ -826,7 +823,7 @@ export async function onRequestPost(context) {
       )
       .run();
 
-    const updatedRow = await env.DB.prepare(`SELECT * FROM proyectos WHERE id = ? LIMIT 1`)
+    const updatedRow = await env.DB.prepare(`SELECT * FROM proyectos WHERE CAST(id AS TEXT) = CAST(? AS TEXT) LIMIT 1`)
       .bind(proyectoId)
       .first();
 
@@ -997,7 +994,7 @@ export async function onRequestPost(context) {
           `UPDATE proyectos
            SET geojson_key = ?, geojson_parcelas_url = ?, geojson_parcelas_json = ?,
                centro_lat = ?, centro_lng = ?, updated_at = ?
-           WHERE id = ?`
+           WHERE CAST(id AS TEXT) = CAST(? AS TEXT)`
         ).bind(geojsonKey, geojsonUrl, serializedGeoJson, centroLat, centroLng, now, proyectoId),
       ];
 
