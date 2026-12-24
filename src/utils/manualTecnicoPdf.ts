@@ -30,45 +30,86 @@ binding = "MEDIA_BUCKET"
 bucket_name = "amuley-parcelas-media"`;
 
 export const MASTER_SQL_SCRIPT = `-- =====================================================================
--- SCRIPT SQL MAESTRO COMPLETO · CLOUDFLARE D1 (SQLite Edge)
--- Despliegue limpio desde 0 para Plataforma PropTech Multi-Dominio
+-- SCRIPT SQL MAESTRO DEFINITIVO · CLOUDFLARE D1 (SQLite Edge)
+-- Despliegue limpio desde 0 para Plataforma PropTech Multi-Parcelación
+-- Incluye: empresas, usuarios, proyectos, parcelas, documentos_legales,
+-- ventas_expedientes, ventas_documentos, avances_obra, leads e índices.
 -- =====================================================================
+
+CREATE TABLE IF NOT EXISTS empresas (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  nombre TEXT NOT NULL,
+  rut TEXT NOT NULL DEFAULT '',
+  slug TEXT NOT NULL UNIQUE,
+  email_contacto TEXT NOT NULL DEFAULT '',
+  telefono TEXT NOT NULL DEFAULT '',
+  plan TEXT NOT NULL DEFAULT 'pro',
+  activa INTEGER NOT NULL DEFAULT 1,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS usuarios (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  empresa_id INTEGER NOT NULL DEFAULT 1,
+  email TEXT NOT NULL UNIQUE,
+  nombre TEXT NOT NULL,
+  rol TEXT NOT NULL DEFAULT 'admin',
+  password_hash TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  FOREIGN KEY (empresa_id) REFERENCES empresas(id)
+);
 
 CREATE TABLE IF NOT EXISTS proyectos (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
+  empresa_id INTEGER NOT NULL DEFAULT 1,
   slug TEXT NOT NULL UNIQUE,
+  dominio_personalizado TEXT NOT NULL DEFAULT '',
+  comuna TEXT NOT NULL DEFAULT 'Pichilemu',
+  region TEXT NOT NULL DEFAULT 'O''Higgins',
+  sector TEXT NOT NULL DEFAULT 'Alto Ramírez',
+  activo INTEGER NOT NULL DEFAULT 1,
   brand_name TEXT NOT NULL,
   brand_subtitle TEXT NOT NULL,
   brand_color TEXT NOT NULL DEFAULT '#2D6A4F',
   whatsapp_number TEXT NOT NULL,
+  contact_email TEXT NOT NULL DEFAULT 'amuleypichilemu@gmail.com',
   project_desc TEXT NOT NULL,
+  project_sector TEXT NOT NULL DEFAULT 'Alto Ramírez, Pichilemu',
   project_legal TEXT NOT NULL,
-  marquee_text TEXT NOT NULL DEFAULT 'Preventa Exclusiva · Parcelas desde 5.000 m2 · Rol Propio Individual',
+  project_location TEXT NOT NULL DEFAULT 'Pichilemu, Región de O''Higgins, Chile',
+  marquee_text TEXT NOT NULL DEFAULT 'Preventa Exclusiva · Parcelas desde 5.000 m² · Rol Propio Individual',
   hero_image_url TEXT NOT NULL DEFAULT '/src/assets/images/hero_pichilemu_coast_1797440650210.jpg',
+  conectividad_image_url TEXT NOT NULL DEFAULT '/src/assets/images/parcela_vista_mar_1797440652100.jpg',
   centro_lat REAL NOT NULL DEFAULT -34.415,
   centro_lng REAL NOT NULL DEFAULT -71.9857,
   cost_escritura INTEGER NOT NULL DEFAULT 690000,
+  cost_empalme INTEGER NOT NULL DEFAULT 1850000,
   cost_agua INTEGER NOT NULL DEFAULT 3500000,
   cost_fosa INTEGER NOT NULL DEFAULT 1800000,
   cost_cerco INTEGER NOT NULL DEFAULT 3480000,
+  cost_cerco_ml INTEGER NOT NULL DEFAULT 12000,
   pozo_profundidad_base_m REAL NOT NULL DEFAULT 25,
   pozo_factor_gradiente REAL NOT NULL DEFAULT 0.75,
   pozo_costo_metro_clp INTEGER NOT NULL DEFAULT 120000,
+  costo_pozo_metro_clp INTEGER NOT NULL DEFAULT 120000,
   cierre_costo_metro_clp INTEGER NOT NULL DEFAULT 12000,
+  costo_cerco_metro_clp INTEGER NOT NULL DEFAULT 12000,
   puntos_interes_json TEXT NOT NULL DEFAULT '',
-  geojson_key TEXT NOT NULL DEFAULT 'data/amuley_parcelas.geojson',
-  geojson_parcelas_url TEXT NOT NULL DEFAULT '/api/proyecto?media=data%2Famuley_parcelas.geojson',
-  geojson_parcelas_json TEXT NOT NULL DEFAULT '',
-  conectividad_image_url TEXT NOT NULL DEFAULT '/src/assets/images/parcela_vista_mar_1797440652100.jpg',
+  compra_tranquilidad_json TEXT NOT NULL DEFAULT '',
   contenido_web_json TEXT NOT NULL DEFAULT '',
   videos_promocionales_json TEXT NOT NULL DEFAULT '',
-  updated_at TEXT NOT NULL
+  geojson_key TEXT NOT NULL DEFAULT 'proyectos/1/plano.geojson',
+  geojson_parcelas_url TEXT NOT NULL DEFAULT '/api/proyecto?media=proyectos%2F1%2Fplano.geojson',
+  geojson_parcelas_json TEXT NOT NULL DEFAULT '',
+  updated_at TEXT NOT NULL,
+  FOREIGN KEY (empresa_id) REFERENCES empresas(id)
 );
 
 CREATE TABLE IF NOT EXISTS parcelas (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   proyecto_id INTEGER NOT NULL DEFAULT 1,
-  numero_lote TEXT NOT NULL UNIQUE,
+  numero_lote TEXT NOT NULL,
   rol_sii TEXT NOT NULL DEFAULT '',
   estado TEXT NOT NULL DEFAULT 'Disponible' CHECK (estado IN ('Disponible', 'Reservado', 'Vendido')),
   precio_clp INTEGER NOT NULL DEFAULT 0,
@@ -84,10 +125,13 @@ CREATE TABLE IF NOT EXISTS parcelas (
   pendiente_pct REAL NOT NULL DEFAULT 4.5,
   rol_propio INTEGER NOT NULL DEFAULT 1,
   vista_360_url TEXT NOT NULL DEFAULT '',
+  imagen_ia_url TEXT NOT NULL DEFAULT '',
+  galeria_fotos_json TEXT NOT NULL DEFAULT '[]',
   r2_media_key TEXT NOT NULL DEFAULT '',
   notas TEXT NOT NULL DEFAULT '',
   fecha_reserva TEXT,
   updated_at TEXT NOT NULL,
+  UNIQUE (proyecto_id, numero_lote),
   FOREIGN KEY (proyecto_id) REFERENCES proyectos(id)
 );
 
@@ -101,15 +145,6 @@ CREATE TABLE IF NOT EXISTS avances_obra (
   orden INTEGER NOT NULL DEFAULT 1,
   updated_at TEXT NOT NULL,
   FOREIGN KEY (proyecto_id) REFERENCES proyectos(id)
-);
-
-CREATE TABLE IF NOT EXISTS usuarios (
-  id INTEGER PRIMARY KEY AUTOINCREMENT,
-  email TEXT NOT NULL UNIQUE,
-  nombre TEXT NOT NULL,
-  rol TEXT NOT NULL DEFAULT 'admin',
-  password_hash TEXT NOT NULL,
-  created_at TEXT NOT NULL
 );
 
 CREATE TABLE IF NOT EXISTS leads (
@@ -130,7 +165,8 @@ CREATE TABLE IF NOT EXISTS leads (
 CREATE TABLE IF NOT EXISTS documentos_legales (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   proyecto_id INTEGER NOT NULL DEFAULT 1,
-  tipo_doc TEXT NOT NULL UNIQUE,
+  slot_id TEXT DEFAULT NULL,
+  tipo_doc TEXT NOT NULL,
   titulo TEXT NOT NULL DEFAULT '',
   archivo_url TEXT NOT NULL,
   r2_key TEXT NOT NULL DEFAULT '',
@@ -140,42 +176,110 @@ CREATE TABLE IF NOT EXISTS documentos_legales (
   vigencia_dias INTEGER,
   subido_por TEXT NOT NULL DEFAULT '',
   updated_at TEXT NOT NULL,
+  UNIQUE (proyecto_id, tipo_doc),
+  UNIQUE (proyecto_id, slot_id),
   FOREIGN KEY (proyecto_id) REFERENCES proyectos(id)
 );
 
--- Índices únicos y de optimización para consultas frecuentes
-CREATE UNIQUE INDEX IF NOT EXISTS idx_proyectos_slug ON proyectos(slug);
-CREATE UNIQUE INDEX IF NOT EXISTS idx_parcelas_numero_lote ON parcelas(numero_lote);
-CREATE UNIQUE INDEX IF NOT EXISTS idx_usuarios_email ON usuarios(email);
-CREATE UNIQUE INDEX IF NOT EXISTS idx_documentos_legales_tipo ON documentos_legales(tipo_doc);
-CREATE INDEX IF NOT EXISTS idx_parcelas_estado ON parcelas(estado);
-CREATE INDEX IF NOT EXISTS idx_leads_created_at ON leads(created_at DESC);
-CREATE INDEX IF NOT EXISTS idx_leads_vendedor ON leads(vendedor_referido_email);
+CREATE TABLE IF NOT EXISTS ventas_expedientes (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  proyecto_id INTEGER NOT NULL DEFAULT 1,
+  numero_lote TEXT NOT NULL,
+  comprador_nombre TEXT NOT NULL,
+  comprador_rut TEXT NOT NULL DEFAULT '',
+  comprador_email TEXT NOT NULL DEFAULT '',
+  comprador_telefono TEXT NOT NULL DEFAULT '',
+  precio_uf REAL NOT NULL DEFAULT 0,
+  modalidad_pago TEXT NOT NULL DEFAULT 'Contado' CHECK (modalidad_pago IN ('Contado', 'Instrucciones Notariales', 'Crédito Directo')),
+  estado_global TEXT NOT NULL DEFAULT 'EN_NOTARIA' CHECK (estado_global IN ('EN_NOTARIA', 'EN_CBR', 'INSCRITA_SII', 'ENTREGADA', 'ARCHIVADA', 'REPARADA')),
+  fase1_notaria TEXT NOT NULL DEFAULT '',
+  fase2_cbr TEXT NOT NULL DEFAULT '',
+  fase3_sii TEXT NOT NULL DEFAULT '',
+  fase4_entrega TEXT NOT NULL DEFAULT '',
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  UNIQUE (proyecto_id, numero_lote),
+  FOREIGN KEY (proyecto_id) REFERENCES proyectos(id)
+);
 
--- Semilla inicial del proyecto, parcelas e hitos de avance
+CREATE TABLE IF NOT EXISTS ventas_documentos (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  proyecto_id INTEGER NOT NULL DEFAULT 1,
+  expediente_id INTEGER NOT NULL,
+  tipo_documento TEXT NOT NULL,
+  titulo TEXT NOT NULL DEFAULT '',
+  archivo_url TEXT NOT NULL,
+  r2_key TEXT NOT NULL DEFAULT '',
+  nombre_archivo TEXT NOT NULL DEFAULT '',
+  subido_por TEXT NOT NULL DEFAULT '',
+  updated_at TEXT NOT NULL,
+  UNIQUE (proyecto_id, expediente_id, tipo_documento),
+  FOREIGN KEY (proyecto_id) REFERENCES proyectos(id),
+  FOREIGN KEY (expediente_id) REFERENCES ventas_expedientes(id) ON DELETE CASCADE
+);
+
+-- Índices únicos compuestos y de optimización multi-proyecto
+CREATE UNIQUE INDEX IF NOT EXISTS idx_empresas_slug ON empresas(slug);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_usuarios_email ON usuarios(email);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_proyectos_slug ON proyectos(slug);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_parcelas_proyecto_lote ON parcelas(proyecto_id, numero_lote);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_documentos_legales_proyecto_slot ON documentos_legales(proyecto_id, slot_id);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_documentos_legales_proyecto_tipo ON documentos_legales(proyecto_id, tipo_doc);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_ventas_expedientes_proyecto_lote ON ventas_expedientes(proyecto_id, numero_lote);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_ventas_documentos_proyecto_exp_tipo ON ventas_documentos(proyecto_id, expediente_id, tipo_documento);
+CREATE INDEX IF NOT EXISTS idx_parcelas_proyecto_estado ON parcelas(proyecto_id, estado);
+CREATE INDEX IF NOT EXISTS idx_avances_proyecto_orden ON avances_obra(proyecto_id, orden);
+CREATE INDEX IF NOT EXISTS idx_leads_proyecto_created ON leads(proyecto_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_leads_vendedor ON leads(vendedor_referido_email);
+CREATE INDEX IF NOT EXISTS idx_ventas_expedientes_estado ON ventas_expedientes(proyecto_id, estado_global);
+
+-- Semilla inicial de empresa, proyecto, parcelas e hitos de avance
+INSERT OR IGNORE INTO empresas (
+  id, nombre, rut, slug, email_contacto, telefono, plan, activa, created_at, updated_at
+) VALUES (
+  1, 'Parcelas Amuley SpA', '77.000.000-0', 'amuley', 'amuleypichilemu@gmail.com', '56987654321', 'enterprise', 1, datetime('now'), datetime('now')
+);
+
 INSERT OR IGNORE INTO proyectos (
-  id, slug, brand_name, brand_subtitle, brand_color, whatsapp_number,
-  project_desc, project_legal, marquee_text, hero_image_url,
+  id, empresa_id, slug, dominio_personalizado, comuna, region, sector, activo,
+  brand_name, brand_subtitle, brand_color, whatsapp_number, contact_email,
+  project_desc, project_sector, project_legal, project_location, marquee_text, hero_image_url,
   centro_lat, centro_lng,
-  cost_escritura, cost_agua, cost_fosa, cost_cerco,
+  cost_escritura, cost_empalme, cost_agua, cost_fosa, cost_cerco, cost_cerco_ml,
+  costo_pozo_metro_clp, pozo_profundidad_base_m, pozo_factor_gradiente, costo_cerco_metro_clp,
   geojson_key, geojson_parcelas_url, updated_at
 ) VALUES (
   1,
+  1,
   'amuley-pichilemu',
+  '',
+  'Pichilemu',
+  'O''Higgins',
+  'Alto Ramírez',
+  1,
   'Parcelas Amuley',
   'Alto Ramírez, Pichilemu · Rol Propio',
   '#2D6A4F',
   '56987654321',
+  'amuleypichilemu@gmail.com',
   'Selecciona cualquier parcela en el mapa satelital para ver su precio en tiempo real, topografía, recorrido 360°, trayectoria solar y costos llave en mano.',
+  'Alto Ramírez, Pichilemu',
   'Rol propio individual, listas para escriturar.',
+  'Pichilemu, Región de O''Higgins, Chile',
   'Preventa Exclusiva · Parcelas desde 5.000 m² · Rol Propio Individual · Alto Ramírez, Pichilemu',
   '/src/assets/images/hero_pichilemu_coast_1797440650210.jpg',
   -34.415,
   -71.9857,
   690000,
+  1850000,
   3500000,
   1800000,
   3480000,
+  12000,
+  120000,
+  25,
+  0.75,
+  12000,
   'data/amuley_parcelas.geojson',
   '/api/proyecto?media=data%2Famuley_parcelas.geojson',
   datetime('now')
@@ -214,38 +318,41 @@ export const TECHNICAL_DEPLOYMENT_STEPS: DeploymentStepSection[] = [
     step: 'FASE 02',
     title: 'Provisionar Base D1 (DB), Bucket R2 (MEDIA_BUCKET) y Workers AI (AI)',
     summary:
-      'Creación de recursos en Cloudflare mediante Wrangler CLI y ejecución del Script SQL Maestro Completo.',
+      'Creación de recursos en Cloudflare mediante Wrangler CLI y ejecución del Script SQL Maestro Definitivo.',
     commandsOrNotes: [
       'npx wrangler login (autenticar tu cuenta de Cloudflare con permisos de Pages, D1, R2 y AI).',
-      'npx wrangler d1 create <nombre-db> -> copia el database_id asignado hacia wrangler.toml.',
-      'npx wrangler r2 bucket create <nombre-bucket> -> configura bucket_name = "<nombre-bucket>" en wrangler.toml.',
-      'Ejecutar el Script SQL Maestro Completo: npx wrangler d1 execute <nombre-db> --remote --file=./database/schema.sql',
-      'El binding [ai] binding = "AI" habilita Cloudflare Workers AI (@cf/black-forest-labs/flux-1-schnell) sin claves externas adicionales.',
+      'npx wrangler d1 create amuley-db -> copia el database_id asignado hacia wrangler.toml.',
+      'npx wrangler r2 bucket create amuley-parcelas-media -> configura bucket_name = "amuley-parcelas-media" en wrangler.toml.',
+      'Ejecutar Script SQL Maestro Definitivo (9 tablas): npx wrangler d1 execute amuley-db --remote --file=./database/schema.sql',
+      'El binding [ai] binding = "AI" habilita Cloudflare Workers AI (@cf/black-forest-labs/flux-1-schnell) sin claves externas.',
     ],
   },
   {
     step: 'FASE 03',
-    title: 'Desplegar en Cloudflare Pages y Configurar Bindings + Secretos',
+    title: 'Desplegar en Cloudflare Pages y Configurar Variables Secretas Obligatorias',
     summary:
-      'Conexión continua con GitHub Pages y declaración de bindings y variables de seguridad en Cloudflare Dashboard.',
+      'Conexión continua con GitHub Pages, declaración de bindings (DB, MEDIA_BUCKET, AI) y secretos obligatorios ADMIN_PASSCODE y SESSION_SECRET.',
     commandsOrNotes: [
       'En Cloudflare Dashboard -> Workers & Pages -> Create -> Connect to Git -> selecciona tu repositorio.',
       'Build command: npm run build | Build output directory: dist | Root directory: /',
-      'Settings -> Functions -> Bindings: vincula D1 Database como variable DB, R2 Bucket como MEDIA_BUCKET y Workers AI como AI.',
-      'Settings -> Environment Variables (Production & Preview): define SESSION_SECRET (cadena aleatoria >= 32 caracteres para firmar HMAC-SHA256). Opcional: ADMIN_PASSCODE como clave maestra de respaldo.',
-      'Custom Domains: conecta tu dominio propio (ej. tudominio.cl) para activar HTTPS automático y Modo Terreno Offline PWA.',
+      'Settings -> Functions -> Bindings: vincula D1 Database como DB, R2 Bucket como MEDIA_BUCKET y Workers AI como AI.',
+      'Variables Secretas OBLIGATORIAS (Settings -> Environment Variables -> Encrypted, Production & Preview):',
+      '  1) SESSION_SECRET: clave criptográfica aleatoria (>= 32 caracteres) para firmar y validar tokens HMAC-SHA256.',
+      '  2) ADMIN_PASSCODE: contraseña maestra administrativa obligatoria de respaldo y recuperación de acceso.',
+      'CLI alternativo: npx wrangler pages secret put SESSION_SECRET && npx wrangler pages secret put ADMIN_PASSCODE',
+      'Custom Domains: conecta tu dominio principal o subdominios multi-parcelación para HTTPS y PWA Offline.',
     ],
   },
   {
     step: 'FASE 04',
-    title: 'Inicialización de Administrador, Carga Topográfica y Checklist Post-Deploy',
+    title: 'Inicialización de Administrador, Multi-Parcelación y Módulo Postventa',
     summary:
-      'Primer ingreso seguro al Panel de Equipo y puesta en marcha comercial sin intervención manual en código.',
+      'Primer ingreso seguro al Panel de Equipo, carga georreferenciada, carpetería R2 y puesta en marcha de Postventa.',
     commandsOrNotes: [
-      'Abre el portal desplegado y haz triple clic en el logotipo circular de la cabecera.',
-      'Al estar vacía la tabla usuarios, se abrirá el registro inicial del primer Administrador (rol: admin).',
-      'Ingresa a "Importar Plano CAD (.DXF)", publica polígonos y luego ejecuta "🛰️ Calcular Cotas DEM" + "🏷️ Auto-clasificar entornos".',
-      'Carga los 7 antecedentes en "⚖️ Carpeta Legal (R2)", agrega videos en "🎬 Videos YouTube" y crea vendedores en "Leads y Referidos".',
+      'Abre el portal desplegado y realiza triple clic en el logotipo circular de la cabecera para autenticar con rol ADMIN.',
+      'Si la tabla usuarios está vacía, crea al primer Administrador (rol: admin) o ingresa con ADMIN_PASSCODE.',
+      'En la cabecera del Panel ADMIN puedes usar "➕ Nueva Parcelación" para operar múltiples loteos aislados por proyecto_id.',
+      'Carga planos en "Importar Plano CAD (.DXF)", ejecuta "🛰️ Calcular Cotas DEM" + "🏷️ Auto-clasificar entornos", sube la Carpeta Legal R2 (7 ranuras) y administra escrituraciones en "🗂️ Postventa y Escrituras".',
     ],
   },
 ];
@@ -333,7 +440,7 @@ export async function descargarManualTecnicoDesplieguePDF(config: ProjectConfig)
   doc.setFontSize(8.5);
   doc.setTextColor(120, 53, 15);
   const warnLines = doc.splitTextToSize(
-    'Este documento contiene arquitectura de infraestructura, esquemas completos de base de datos y procedimientos de aprovisionamiento exclusivos para administradores de sistemas. No distribuir a vendedores ni terceros no autorizados.',
+    'Este documento contiene arquitectura de infraestructura, esquemas completos de base de datos (multi-parcelación y postventa) y procedimientos de aprovisionamiento exclusivos para administradores de sistemas. No distribuir a vendedores ni terceros no autorizados.',
     CONTENT_W - 10
   );
   doc.text(warnLines, MARGIN_X + 5, 160);
@@ -341,18 +448,19 @@ export async function descargarManualTecnicoDesplieguePDF(config: ProjectConfig)
   // Tabla arquitectura
   doc.setFillColor(248, 250, 252);
   doc.setDrawColor(212, 212, 216);
-  doc.roundedRect(MARGIN_X, 178, CONTENT_W, 66, 3, 3, 'FD');
+  doc.roundedRect(MARGIN_X, 178, CONTENT_W, 74, 3, 3, 'FD');
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(9.5);
   doc.setTextColor(27, 67, 50);
-  doc.text('STACK DE PRODUCCIÓN Y BINDINGS REQUERIDOS', MARGIN_X + 6, 187);
+  doc.text('STACK DE PRODUCCIÓN, BINDINGS Y SECRETOS OBLIGATORIOS', MARGIN_X + 6, 187);
 
   const stackRows: Array<[string, string]> = [
     ['Runtime Hosting & API:', 'Cloudflare Pages + Pages Functions (/functions/api/*)'],
-    ['Base de Datos Edge:', 'Cloudflare D1 (SQLite) · Binding: DB'],
-    ['Almacenamiento Media/PDF:', 'Cloudflare R2 Object Storage · Binding: MEDIA_BUCKET'],
+    ['Base de Datos Edge:', 'Cloudflare D1 (amuley-db · 9 tablas) · Binding: DB'],
+    ['Almacenamiento R2:', 'Cloudflare R2 (amuley-parcelas-media) · Binding: MEDIA_BUCKET'],
     ['IA Generativa Imágenes:', 'Cloudflare Workers AI (flux-1-schnell) · Binding: AI'],
-    ['Secretos Críticos:', 'SESSION_SECRET (HMAC-SHA256) · ADMIN_PASSCODE (opcional)'],
+    ['Secretos Obligatorios:', 'ADMIN_PASSCODE y SESSION_SECRET (HMAC-SHA256 >= 32 chars)'],
+    ['Módulos Soportados:', 'Multi-Parcelación aislada + Postventa/Escrituras (D1 + R2)'],
     ['Fecha de emisión:', todayStr],
   ];
   let stackY = 196;
@@ -368,7 +476,7 @@ export async function descargarManualTecnicoDesplieguePDF(config: ProjectConfig)
   }
 
   // =========================================================
-  // PÁGINA 2: FASES DE DESPLIEGUE + WRANGLER.TOML
+  // PÁGINA 2+: FASES DE DESPLIEGUE + WRANGLER.TOML
   // =========================================================
   doc.addPage();
   let cursorY = PAGE_TOP;
@@ -415,11 +523,11 @@ export async function descargarManualTecnicoDesplieguePDF(config: ProjectConfig)
   // Bloque wrangler.toml de referencia
   const wrLines = WRANGLER_TOML_TEMPLATE.split('\n');
   const wrH = wrLines.length * 4 + 12;
-  ensureSpace(wrH + 6);
+  ensureSpace(wrH + 8);
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(9.5);
   doc.setTextColor(27, 67, 50);
-  doc.text('ARCHIVO DE CONFIGURACIÓN: wrangler.toml (REFERENCIA DE BINDINGS)', MARGIN_X, cursorY);
+  doc.text('ARCHIVO DE CONFIGURACIÓN: wrangler.toml (BINDINGS EXACTOS)', MARGIN_X, cursorY);
   cursorY += 4;
 
   doc.setFillColor(24, 24, 27);
@@ -432,9 +540,29 @@ export async function descargarManualTecnicoDesplieguePDF(config: ProjectConfig)
     doc.text(line, MARGIN_X + 4, wrY);
     wrY += 4;
   }
+  cursorY += wrH + 6;
+
+  // Bloque Variables Secretas Obligatorias
+  ensureSpace(34);
+  doc.setFillColor(254, 243, 199);
+  doc.setDrawColor(245, 158, 11);
+  doc.roundedRect(MARGIN_X, cursorY, CONTENT_W, 28, 2.5, 2.5, 'FD');
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(9);
+  doc.setTextColor(146, 64, 14);
+  doc.text('VARIABLES SECRETAS OBLIGATORIAS EN CLOUDFLARE PAGES (ENV VARS)', MARGIN_X + 4, cursorY + 6);
+  doc.setFont('courier', 'normal');
+  doc.setFontSize(8);
+  doc.setTextColor(24, 24, 27);
+  doc.text('SESSION_SECRET = "<cadena-aleatoria-criptografica-minimo-32-caracteres>"', MARGIN_X + 4, cursorY + 13);
+  doc.text('ADMIN_PASSCODE = "<clave-maestra-administrativa-obligatoria>"', MARGIN_X + 4, cursorY + 19);
+  doc.setFont('helvetica', 'italic');
+  doc.setFontSize(7.8);
+  doc.setTextColor(120, 53, 15);
+  doc.text('Definir ambas como Encrypted Secrets tanto en Production como en Preview.', MARGIN_X + 4, cursorY + 25);
 
   // =========================================================
-  // PÁGINA 3+: SCRIPT SQL MAESTRO COMPLETO (ÍNTEGRO)
+  // PÁGINA SIGUIENTE+: SCRIPT SQL MAESTRO DEFINITIVO (ÍNTEGRO)
   // =========================================================
   doc.addPage();
   cursorY = PAGE_TOP;
@@ -444,14 +572,14 @@ export async function descargarManualTecnicoDesplieguePDF(config: ProjectConfig)
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(10);
   doc.setTextColor(253, 230, 138);
-  doc.text('SCRIPT SQL MAESTRO COMPLETO (database/schema.sql + ÍNDICES Y SEMILLA)', MARGIN_X + 4, cursorY + 6.7);
+  doc.text('SCRIPT SQL MAESTRO DEFINITIVO (database/schema.sql + 9 TABLAS E ÍNDICES)', MARGIN_X + 4, cursorY + 6.7);
   cursorY += 14;
 
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(8.5);
   doc.setTextColor(63, 63, 70);
   doc.text(
-    'Ejecutar en D1 remoto con: npx wrangler d1 execute <db_name> --remote --file=./database/schema.sql',
+    'Ejecutar en D1 remoto con: npx wrangler d1 execute amuley-db --remote --file=./database/schema.sql',
     MARGIN_X,
     cursorY
   );
@@ -490,7 +618,7 @@ export async function descargarManualTecnicoDesplieguePDF(config: ProjectConfig)
     for (const ln of slice) {
       if (ln.trim().startsWith('--')) {
         doc.setTextColor(148, 163, 184);
-      } else if (/^(CREATE|INSERT|VALUES|FOREIGN|PRIMARY)/i.test(ln.trim())) {
+      } else if (/^(CREATE|INSERT|VALUES|FOREIGN|PRIMARY|UNIQUE)/i.test(ln.trim())) {
         doc.setTextColor(110, 231, 183);
       } else {
         doc.setTextColor(244, 244, 245);

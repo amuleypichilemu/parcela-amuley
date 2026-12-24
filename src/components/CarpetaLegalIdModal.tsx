@@ -85,6 +85,7 @@ export function CarpetaLegalIdModal({
           ...(authToken ? { Authorization: `Bearer ${authToken}` } : {}),
         },
         body: JSON.stringify({
+          proyecto_id: config?.id ?? 1,
           nombre: cleanNombre,
           email: cleanEmail,
           telefono: cleanTel,

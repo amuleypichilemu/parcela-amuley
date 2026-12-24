@@ -87,3 +87,193 @@ test('canCreateProjectsForRole permits only ADMIN role', () => {
   assert.equal(canCreateProjectsForRole(''), false);
   assert.equal(canCreateProjectsForRole(null), false);
 });
+
+test('listAllProyectoSummaries filters out NULL/empty/invalid project IDs and normalizeProyectoId guards empty values', async () => {
+  const { listAllProyectoSummaries, normalizeProyectoId } = await import('../../functions/_utils/proyectos.js');
+
+  assert.equal(normalizeProyectoId(null, 1), 1);
+  assert.equal(normalizeProyectoId('', 1), 1);
+  assert.equal(normalizeProyectoId('   ', 1), 1);
+  assert.equal(normalizeProyectoId('1', 1), 1);
+  assert.equal(normalizeProyectoId(2, 1), 2);
+  assert.equal(normalizeProyectoId('0', 1), 1);
+
+  const capturedQueries: string[] = [];
+  const mockDb = {
+    prepare(sql: string) {
+      capturedQueries.push(sql);
+      return {
+        bind() {
+          return this;
+        },
+        async all() {
+          return {
+            results: [
+              { id: null, slug: 'ghost-null', brand_name: 'Fantasma NULL', activo: 1 },
+              { id: '', slug: 'ghost-empty', brand_name: 'Fantasma Vacío', activo: 1 },
+              { id: '   ', slug: 'ghost-ws', brand_name: 'Fantasma Espacio', activo: 1 },
+              { id: '1', slug: '', brand_name: 'Parcelas Amuley', activo: 1 },
+              { id: 2, slug: 'amuley-2', brand_name: 'Parcelas Amuley II', activo: 1 },
+            ],
+          };
+        },
+      };
+    },
+  };
+
+  const list = await listAllProyectoSummaries(mockDb, { onlyActive: true });
+  assert.equal(list.length, 2);
+  assert.equal(list[0].id, 1);
+  assert.equal(list[0].slug, 'amuley');
+  assert.equal(list[1].id, 2);
+  assert.equal(list[1].slug, 'amuley-2');
+  assert.match(capturedQueries[0], /id IS NOT NULL/i);
+  assert.match(capturedQueries[0], /CAST\(id AS TEXT\)\)\s*!=\s*''/i);
+});
+
+test('ensureMultiProyectoSchema ensures primary project has id = 1 and slug = amuley', async () => {
+  const { ensureMultiProyectoSchema } = await import('../../functions/_utils/proyectos.js');
+
+  const queriesRun: string[] = [];
+  let mainRow = { id: 1, slug: 'amuley-pichilemu' };
+
+  const mockDb = {
+    prepare(sql: string) {
+      queriesRun.push(sql);
+      return {
+        bind() {
+          return this;
+        },
+        async first() {
+          if (/SELECT id, slug FROM proyectos WHERE CAST\(id AS TEXT\) = '1'/i.test(sql)) {
+            return mainRow;
+          }
+          if (/SELECT id FROM proyectos WHERE LOWER\(slug\) = 'amuley'/i.test(sql)) {
+            return null;
+          }
+          return null;
+        },
+        async all() {
+          return { results: [] };
+        },
+        async run() {
+          if (/UPDATE proyectos SET slug = 'amuley'/i.test(sql)) {
+            mainRow = { ...mainRow, slug: 'amuley' };
+          }
+          return { success: true };
+        },
+      };
+    },
+  };
+
+  await ensureMultiProyectoSchema(mockDb);
+  assert.equal(mainRow.id, 1);
+  assert.equal(mainRow.slug, 'amuley');
+  assert.ok(queriesRun.some((q) => /UPDATE proyectos SET slug = 'amuley'/i.test(q)));
+});
+
+test('GET /api/proyecto uses CAST(proyecto_id AS TEXT) = CAST(? AS TEXT) and falls back to SELECT * FROM parcelas for proyecto_id=1', async () => {
+  const { onRequestGet } = await import('../../functions/api/proyecto.js');
+
+  const sqlCalls: string[] = [];
+  const mockDb = {
+    prepare(sql: string) {
+      sqlCalls.push(sql);
+      return {
+        bind() {
+          return this;
+        },
+        async first() {
+          if (/FROM proyectos/i.test(sql)) {
+            return {
+              id: 1,
+              slug: 'amuley',
+              brand_name: 'Parcelas Amuley',
+              brand_subtitle: 'Alto Ramírez',
+              brand_color: '#2D6A4F',
+              whatsapp_number: '56987654321',
+              activo: 1,
+            };
+          }
+          return null;
+        },
+        async all() {
+          if (/FROM parcelas/i.test(sql) && /WHERE CAST\(proyecto_id AS TEXT\) = CAST\(\? AS TEXT\)/i.test(sql)) {
+            // Simulate mismatched legacy proyecto_id returning empty on filtered query
+            return { results: [] };
+          }
+          if (/SELECT \*\s+FROM parcelas/i.test(sql) && !/WHERE/i.test(sql)) {
+            return {
+              results: [
+                {
+                  proyecto_id: null,
+                  numero_lote: '45',
+                  estado: 'Disponible',
+                  precio_clp: 29900000,
+                  precio_uf: 750,
+                  superficie_m2: 5000,
+                  updated_at: '2026-12-23T00:00:00Z',
+                },
+              ],
+            };
+          }
+          if (/FROM proyectos/i.test(sql)) {
+            return {
+              results: [
+                {
+                  id: 1,
+                  slug: 'amuley',
+                  brand_name: 'Parcelas Amuley',
+                  activo: 1,
+                },
+              ],
+            };
+          }
+          return { results: [] };
+        },
+        async run() {
+          return { success: true };
+        },
+      };
+    },
+  };
+
+  const res = await onRequestGet({
+    request: new Request('https://parcelasamuley.cl/api/proyecto?proyecto_id=1'),
+    env: { DB: mockDb },
+    data: {},
+  });
+  assert.equal(res.status, 200);
+  const json = (await res.json()) as {
+    proyecto_id: number;
+    lotes: Array<{ numero_lote: string }>;
+  };
+  assert.equal(json.proyecto_id, 1);
+  assert.equal(json.lotes.length, 1);
+  assert.equal(json.lotes[0].numero_lote, '45');
+  assert.ok(sqlCalls.some((q) => /FROM parcelas[\s\S]*WHERE CAST\(proyecto_id AS TEXT\) = CAST\(\? AS TEXT\)/i.test(q)));
+  assert.ok(sqlCalls.some((q) => /FROM avances_obra[\s\S]*WHERE CAST\(proyecto_id AS TEXT\) = CAST\(\? AS TEXT\)/i.test(q)));
+  assert.ok(sqlCalls.some((q) => /FROM documentos_legales[\s\S]*WHERE CAST\(proyecto_id AS TEXT\) = CAST\(\? AS TEXT\)/i.test(q)));
+});
+
+test('SQL files in functions/ never use un-cast WHERE proyecto_id = ? filters and wrangler.toml stays intact', async () => {
+  const { readFileSync } = await import('node:fs');
+  for (const filePath of [
+    'functions/api/proyecto.js',
+    'functions/api/admin/actualizar.js',
+    'functions/api/leads.js',
+    'functions/api/admin/generar-imagen.js',
+  ]) {
+    const content = readFileSync(filePath, 'utf8');
+    assert.doesNotMatch(
+      content,
+      /WHERE[^`]*\bproyecto_id\s*=\s*\?/i,
+      `${filePath} must use CAST(proyecto_id AS TEXT) = CAST(? AS TEXT)`
+    );
+  }
+  const wrangler = readFileSync('wrangler.toml', 'utf8');
+  assert.match(wrangler, /binding\s*=\s*"AI"/);
+  assert.match(wrangler, /bf1e9d2d-a616-4c34-9077-b86f07590be3/);
+  assert.match(wrangler, /amuley-parcelas-media/);
+});
+
