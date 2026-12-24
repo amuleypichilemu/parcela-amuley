@@ -256,11 +256,107 @@ test('GET /api/proyecto uses CAST(proyecto_id AS TEXT) = CAST(? AS TEXT) and fal
   assert.ok(sqlCalls.some((q) => /FROM documentos_legales[\s\S]*WHERE CAST\(proyecto_id AS TEXT\) = CAST\(\? AS TEXT\)/i.test(q)));
 });
 
-test('SQL files in functions/ never use un-cast WHERE proyecto_id = ? filters and wrangler.toml stays intact', async () => {
+test('POST /api/admin/actualizar resolves TEXT id, slug in proyecto_id, and falls back to SELECT * FROM proyectos LIMIT 1', async () => {
+  const { onRequestPost } = await import('../../functions/api/admin/actualizar.js');
+
+  const sqlCalls: string[] = [];
+  const makeMockDb = (mode: 'text-id' | 'slug' | 'fallback-empty-id') => ({
+    prepare(sql: string) {
+      sqlCalls.push(sql);
+      return {
+        bind(...args: unknown[]) {
+          return {
+            async first() {
+              if (/FROM proyectos WHERE CAST\(id AS TEXT\) = CAST\(\? AS TEXT\) OR LOWER\(slug\) = LOWER\(\?\)/i.test(sql)) {
+                const target = String(args[0] ?? '').toLowerCase();
+                if (mode === 'text-id' && target === '1') {
+                  return { id: '1', slug: 'amuley', brand_name: 'Amuley TEXT', brand_subtitle: 'Sub', brand_color: '#2D6A4F', whatsapp_number: '56987654321' };
+                }
+                if (mode === 'slug' && target === 'amuley-2') {
+                  return { id: '2', slug: 'amuley-2', brand_name: 'Amuley II', brand_subtitle: 'Sub', brand_color: '#2D6A4F', whatsapp_number: '56987654321' };
+                }
+                return null;
+              }
+              if (/FROM proyectos WHERE CAST\(id AS TEXT\) = CAST\(\? AS TEXT\) LIMIT 1/i.test(sql)) {
+                const target = String(args[0] ?? '');
+                if (target === '1') return { id: '1', slug: 'amuley', brand_name: 'Amuley TEXT', brand_subtitle: 'Sub', brand_color: '#2D6A4F', whatsapp_number: '56987654321' };
+                if (target === '2') return { id: '2', slug: 'amuley-2', brand_name: 'Amuley II', brand_subtitle: 'Sub', brand_color: '#2D6A4F', whatsapp_number: '56987654321' };
+              }
+              return null;
+            },
+            async all() {
+              return { results: [] };
+            },
+            async run() {
+              return { success: true };
+            },
+          };
+        },
+        async first() {
+          if (mode === 'fallback-empty-id' && /SELECT \* FROM proyectos LIMIT 1/i.test(sql)) {
+            return { id: '1', slug: 'amuley', brand_name: 'Amuley Fallback', brand_subtitle: 'Sub', brand_color: '#2D6A4F', whatsapp_number: '56987654321' };
+          }
+          return null;
+        },
+        async all() {
+          return { results: [] };
+        },
+        async run() {
+          return { success: true };
+        },
+      };
+    },
+  });
+
+  const makeReq = (body: Record<string, unknown>) =>
+    new Request('https://parcelasamuley.cl/api/admin/actualizar', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+
+  // 1) TEXT id '1'
+  const r1 = await onRequestPost({
+    request: makeReq({ tipo: 'proyecto', proyecto_id: '1', brand_name: 'Amuley OK' }),
+    env: { DB: makeMockDb('text-id') },
+    data: { user: { email: 'admin@amuley.cl', rol: 'admin' } },
+  });
+  assert.equal(r1.status, 200);
+  const j1 = (await r1.json()) as { ok: boolean; proyecto_id: number };
+  assert.equal(j1.ok, true);
+  assert.equal(j1.proyecto_id, 1);
+
+  // 2) Slug received inside proyecto_id
+  const r2 = await onRequestPost({
+    request: makeReq({ tipo: 'proyecto', proyecto_id: 'amuley-2', brand_name: 'Amuley II OK' }),
+    env: { DB: makeMockDb('slug') },
+    data: { user: { email: 'admin@amuley.cl', rol: 'admin' } },
+  });
+  assert.equal(r2.status, 200);
+  const j2 = (await r2.json()) as { ok: boolean; proyecto_id: number };
+  assert.equal(j2.ok, true);
+  assert.equal(j2.proyecto_id, 2);
+
+  // 3) Empty proyecto_id falls back to SELECT * FROM proyectos LIMIT 1
+  const r3 = await onRequestPost({
+    request: makeReq({ tipo: 'proyecto', proyecto_id: '', brand_name: 'Amuley FB' }),
+    env: { DB: makeMockDb('fallback-empty-id') },
+    data: { user: { email: 'admin@amuley.cl', rol: 'admin' } },
+  });
+  assert.equal(r3.status, 200);
+  const j3 = (await r3.json()) as { ok: boolean; proyecto_id: number };
+  assert.equal(j3.ok, true);
+  assert.equal(j3.proyecto_id, 1);
+
+  assert.ok(sqlCalls.some((q) => /SELECT \* FROM proyectos LIMIT 1/i.test(q)));
+});
+
+test('SQL files in functions/ never use un-cast WHERE proyecto_id = ? or proyectos WHERE id = ? filters and wrangler.toml stays intact', async () => {
   const { readFileSync } = await import('node:fs');
   for (const filePath of [
     'functions/api/proyecto.js',
     'functions/api/admin/actualizar.js',
+    'functions/api/admin/proyectos.js',
     'functions/api/leads.js',
     'functions/api/admin/generar-imagen.js',
   ]) {
@@ -270,10 +366,16 @@ test('SQL files in functions/ never use un-cast WHERE proyecto_id = ? filters an
       /WHERE[^`]*\bproyecto_id\s*=\s*\?/i,
       `${filePath} must use CAST(proyecto_id AS TEXT) = CAST(? AS TEXT)`
     );
+    assert.doesNotMatch(
+      content,
+      /proyectos[\s\S]{0,160}WHERE[^`]*\bid\s*(!?=)\s*\?/i,
+      `${filePath} must use CAST(id AS TEXT) = CAST(? AS TEXT) on proyectos`
+    );
   }
   const wrangler = readFileSync('wrangler.toml', 'utf8');
   assert.match(wrangler, /binding\s*=\s*"AI"/);
   assert.match(wrangler, /bf1e9d2d-a616-4c34-9077-b86f07590be3/);
   assert.match(wrangler, /amuley-parcelas-media/);
 });
+
 
