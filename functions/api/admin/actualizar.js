@@ -11,6 +11,16 @@ import {
   normalizeProyectoId,
   resolveProyectoRow,
 } from '../../_utils/proyectos.js';
+import {
+  deletePostventaDocumento,
+  deletePostventaExpediente,
+  ensurePostventaSchema,
+  listPostventaDocumentos,
+  listPostventaExpedientes,
+  updatePostventaExpediente,
+  uploadPostventaDocumento,
+  upsertPostventaExpediente,
+} from '../../_utils/postventa.js';
 
 const VALID_ESTADOS = ['Disponible', 'Reservado', 'Vendido'];
 
@@ -1438,6 +1448,61 @@ export async function onRequestPost(context) {
 
     const documentos_legales = await listLegalDocs();
     return jsonResponse({ ok: true, proyecto_id: proyectoId, documentos_legales });
+  }
+
+  const postventaAction = String(body?.tipo || body?.action || '').trim().toLowerCase();
+  if (postventaAction.startsWith('postventa_')) {
+    await ensurePostventaSchema(env.DB);
+    if (postventaAction === 'postventa_list') {
+      const [expedientes, documentos] = await Promise.all([
+        listPostventaExpedientes(env.DB, proyectoId),
+        listPostventaDocumentos(env.DB, proyectoId),
+      ]);
+      return jsonResponse({ ok: true, proyecto_id: proyectoId, expedientes, documentos });
+    }
+    if (postventaAction === 'postventa_create') {
+      const res = await upsertPostventaExpediente(env.DB, proyectoId, body);
+      return res.error ? jsonResponse({ error: res.error }, res.status || 400) : jsonResponse(res);
+    }
+    if (postventaAction === 'postventa_update') {
+      const res = await updatePostventaExpediente(
+        env.DB,
+        proyectoId,
+        body?.id ?? body?.expediente_id,
+        body
+      );
+      return res.error ? jsonResponse({ error: res.error }, res.status || 400) : jsonResponse(res);
+    }
+    if (postventaAction === 'postventa_delete') {
+      const res = await deletePostventaExpediente(
+        env.DB,
+        env.MEDIA_BUCKET,
+        proyectoId,
+        body?.id ?? body?.expediente_id
+      );
+      return res.error ? jsonResponse({ error: res.error }, res.status || 400) : jsonResponse(res);
+    }
+    if (postventaAction === 'postventa_doc_upload') {
+      const res = await uploadPostventaDocumento(
+        env.DB,
+        env.MEDIA_BUCKET,
+        proyectoId,
+        body?.expediente_id ?? body?.id,
+        body,
+        data.user?.email
+      );
+      return res.error ? jsonResponse({ error: res.error }, res.status || 400) : jsonResponse(res);
+    }
+    if (postventaAction === 'postventa_doc_delete') {
+      const res = await deletePostventaDocumento(
+        env.DB,
+        env.MEDIA_BUCKET,
+        proyectoId,
+        body?.expediente_id,
+        body?.doc_id ?? body?.id
+      );
+      return res.error ? jsonResponse({ error: res.error }, res.status || 400) : jsonResponse(res);
+    }
   }
 
   return jsonResponse({ error: 'Tipo de actualización no soportado.' }, 400);
