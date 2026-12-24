@@ -359,6 +359,7 @@ test('SQL files in functions/ never use un-cast WHERE proyecto_id = ? or proyect
     'functions/api/admin/proyectos.js',
     'functions/api/leads.js',
     'functions/api/admin/generar-imagen.js',
+    'functions/_utils/postventa.js',
   ]) {
     const content = readFileSync(filePath, 'utf8');
     assert.doesNotMatch(
@@ -377,5 +378,228 @@ test('SQL files in functions/ never use un-cast WHERE proyecto_id = ? or proyect
   assert.match(wrangler, /bf1e9d2d-a616-4c34-9077-b86f07590be3/);
   assert.match(wrangler, /amuley-parcelas-media/);
 });
+
+test('Postventa Pages Functions export required HTTP handlers and handle CRUD end-to-end against mock D1/R2', async () => {
+  const expMod = await import('../../functions/api/admin/postventa/expediente.js');
+  const docMod = await import('../../functions/api/admin/postventa/documento.js');
+  const listMod = await import('../../functions/api/admin/postventa/expedientes.js');
+  const idMod = await import('../../functions/api/admin/postventa/expedientes/[id].js');
+  const hitosMod = await import('../../functions/api/admin/postventa/expedientes/[id]/hitos.js');
+  const docsSubMod = await import('../../functions/api/admin/postventa/expedientes/[id]/documentos.js');
+  const docIdMod = await import('../../functions/api/admin/postventa/expedientes/[id]/documentos/[doc_id].js');
+
+  assert.equal(typeof expMod.onRequestGet, 'function');
+  assert.equal(typeof expMod.onRequestPost, 'function');
+  assert.equal(typeof expMod.onRequestDelete, 'function');
+  assert.equal(typeof docMod.onRequestPost, 'function');
+  assert.equal(typeof docMod.onRequestDelete, 'function');
+  assert.equal(typeof listMod.onRequestGet, 'function');
+  assert.equal(typeof idMod.onRequestDelete, 'function');
+  assert.equal(typeof hitosMod.onRequestPatch, 'function');
+  assert.equal(typeof docsSubMod.onRequestPost, 'function');
+  assert.equal(typeof docIdMod.onRequestDelete, 'function');
+
+  const expedientes: Array<Record<string, unknown>> = [];
+  const documentos: Array<Record<string, unknown>> = [];
+  const r2Store = new Map<string, Uint8Array>();
+
+  const mockBucket = {
+    async put(key: string, data: Uint8Array) {
+      r2Store.set(key, data);
+    },
+    async delete(key: string) {
+      r2Store.delete(key);
+    },
+  };
+
+  const mockDb = {
+    prepare(sql: string) {
+      const exec = (args: unknown[]) => ({
+        async first() {
+          if (/FROM proyectos/i.test(sql)) {
+            return { id: '1', slug: 'amuley', brand_name: 'Amuley', activo: 1 };
+          }
+          if (/SELECT \* FROM ventas_expedientes[\s\S]*LOWER\(numero_lote\)/i.test(sql)) {
+            return (
+              expedientes.find(
+                (e) =>
+                  String(e.proyecto_id) === String(args[0]) &&
+                  String(e.numero_lote).toLowerCase() === String(args[1]).toLowerCase()
+              ) || null
+            );
+          }
+          if (/SELECT (id|\*) FROM ventas_expedientes[\s\S]*CAST\(id AS TEXT\)/i.test(sql)) {
+            return (
+              expedientes.find(
+                (e) =>
+                  String(e.id) === String(args[0]) &&
+                  String(e.proyecto_id) === String(args[1])
+              ) || null
+            );
+          }
+          if (/SELECT (id, )?r2_key FROM ventas_documentos/i.test(sql)) {
+            return documentos[0] || null;
+          }
+          return null;
+        },
+        async all() {
+          if (/SELECT \* FROM ventas_expedientes/i.test(sql)) {
+            return {
+              results: expedientes.filter((e) => String(e.proyecto_id) === String(args[0])),
+            };
+          }
+          if (/SELECT \* FROM ventas_documentos/i.test(sql)) {
+            return {
+              results: documentos.filter((d) => String(d.proyecto_id) === String(args[0])),
+            };
+          }
+          if (/SELECT r2_key FROM ventas_documentos/i.test(sql)) {
+            return {
+              results: documentos.filter((d) => String(d.expediente_id) === String(args[1])),
+            };
+          }
+          return { results: [] };
+        },
+        async run() {
+          if (/INSERT INTO ventas_expedientes/i.test(sql)) {
+            expedientes.push({
+              id: expedientes.length + 1,
+              proyecto_id: args[0],
+              numero_lote: args[1],
+              comprador_nombre: args[2],
+              comprador_rut: args[3],
+              comprador_email: args[4],
+              comprador_telefono: args[5],
+              precio_uf: args[6],
+              modalidad_pago: args[7],
+              estado_global: args[8],
+              fase1_notaria: args[9],
+              fase2_cbr: args[10],
+              fase3_sii: args[11],
+              fase4_entrega: args[12],
+              created_at: args[13],
+              updated_at: args[14],
+            });
+          } else if (/UPDATE ventas_expedientes[\s\S]*fase1_notaria/i.test(sql)) {
+            const target = expedientes.find((e) => String(e.id) === String(args[6]));
+            if (target) {
+              target.fase1_notaria = args[0];
+              target.fase2_cbr = args[1];
+              target.fase3_sii = args[2];
+              target.fase4_entrega = args[3];
+              target.estado_global = args[4];
+              target.updated_at = args[5];
+            }
+          } else if (/INSERT INTO ventas_documentos/i.test(sql)) {
+            documentos.push({
+              id: documentos.length + 1,
+              proyecto_id: args[0],
+              expediente_id: args[1],
+              tipo_documento: args[2],
+              titulo: args[3],
+              archivo_url: args[4],
+              r2_key: args[5],
+              nombre_archivo: args[6],
+              subido_por: args[7],
+              updated_at: args[8],
+            });
+          } else if (/DELETE FROM ventas_documentos[\s\S]*expediente_id/i.test(sql) && args.length === 2) {
+            for (let i = documentos.length - 1; i >= 0; i--) {
+              if (String(documentos[i].expediente_id) === String(args[1])) {
+                documentos.splice(i, 1);
+              }
+            }
+          } else if (/DELETE FROM ventas_expedientes/i.test(sql)) {
+            const idx = expedientes.findIndex((e) => String(e.id) === String(args[0]));
+            if (idx !== -1) expedientes.splice(idx, 1);
+          }
+          return { success: true };
+        },
+      });
+      return {
+        bind: (...args: unknown[]) => exec(args),
+        ...exec([]),
+      };
+    },
+  };
+
+  const user = { email: 'admin@amuley.cl', rol: 'admin' };
+  const env = { DB: mockDb, MEDIA_BUCKET: mockBucket };
+
+  // Create
+  const createRes = await expMod.onRequestPost({
+    request: new Request('https://parcelasamuley.cl/api/admin/postventa/expediente', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        proyecto_id: '1',
+        numero_lote: '7',
+        comprador_nombre: 'Ana Soto',
+        precio_uf: 720,
+        modalidad_pago: 'Contado',
+      }),
+    }),
+    env,
+    data: { user },
+  });
+  assert.equal(createRes.status, 200);
+  const created = (await createRes.json()) as { ok: boolean; expediente: { id: number; numero_lote: string } };
+  assert.equal(created.ok, true);
+  assert.equal(created.expediente.numero_lote, '7');
+
+  // Update hitos
+  const patchRes = await hitosMod.onRequestPatch({
+    request: new Request(`https://parcelasamuley.cl/api/admin/postventa/expedientes/${created.expediente.id}/hitos`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        proyecto_id: '1',
+        fase1_notaria: [true, true, false],
+        estado_global: 'EN_CBR',
+      }),
+    }),
+    env,
+    data: { user },
+    params: { id: String(created.expediente.id) },
+  });
+  assert.equal(patchRes.status, 200);
+  const patched = (await patchRes.json()) as { ok: boolean; expediente: { estado_global: string } };
+  assert.equal(patched.expediente.estado_global, 'EN_CBR');
+
+  // Upload PDF via documento.js
+  const docRes = await docMod.onRequestPost({
+    request: new Request('https://parcelasamuley.cl/api/admin/postventa/documento', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        proyecto_id: '1',
+        expediente_id: created.expediente.id,
+        tipo_documento: 'escritura_fea',
+        filename: 'escritura.pdf',
+        base64Data: btoa('%PDF-1.4 fake'),
+      }),
+    }),
+    env,
+    data: { user },
+  });
+  assert.equal(docRes.status, 200);
+  assert.equal(r2Store.size, 1);
+
+  // Delete expediente (cleans R2 + D1)
+  const delRes = await expMod.onRequestDelete({
+    request: new Request(
+      `https://parcelasamuley.cl/api/admin/postventa/expediente?proyecto_id=1&id=${created.expediente.id}`,
+      { method: 'DELETE' }
+    ),
+    env,
+    data: { user },
+  });
+  assert.equal(delRes.status, 200);
+  const deleted = (await delRes.json()) as { ok: boolean; expedientes: unknown[]; documentos: unknown[] };
+  assert.equal(deleted.expedientes.length, 0);
+  assert.equal(deleted.documentos.length, 0);
+  assert.equal(r2Store.size, 0);
+});
+
 
 
