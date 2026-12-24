@@ -2692,10 +2692,207 @@ async function startServer() {
         return;
       }
 
+      if (tipo === 'postventa_list') {
+        const expedientes = readExpedientes(proyectoId);
+        const documentos = readVentasDocs(proyectoId);
+        res.json({ ok: true, proyecto_id: proyectoId, expedientes, documentos });
+        return;
+      }
+
+      if (tipo === 'postventa_create') {
+        const numeroLote = String(body.numero_lote || '').trim();
+        if (!numeroLote) {
+          res.status(400).json({ error: 'Número de lote obligatorio.' });
+          return;
+        }
+        const compradorNombre = String(body.comprador_nombre || '').trim().slice(0, 120);
+        if (!compradorNombre) {
+          res.status(400).json({ error: 'Nombre del comprador obligatorio.' });
+          return;
+        }
+        const compradorRut = String(body.comprador_rut || '').trim().slice(0, 30);
+        const compradorEmail = String(body.comprador_email || '').trim().slice(0, 140);
+        const compradorTelefono = String(body.comprador_telefono || '').trim().slice(0, 40);
+        const precioUf = Number(body.precio_uf) > 0 ? Number(body.precio_uf) : 0;
+        const modalidadPago = ['Contado', 'Instrucciones Notariales', 'Crédito Directo'].includes(String(body.modalidad_pago))
+          ? (body.modalidad_pago as any)
+          : 'Contado';
+        const estadoGlobal = ['EN_NOTARIA', 'EN_CBR', 'INSCRITA_SII', 'ENTREGADA', 'ARCHIVADA', 'REPARADA'].includes(String(body.estado_global))
+          ? (body.estado_global as any)
+          : 'EN_NOTARIA';
+
+        const nowIso = new Date().toISOString();
+        const lotes = readLotes(proyectoId);
+        const loteIdx = lotes.findIndex((l) => l.numero_lote.toLowerCase() === numeroLote.toLowerCase());
+        if (loteIdx !== -1) {
+          lotes[loteIdx] = { ...lotes[loteIdx], estado: 'Vendido', updated_at: nowIso };
+          writeLotes(proyectoId, lotes);
+        }
+
+        const expedientes = readExpedientes(proyectoId);
+        const existingIdx = expedientes.findIndex((e) => e.numero_lote.toLowerCase() === numeroLote.toLowerCase());
+        let record: VentasExpedienteRecord;
+        if (existingIdx !== -1) {
+          record = {
+            ...expedientes[existingIdx],
+            comprador_nombre: compradorNombre || expedientes[existingIdx].comprador_nombre,
+            comprador_rut: compradorRut || expedientes[existingIdx].comprador_rut,
+            comprador_email: compradorEmail || expedientes[existingIdx].comprador_email,
+            comprador_telefono: compradorTelefono || expedientes[existingIdx].comprador_telefono,
+            precio_uf: precioUf > 0 ? precioUf : expedientes[existingIdx].precio_uf,
+            modalidad_pago: modalidadPago,
+            estado_global: estadoGlobal,
+            updated_at: nowIso,
+          };
+          expedientes[existingIdx] = record;
+        } else {
+          const newId = expedientes.reduce((max, e) => Math.max(max, e.id), 0) + 1;
+          record = {
+            id: newId,
+            proyecto_id: proyectoId,
+            numero_lote: numeroLote,
+            comprador_nombre: compradorNombre,
+            comprador_rut: compradorRut,
+            comprador_email: compradorEmail,
+            comprador_telefono: compradorTelefono,
+            precio_uf: precioUf,
+            modalidad_pago: modalidadPago,
+            estado_global: estadoGlobal,
+            fase1_notaria: JSON.stringify([false, false, false]),
+            fase2_cbr: JSON.stringify([false, false, false]),
+            fase3_sii: JSON.stringify([false, false]),
+            fase4_entrega: JSON.stringify([false, false]),
+            created_at: nowIso,
+            updated_at: nowIso,
+          };
+          expedientes.push(record);
+        }
+
+        writeExpedientes(proyectoId, expedientes);
+        res.json({ ok: true, proyecto_id: proyectoId, expediente: record, expedientes, lotes });
+        return;
+      }
+
+      if (tipo === 'postventa_update') {
+        const expId = Number(body.id ?? body.expediente_id);
+        const expedientes = readExpedientes(proyectoId);
+        const idx = expedientes.findIndex((e) => e.id === expId);
+        if (idx === -1) {
+          res.status(404).json({ error: 'Expediente no encontrado.' });
+          return;
+        }
+        const cur = expedientes[idx];
+        if (body.fase1_notaria !== undefined) cur.fase1_notaria = typeof body.fase1_notaria === 'string' ? body.fase1_notaria : JSON.stringify(body.fase1_notaria);
+        if (body.fase2_cbr !== undefined) cur.fase2_cbr = typeof body.fase2_cbr === 'string' ? body.fase2_cbr : JSON.stringify(body.fase2_cbr);
+        if (body.fase3_sii !== undefined) cur.fase3_sii = typeof body.fase3_sii === 'string' ? body.fase3_sii : JSON.stringify(body.fase3_sii);
+        if (body.fase4_entrega !== undefined) cur.fase4_entrega = typeof body.fase4_entrega === 'string' ? body.fase4_entrega : JSON.stringify(body.fase4_entrega);
+        if (body.estado_global !== undefined) {
+          const eg = String(body.estado_global);
+          if (['EN_NOTARIA', 'EN_CBR', 'INSCRITA_SII', 'ENTREGADA', 'ARCHIVADA', 'REPARADA'].includes(eg)) {
+            cur.estado_global = eg as any;
+          }
+        }
+        cur.updated_at = new Date().toISOString();
+        expedientes[idx] = cur;
+        writeExpedientes(proyectoId, expedientes);
+        res.json({ ok: true, proyecto_id: proyectoId, expediente: cur });
+        return;
+      }
+
+      if (tipo === 'postventa_delete') {
+        const expId = Number(body.id ?? body.expediente_id);
+        if (!Number.isFinite(expId)) {
+          res.status(400).json({ error: 'ID de expediente inválido para eliminar.' });
+          return;
+        }
+        const filteredExp = readExpedientes(proyectoId).filter((e) => e.id !== expId);
+        writeExpedientes(proyectoId, filteredExp);
+        const filteredDocs = readVentasDocs(proyectoId).filter((d) => d.expediente_id !== expId);
+        writeVentasDocs(proyectoId, filteredDocs);
+        res.json({ ok: true, proyecto_id: proyectoId, expedientes: filteredExp, documentos: filteredDocs });
+        return;
+      }
+
+      if (tipo === 'postventa_doc_upload') {
+        const expId = Number(body.expediente_id ?? body.id);
+        const exp = readExpedientes(proyectoId).find((e) => e.id === expId);
+        if (!exp) {
+          res.status(404).json({ error: 'Expediente no encontrado.' });
+          return;
+        }
+        const tipoDoc = String(body.tipo_documento || '') as PostventaDocTipo;
+        const validTipos: Record<PostventaDocTipo, string> = {
+          escritura_fea: 'Escritura Pública con Firma Electrónica Avanzada',
+          instrucciones_notariales: 'Instrucciones Notariales de Pago',
+          caratula_cbr: 'Carátula de Ingreso Conservador de Bienes Raíces',
+          inscripcion_vigencia_cbr: 'Inscripción de Dominio y Certificado de Vigencia CBR',
+          certificado_gp: 'Certificado de Gravámenes y Prohibiciones',
+          aviso_sii_f2890: 'Aviso de Transferencia SII / Formulario 2890',
+          liberacion_fondos: 'Comprobante de Liberación de Fondos / Saldo Precio',
+          acta_entrega: 'Acta de Entrega Conforme y Recepción en Terreno',
+        };
+        if (!validTipos[tipoDoc]) {
+          res.status(400).json({ error: 'Tipo de documento de postventa no válido.' });
+          return;
+        }
+        const rawName = String(body.filename || `${tipoDoc}.pdf`).replace(/[^a-zA-Z0-9._-]/g, '_').slice(0, 120);
+        const filename = rawName.toLowerCase().endsWith('.pdf') ? rawName : `${rawName}.pdf`;
+        const base64Data = String(body.base64Data || '');
+        if (!base64Data || base64Data.length > 15_000_000) {
+          res.status(400).json({ error: 'Archivo PDF vacío o excede 10 MB.' });
+          return;
+        }
+        const { uploadsPostventaDir } = getProjectPaths(proyectoId);
+        const expUploadDir = path.join(uploadsPostventaDir, String(expId));
+        if (!fs.existsSync(expUploadDir)) fs.mkdirSync(expUploadDir, { recursive: true });
+        const safeFilename = `${tipoDoc}_${Date.now()}_${filename}`;
+        const resolvedPath = path.resolve(expUploadDir, safeFilename);
+        if (!resolvedPath.startsWith(expUploadDir + path.sep)) {
+          res.status(400).json({ error: 'Ruta de archivo inválida.' });
+          return;
+        }
+        fs.writeFileSync(resolvedPath, Buffer.from(base64Data, 'base64'));
+        const archivoUrl = `/uploads/proyectos/${proyectoId}/postventa/${expId}/${safeFilename}`;
+        const r2Key = `proyectos/${proyectoId}/postventa/${expId}/${safeFilename}`;
+        const documentos = readVentasDocs(proyectoId);
+        const newDocId = documentos.reduce((max, d) => Math.max(max, d.id), 0) + 1;
+        const newDoc: VentasDocumentoRecord = {
+          id: newDocId,
+          proyecto_id: proyectoId,
+          expediente_id: expId,
+          tipo_documento: tipoDoc,
+          titulo: validTipos[tipoDoc],
+          archivo_url: archivoUrl,
+          r2_key: r2Key,
+          nombre_archivo: filename,
+          subido_por: user.email,
+          updated_at: new Date().toISOString(),
+        };
+        const nextDocs = [
+          ...documentos.filter((d) => !(d.expediente_id === expId && d.tipo_documento === tipoDoc)),
+          newDoc,
+        ];
+        writeVentasDocs(proyectoId, nextDocs);
+        res.json({ ok: true, proyecto_id: proyectoId, documentos: nextDocs });
+        return;
+      }
+
+      if (tipo === 'postventa_doc_delete') {
+        const expId = Number(body.expediente_id);
+        const docId = Number(body.doc_id ?? body.id);
+        const filtered = readVentasDocs(proyectoId).filter((d) =>
+          Number.isFinite(expId) && expId > 0 ? !(d.expediente_id === expId && d.id === docId) : d.id !== docId
+        );
+        writeVentasDocs(proyectoId, filtered);
+        res.json({ ok: true, proyecto_id: proyectoId, documentos: filtered });
+        return;
+      }
+
       res.status(400).json({ error: 'Tipo de actualización no soportado.' });
     } catch (error) {
+      const detail = error instanceof Error ? error.message : String(error);
       console.error('Error in /api/admin/actualizar:', error);
-      res.status(500).json({ error: 'Error al guardar actualización administrativa.' });
+      res.status(500).json({ error: detail, detail });
     }
   });
 
