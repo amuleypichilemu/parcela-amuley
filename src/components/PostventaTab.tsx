@@ -130,13 +130,17 @@ export const PostventaTab: React.FC<PostventaTabProps> = ({
     index: number
   ) => {
     if (!exp || !Number.isFinite(Number(exp?.id))) return;
-    const counts = { fase1_notaria: 3, fase2_cbr: 3, fase3_sii: 2, fase4_entrega: 2 };
-    const currentFlags = safeParseHitos(exp?.[faseKey], counts[faseKey]);
-    currentFlags[index] = !currentFlags[index];
-    const optimisticExp = safeNormalizeExpediente(
-      { ...exp, [faseKey]: JSON.stringify(currentFlags) },
-      exp
-    );
+    const nextF1 = safeParseHitos(exp?.fase1_notaria, 3);
+    const nextF2 = safeParseHitos(exp?.fase2_cbr, 3);
+    const nextF3 = safeParseHitos(exp?.fase3_sii, 2);
+    const nextF4 = safeParseHitos(exp?.fase4_entrega, 2);
+
+    if (faseKey === 'fase1_notaria') nextF1[index] = !nextF1[index];
+    if (faseKey === 'fase2_cbr') nextF2[index] = !nextF2[index];
+    if (faseKey === 'fase3_sii') nextF3[index] = !nextF3[index];
+    if (faseKey === 'fase4_entrega') nextF4[index] = !nextF4[index];
+
+    const estadoActual = (exp?.estado_global ?? 'EN_NOTARIA') as EstadoGlobalVenta;
     setErrorMsg('');
 
     try {
@@ -150,17 +154,21 @@ export const PostventaTab: React.FC<PostventaTabProps> = ({
           tipo: 'postventa_update',
           proyecto_id: proyectoId,
           id: exp.id,
-          [faseKey]: currentFlags,
+          estado_global: estadoActual,
+          fase1_notaria: nextF1,
+          fase2_cbr: nextF2,
+          fase3_sii: nextF3,
+          fase4_entrega: nextF4,
         }),
       });
       const data = await res.json().catch(() => ({}));
-      if (res.ok && data?.ok) {
-        const mergedExp = safeNormalizeExpediente(data?.expediente, optimisticExp || exp);
-        if (mergedExp) {
+      if (res.ok && data?.ok && data?.expediente) {
+        const persistedExp = safeNormalizeExpediente(data.expediente, exp);
+        if (persistedExp) {
           setExpedientes((prev) =>
-            (Array.isArray(prev) ? prev : []).map((e) => (e?.id === exp.id ? mergedExp : e))
+            (Array.isArray(prev) ? prev : []).map((e) => (e?.id === exp.id ? persistedExp : e))
           );
-          setSelectedExp((prev) => (prev?.id === exp.id ? mergedExp : prev));
+          setSelectedExp((prev) => (prev?.id === exp.id ? persistedExp : prev));
         }
         if (Array.isArray(data?.documentos)) {
           setDocumentos(
@@ -168,7 +176,7 @@ export const PostventaTab: React.FC<PostventaTabProps> = ({
           );
         }
       } else {
-        setErrorMsg(data?.error || data?.detail || 'Error al guardar hito.');
+        setErrorMsg(data?.error || data?.detail || 'Error al guardar hito en D1.');
       }
     } catch (err: any) {
       console.error('Error updating hito:', err);
@@ -181,10 +189,10 @@ export const PostventaTab: React.FC<PostventaTabProps> = ({
     nuevoEstado: EstadoGlobalVenta
   ) => {
     if (!exp || !Number.isFinite(Number(exp?.id))) return;
-    const optimisticExp = safeNormalizeExpediente(
-      { ...exp, estado_global: nuevoEstado },
-      exp
-    );
+    const currentF1 = safeParseHitos(exp?.fase1_notaria, 3);
+    const currentF2 = safeParseHitos(exp?.fase2_cbr, 3);
+    const currentF3 = safeParseHitos(exp?.fase3_sii, 2);
+    const currentF4 = safeParseHitos(exp?.fase4_entrega, 2);
     setErrorMsg('');
     try {
       const res = await fetch('/api/admin/actualizar', {
@@ -198,16 +206,20 @@ export const PostventaTab: React.FC<PostventaTabProps> = ({
           proyecto_id: proyectoId,
           id: exp.id,
           estado_global: nuevoEstado,
+          fase1_notaria: currentF1,
+          fase2_cbr: currentF2,
+          fase3_sii: currentF3,
+          fase4_entrega: currentF4,
         }),
       });
       const data = await res.json().catch(() => ({}));
-      if (res.ok && data?.ok) {
-        const mergedExp = safeNormalizeExpediente(data?.expediente, optimisticExp || exp);
-        if (mergedExp) {
+      if (res.ok && data?.ok && data?.expediente) {
+        const persistedExp = safeNormalizeExpediente(data.expediente, exp);
+        if (persistedExp) {
           setExpedientes((prev) =>
-            (Array.isArray(prev) ? prev : []).map((e) => (e?.id === exp.id ? mergedExp : e))
+            (Array.isArray(prev) ? prev : []).map((e) => (e?.id === exp.id ? persistedExp : e))
           );
-          setSelectedExp((prev) => (prev?.id === exp.id ? mergedExp : prev));
+          setSelectedExp((prev) => (prev?.id === exp.id ? persistedExp : prev));
         }
         if (Array.isArray(data?.documentos)) {
           setDocumentos(
@@ -215,7 +227,7 @@ export const PostventaTab: React.FC<PostventaTabProps> = ({
           );
         }
       } else {
-        setErrorMsg(data?.error || data?.detail || 'Error al actualizar estado global.');
+        setErrorMsg(data?.error || data?.detail || 'Error al actualizar estado global en D1.');
       }
     } catch (err: any) {
       console.error('Error updating estado global:', err);
