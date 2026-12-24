@@ -170,6 +170,20 @@ export async function ensurePostventaSchema(db) {
   } catch {
     // Continuar si existen filas legadas con duplicados
   }
+
+  try {
+    const parcelaInfo = await db.prepare(`PRAGMA table_info(parcelas)`).all();
+    const parcelaCols = new Set((parcelaInfo?.results || []).map((c) => String(c?.name || '')));
+    if (parcelaCols.size > 0 && !parcelaCols.has('fecha_venta')) {
+      try {
+        await db.prepare(`ALTER TABLE parcelas ADD COLUMN fecha_venta TEXT`).run();
+      } catch {
+        // Continuar si la columna ya existe o SQLite restringe la alteración
+      }
+    }
+  } catch {
+    // Continuar si PRAGMA no está soportado en entorno simulado
+  }
 }
 
 export async function resolvePostventaProyecto(db, explicitProyectoIdRaw, explicitProyectoSlug) {
@@ -205,28 +219,47 @@ export async function resolvePostventaProyecto(db, explicitProyectoIdRaw, explic
   return proyectoRow;
 }
 
+function normalizeFaseJsonString(raw, count) {
+  if (Array.isArray(raw)) {
+    return JSON.stringify(Array.from({ length: count }, (_, i) => Boolean(raw[i])));
+  }
+  if (typeof raw === 'string' && raw.trim() !== '') {
+    try {
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed)) {
+        return JSON.stringify(Array.from({ length: count }, (_, i) => Boolean(parsed[i])));
+      }
+    } catch {
+      // Fallback a arreglo por defecto
+    }
+  }
+  return JSON.stringify(Array.from({ length: count }, () => false));
+}
+
 function normalizeExpedienteRow(row, fallbackProyectoId = 1) {
+  const safeRow = row && typeof row === 'object' ? row : {};
+  const nowIso = new Date().toISOString();
   return {
-    id: Number(row.id),
-    proyecto_id: normalizeProyectoId(row.proyecto_id, fallbackProyectoId),
-    numero_lote: String(row.numero_lote || '').trim(),
-    comprador_nombre: String(row.comprador_nombre || '').trim(),
-    comprador_rut: String(row.comprador_rut || '').trim(),
-    comprador_email: String(row.comprador_email || '').trim(),
-    comprador_telefono: String(row.comprador_telefono || '').trim(),
-    precio_uf: Number.isFinite(Number(row.precio_uf)) ? Number(row.precio_uf) : 0,
-    modalidad_pago: VALID_MODALIDADES.includes(String(row.modalidad_pago))
-      ? String(row.modalidad_pago)
+    id: Number(safeRow.id),
+    proyecto_id: normalizeProyectoId(safeRow.proyecto_id, fallbackProyectoId),
+    numero_lote: String(safeRow.numero_lote || '').trim(),
+    comprador_nombre: String(safeRow.comprador_nombre || '').trim(),
+    comprador_rut: String(safeRow.comprador_rut || '').trim(),
+    comprador_email: String(safeRow.comprador_email || '').trim(),
+    comprador_telefono: String(safeRow.comprador_telefono || '').trim(),
+    precio_uf: Number.isFinite(Number(safeRow.precio_uf)) ? Number(safeRow.precio_uf) : 0,
+    modalidad_pago: VALID_MODALIDADES.includes(String(safeRow.modalidad_pago))
+      ? String(safeRow.modalidad_pago)
       : 'Contado',
-    estado_global: VALID_ESTADOS_GLOBALES.includes(String(row.estado_global))
-      ? String(row.estado_global)
+    estado_global: VALID_ESTADOS_GLOBALES.includes(String(safeRow.estado_global))
+      ? String(safeRow.estado_global)
       : 'EN_NOTARIA',
-    fase1_notaria: String(row.fase1_notaria || JSON.stringify([false, false, false])),
-    fase2_cbr: String(row.fase2_cbr || JSON.stringify([false, false, false])),
-    fase3_sii: String(row.fase3_sii || JSON.stringify([false, false])),
-    fase4_entrega: String(row.fase4_entrega || JSON.stringify([false, false])),
-    created_at: String(row.created_at || new Date().toISOString()),
-    updated_at: String(row.updated_at || new Date().toISOString()),
+    fase1_notaria: normalizeFaseJsonString(safeRow.fase1_notaria, 3),
+    fase2_cbr: normalizeFaseJsonString(safeRow.fase2_cbr, 3),
+    fase3_sii: normalizeFaseJsonString(safeRow.fase3_sii, 2),
+    fase4_entrega: normalizeFaseJsonString(safeRow.fase4_entrega, 2),
+    created_at: String(safeRow.created_at || nowIso),
+    updated_at: String(safeRow.updated_at || nowIso),
   };
 }
 
@@ -279,6 +312,7 @@ function normalizeLoteRow(row, nowIso) {
     vista_360_url: String(row.vista_360_url || ''),
     notas: String(row.notas || ''),
     fecha_reserva: estado === 'Reservado' ? row.fecha_reserva || row.updated_at || nowIso : null,
+    fecha_venta: estado === 'Vendido' ? row.fecha_venta || row.updated_at || nowIso : row.fecha_venta || null,
     updated_at: String(row.updated_at || nowIso),
   };
 }
@@ -366,14 +400,26 @@ export async function upsertPostventaExpediente(db, proyectoId, body) {
       .bind(proyectoId, numeroLote)
       .first();
 
-    const updateParcelaStmt = db
-      .prepare(
-        `UPDATE parcelas
-         SET estado = 'Vendido', fecha_reserva = NULL, updated_at = ?
-         WHERE CAST(proyecto_id AS TEXT) = CAST(? AS TEXT)
-           AND LOWER(numero_lote) = LOWER(?)`
-      )
-      .bind(nowIso, proyectoId, numeroLote);
+    const parcelaIdRaw = String(body?.parcela_id ?? body?.lote_id ?? '').trim();
+    // Mantener 'Vendido' para respetar CHECK (estado IN ('Disponible', 'Reservado', 'Vendido')) en D1
+    // y compatibilidad visual del mapa (rojo #DC2626), registrando además fecha_venta.
+    const updateParcelaStmt = parcelaIdRaw
+      ? db
+          .prepare(
+            `UPDATE parcelas
+             SET estado = 'Vendido', fecha_venta = ?, fecha_reserva = NULL, updated_at = ?
+             WHERE CAST(proyecto_id AS TEXT) = CAST(? AS TEXT)
+               AND (CAST(id AS TEXT) = CAST(? AS TEXT) OR LOWER(numero_lote) = LOWER(?))`
+          )
+          .bind(nowIso, nowIso, proyectoId, parcelaIdRaw, numeroLote)
+      : db
+          .prepare(
+            `UPDATE parcelas
+             SET estado = 'Vendido', fecha_venta = ?, fecha_reserva = NULL, updated_at = ?
+             WHERE CAST(proyecto_id AS TEXT) = CAST(? AS TEXT)
+               AND LOWER(numero_lote) = LOWER(?)`
+          )
+          .bind(nowIso, nowIso, proyectoId, numeroLote);
 
     const writeExpStmt = existing
       ? db
@@ -447,16 +493,26 @@ export async function upsertPostventaExpediente(db, proyectoId, body) {
       .bind(proyectoId, numeroLote)
       .first();
 
-    const [expedientes, lotes] = await Promise.all([
+    const [expedientes, documentos, lotes] = await Promise.all([
       listPostventaExpedientes(db, proyectoId),
+      listPostventaDocumentos(db, proyectoId),
       listProyectoLotesSafe(db, proyectoId, nowIso),
     ]);
+
+    const normalizedSaved = saved
+      ? normalizeExpedienteRow(saved, proyectoId)
+      : expedientes.find((e) => e.numero_lote.toLowerCase() === numeroLote.toLowerCase()) || null;
+
+    const expDocs = normalizedSaved
+      ? documentos.filter((d) => Number(d.expediente_id) === Number(normalizedSaved.id))
+      : [];
 
     return {
       ok: true,
       proyecto_id: proyectoId,
-      expediente: saved ? normalizeExpedienteRow(saved, proyectoId) : null,
+      expediente: normalizedSaved ? { ...normalizedSaved, documentos: expDocs } : null,
       expedientes,
+      documentos,
       lotes,
     };
   } catch (err) {
@@ -492,22 +548,24 @@ export async function updatePostventaExpediente(db, proyectoId, expIdRaw, body) 
 
     const fase1 =
       body?.fase1_notaria !== undefined
-        ? serializeFaseValue(body.fase1_notaria)
-        : String(existing.fase1_notaria || JSON.stringify([false, false, false]));
+        ? normalizeFaseJsonString(body.fase1_notaria, 3)
+        : normalizeFaseJsonString(existing.fase1_notaria, 3);
     const fase2 =
       body?.fase2_cbr !== undefined
-        ? serializeFaseValue(body.fase2_cbr)
-        : String(existing.fase2_cbr || JSON.stringify([false, false, false]));
+        ? normalizeFaseJsonString(body.fase2_cbr, 3)
+        : normalizeFaseJsonString(existing.fase2_cbr, 3);
     const fase3 =
       body?.fase3_sii !== undefined
-        ? serializeFaseValue(body.fase3_sii)
-        : String(existing.fase3_sii || JSON.stringify([false, false]));
+        ? normalizeFaseJsonString(body.fase3_sii, 2)
+        : normalizeFaseJsonString(existing.fase3_sii, 2);
     const fase4 =
       body?.fase4_entrega !== undefined
-        ? serializeFaseValue(body.fase4_entrega)
-        : String(existing.fase4_entrega || JSON.stringify([false, false]));
+        ? normalizeFaseJsonString(body.fase4_entrega, 2)
+        : normalizeFaseJsonString(existing.fase4_entrega, 2);
 
-    let estadoGlobal = String(existing.estado_global || 'EN_NOTARIA');
+    let estadoGlobal = VALID_ESTADOS_GLOBALES.includes(String(existing.estado_global))
+      ? String(existing.estado_global)
+      : 'EN_NOTARIA';
     if (
       body?.estado_global !== undefined &&
       VALID_ESTADOS_GLOBALES.includes(String(body.estado_global))
@@ -538,10 +596,28 @@ export async function updatePostventaExpediente(db, proyectoId, expIdRaw, body) 
       .bind(existing.id, proyectoId)
       .first();
 
+    const mergedRow = {
+      ...existing,
+      ...(updated && typeof updated === 'object' ? updated : {}),
+      fase1_notaria: fase1,
+      fase2_cbr: fase2,
+      fase3_sii: fase3,
+      fase4_entrega: fase4,
+      estado_global: estadoGlobal,
+      updated_at: nowIso,
+    };
+
+    const normalizedExp = normalizeExpedienteRow(mergedRow, proyectoId);
+    const documentos = await listPostventaDocumentos(db, proyectoId);
+    const expDocs = documentos.filter(
+      (d) => Number(d.expediente_id) === Number(normalizedExp.id)
+    );
+
     return {
       ok: true,
       proyecto_id: proyectoId,
-      expediente: updated ? normalizeExpedienteRow(updated, proyectoId) : null,
+      expediente: { ...normalizedExp, documentos: expDocs },
+      documentos,
     };
   } catch (err) {
     const detail = getSqlErrorDetail(err);

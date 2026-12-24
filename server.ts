@@ -2722,10 +2722,21 @@ async function startServer() {
           : 'EN_NOTARIA';
 
         const nowIso = new Date().toISOString();
+        const parcelaIdRaw = String(body.parcela_id ?? body.lote_id ?? '').trim();
         const lotes = readLotes(proyectoId);
-        const loteIdx = lotes.findIndex((l) => l.numero_lote.toLowerCase() === numeroLote.toLowerCase());
+        const loteIdx = lotes.findIndex(
+          (l) =>
+            (parcelaIdRaw && String((l as any).id ?? '') === parcelaIdRaw) ||
+            l.numero_lote.toLowerCase() === numeroLote.toLowerCase()
+        );
         if (loteIdx !== -1) {
-          lotes[loteIdx] = { ...lotes[loteIdx], estado: 'Vendido', updated_at: nowIso };
+          lotes[loteIdx] = {
+            ...lotes[loteIdx],
+            estado: 'Vendido',
+            fecha_reserva: null,
+            fecha_venta: nowIso,
+            updated_at: nowIso,
+          };
           writeLotes(proyectoId, lotes);
         }
 
@@ -2769,7 +2780,16 @@ async function startServer() {
         }
 
         writeExpedientes(proyectoId, expedientes);
-        res.json({ ok: true, proyecto_id: proyectoId, expediente: record, expedientes, lotes });
+        const documentos = readVentasDocs(proyectoId);
+        const expDocs = documentos.filter((d) => d.expediente_id === record.id);
+        res.json({
+          ok: true,
+          proyecto_id: proyectoId,
+          expediente: { ...record, documentos: expDocs },
+          expedientes,
+          documentos,
+          lotes,
+        });
         return;
       }
 
@@ -2781,11 +2801,27 @@ async function startServer() {
           res.status(404).json({ error: 'Expediente no encontrado.' });
           return;
         }
-        const cur = expedientes[idx];
-        if (body.fase1_notaria !== undefined) cur.fase1_notaria = typeof body.fase1_notaria === 'string' ? body.fase1_notaria : JSON.stringify(body.fase1_notaria);
-        if (body.fase2_cbr !== undefined) cur.fase2_cbr = typeof body.fase2_cbr === 'string' ? body.fase2_cbr : JSON.stringify(body.fase2_cbr);
-        if (body.fase3_sii !== undefined) cur.fase3_sii = typeof body.fase3_sii === 'string' ? body.fase3_sii : JSON.stringify(body.fase3_sii);
-        if (body.fase4_entrega !== undefined) cur.fase4_entrega = typeof body.fase4_entrega === 'string' ? body.fase4_entrega : JSON.stringify(body.fase4_entrega);
+        const cur: VentasExpedienteRecord = { ...expedientes[idx] };
+        const normalizeArr = (raw: unknown, count: number) => {
+          if (Array.isArray(raw)) {
+            return JSON.stringify(Array.from({ length: count }, (_, i) => Boolean(raw[i])));
+          }
+          if (typeof raw === 'string' && raw.trim() !== '') {
+            try {
+              const parsed = JSON.parse(raw);
+              if (Array.isArray(parsed)) {
+                return JSON.stringify(Array.from({ length: count }, (_, i) => Boolean(parsed[i])));
+              }
+            } catch {
+              // ignore
+            }
+          }
+          return JSON.stringify(Array.from({ length: count }, () => false));
+        };
+        if (body.fase1_notaria !== undefined) cur.fase1_notaria = normalizeArr(body.fase1_notaria, 3);
+        if (body.fase2_cbr !== undefined) cur.fase2_cbr = normalizeArr(body.fase2_cbr, 3);
+        if (body.fase3_sii !== undefined) cur.fase3_sii = normalizeArr(body.fase3_sii, 2);
+        if (body.fase4_entrega !== undefined) cur.fase4_entrega = normalizeArr(body.fase4_entrega, 2);
         if (body.estado_global !== undefined) {
           const eg = String(body.estado_global);
           if (['EN_NOTARIA', 'EN_CBR', 'INSCRITA_SII', 'ENTREGADA', 'ARCHIVADA', 'REPARADA'].includes(eg)) {
@@ -2795,7 +2831,14 @@ async function startServer() {
         cur.updated_at = new Date().toISOString();
         expedientes[idx] = cur;
         writeExpedientes(proyectoId, expedientes);
-        res.json({ ok: true, proyecto_id: proyectoId, expediente: cur });
+        const documentos = readVentasDocs(proyectoId);
+        const expDocs = documentos.filter((d) => d.expediente_id === cur.id);
+        res.json({
+          ok: true,
+          proyecto_id: proyectoId,
+          expediente: { ...cur, documentos: expDocs },
+          documentos,
+        });
         return;
       }
 
