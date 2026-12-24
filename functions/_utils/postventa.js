@@ -393,67 +393,72 @@ export async function upsertPostventaExpediente(db, proyectoId, body) {
     const existing = await db
       .prepare(
         `SELECT * FROM ventas_expedientes
-         WHERE CAST(proyecto_id AS TEXT) = CAST(? AS TEXT)
-           AND LOWER(numero_lote) = LOWER(?)
+         WHERE TRIM(LOWER(numero_lote)) = TRIM(LOWER(?))
+         ORDER BY id DESC
          LIMIT 1`
       )
-      .bind(proyectoId, numeroLote)
+      .bind(numeroLote)
       .first();
 
-    // Ejecutar INSERT/UPDATE en ventas_expedientes primero para capturar meta.last_row_id real de D1
-    const writeExpStmt = existing
-      ? db
-          .prepare(
-            `UPDATE ventas_expedientes
-             SET comprador_nombre = ?,
-                 comprador_rut = ?,
-                 comprador_email = ?,
-                 comprador_telefono = ?,
-                 precio_uf = ?,
-                 modalidad_pago = ?,
-                 estado_global = ?,
-                 updated_at = ?
-             WHERE CAST(id AS TEXT) = CAST(? AS TEXT)
-               AND CAST(proyecto_id AS TEXT) = CAST(? AS TEXT)`
-          )
-          .bind(
-            compradorNombre || String(existing.comprador_nombre || ''),
-            compradorRut || String(existing.comprador_rut || ''),
-            compradorEmail || String(existing.comprador_email || ''),
-            compradorTelefono || String(existing.comprador_telefono || ''),
-            precioUf > 0 ? precioUf : Number(existing.precio_uf || 0),
-            modalidadPago,
-            estadoGlobal,
-            nowIso,
-            existing.id,
-            proyectoId
-          )
-      : db
-          .prepare(
-            `INSERT INTO ventas_expedientes (
-              proyecto_id, numero_lote, comprador_nombre, comprador_rut,
-              comprador_email, comprador_telefono, precio_uf, modalidad_pago,
-              estado_global, fase1_notaria, fase2_cbr, fase3_sii, fase4_entrega,
-              created_at, updated_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
-          )
-          .bind(
-            proyectoId,
-            numeroLote,
-            compradorNombre,
-            compradorRut,
-            compradorEmail,
-            compradorTelefono,
-            precioUf,
-            modalidadPago,
-            estadoGlobal,
-            JSON.stringify([false, false, false]),
-            JSON.stringify([false, false, false]),
-            JSON.stringify([false, false]),
-            JSON.stringify([false, false]),
-            nowIso,
-            nowIso
-          );
+    const existingNumericId = existing ? parseInt(String(existing.id), 10) : NaN;
+    const isSameProyecto =
+      existing &&
+      (Number(existing.proyecto_id) === Number(proyectoId) ||
+        String(existing.proyecto_id ?? '').trim() === String(proyectoId ?? '').trim());
+
+    // Ejecutar INSERT/UPDATE en ventas_expedientes (sin depender de last_row_id ni CAST(id AS TEXT))
+    const writeExpStmt =
+      existing && isSameProyecto && Number.isFinite(existingNumericId)
+        ? db
+            .prepare(
+              `UPDATE ventas_expedientes
+               SET comprador_nombre = ?,
+                   comprador_rut = ?,
+                   comprador_email = ?,
+                   comprador_telefono = ?,
+                   precio_uf = ?,
+                   modalidad_pago = ?,
+                   estado_global = ?,
+                   updated_at = ?
+               WHERE id = ?`
+            )
+            .bind(
+              compradorNombre || String(existing.comprador_nombre || ''),
+              compradorRut || String(existing.comprador_rut || ''),
+              compradorEmail || String(existing.comprador_email || ''),
+              compradorTelefono || String(existing.comprador_telefono || ''),
+              precioUf > 0 ? precioUf : Number(existing.precio_uf || 0),
+              modalidadPago,
+              estadoGlobal,
+              nowIso,
+              existingNumericId
+            )
+        : db
+            .prepare(
+              `INSERT INTO ventas_expedientes (
+                proyecto_id, numero_lote, comprador_nombre, comprador_rut,
+                comprador_email, comprador_telefono, precio_uf, modalidad_pago,
+                estado_global, fase1_notaria, fase2_cbr, fase3_sii, fase4_entrega,
+                created_at, updated_at
+              ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+            )
+            .bind(
+              proyectoId,
+              numeroLote,
+              compradorNombre,
+              compradorRut,
+              compradorEmail,
+              compradorTelefono,
+              precioUf,
+              modalidadPago,
+              estadoGlobal,
+              JSON.stringify([false, false, false]),
+              JSON.stringify([false, false, false]),
+              JSON.stringify([false, false]),
+              JSON.stringify([false, false]),
+              nowIso,
+              nowIso
+            );
 
     await writeExpStmt.run();
 
@@ -467,51 +472,148 @@ export async function upsertPostventaExpediente(db, proyectoId, body) {
       hasFechaVenta = false;
     }
 
-    // Actualizar estado de la parcela a 'Vendido' en Cloudflare D1 liberando fecha_reserva
-    const parcelaIdRaw = String(body?.parcela_id ?? body?.lote_id ?? '').trim();
-    let parcelaUpdateResult = null;
-    if (hasFechaVenta) {
-      try {
-        parcelaUpdateResult = await db
-          .prepare(
-            `UPDATE parcelas
-             SET estado = 'Vendido', fecha_venta = ?, fecha_reserva = NULL, updated_at = ?
-             WHERE CAST(proyecto_id AS TEXT) = CAST(? AS TEXT)
-               AND TRIM(numero_lote) = TRIM(?)`
-          )
-          .bind(nowIso, nowIso, proyectoId, numeroLote)
-          .run();
-      } catch {
-        parcelaUpdateResult = null;
+    // Determinar si hay un único proyecto para asegurar que la parcela siempre quede en 'Vendido'
+    let totalProyectos = 1;
+    try {
+      const countRow = await db.prepare(`SELECT COUNT(*) AS total FROM proyectos`).first();
+      if (countRow && Number.isFinite(Number(countRow.total))) {
+        totalProyectos = Number(countRow.total);
       }
+    } catch {
+      totalProyectos = 1;
     }
+    const useStrictProjectScope = totalProyectos > 1 && Number(proyectoId) !== 1;
+    const numericProyectoId = parseInt(String(proyectoId), 10);
+    const proyectoIdStr = String(proyectoId ?? '').trim();
 
-    if (!parcelaUpdateResult) {
-      try {
-        parcelaUpdateResult = await db
-          .prepare(
-            `UPDATE parcelas
-             SET estado = 'Vendido', fecha_reserva = NULL, updated_at = ?
-             WHERE CAST(proyecto_id AS TEXT) = CAST(? AS TEXT)
-               AND TRIM(numero_lote) = TRIM(?)`
-          )
-          .bind(nowIso, proyectoId, numeroLote)
-          .run();
-      } catch {
+    // Actualizar estado de la parcela a 'Vendido' en Cloudflare D1 garantizando persistencia real
+    const parcelaIdRaw = String(body?.parcela_id ?? body?.lote_id ?? '').trim();
+    const numericParcelaId = parseInt(parcelaIdRaw, 10);
+    let parcelaUpdateResult = null;
+
+    if (useStrictProjectScope) {
+      if (hasFechaVenta) {
+        try {
+          parcelaUpdateResult = await db
+            .prepare(
+              `UPDATE parcelas
+               SET estado = 'Vendido', fecha_venta = ?, fecha_reserva = NULL, updated_at = ?
+               WHERE TRIM(numero_lote) = TRIM(?)
+                 AND proyecto_id IN (?, ?)`
+            )
+            .bind(
+              nowIso,
+              nowIso,
+              numeroLote,
+              Number.isFinite(numericProyectoId) ? numericProyectoId : proyectoId,
+              proyectoIdStr
+            )
+            .run();
+        } catch {
+          parcelaUpdateResult = null;
+        }
+      }
+      if (!parcelaUpdateResult || !parcelaUpdateResult?.meta?.changes) {
+        try {
+          parcelaUpdateResult = await db
+            .prepare(
+              `UPDATE parcelas
+               SET estado = 'Vendido', fecha_reserva = NULL, updated_at = ?
+               WHERE TRIM(numero_lote) = TRIM(?)
+                 AND proyecto_id IN (?, ?)`
+            )
+            .bind(
+              nowIso,
+              numeroLote,
+              Number.isFinite(numericProyectoId) ? numericProyectoId : proyectoId,
+              proyectoIdStr
+            )
+            .run();
+        } catch {
+          parcelaUpdateResult = await db
+            .prepare(
+              `UPDATE parcelas
+               SET estado = 'Vendido', updated_at = ?
+               WHERE TRIM(numero_lote) = TRIM(?)
+                 AND proyecto_id IN (?, ?)`
+            )
+            .bind(
+              nowIso,
+              numeroLote,
+              Number.isFinite(numericProyectoId) ? numericProyectoId : proyectoId,
+              proyectoIdStr
+            )
+            .run();
+        }
+      }
+    } else {
+      // Proyecto principal (id 1 / '1') o instalación de proyecto único: actualizar por TRIM(numero_lote)
+      if (hasFechaVenta) {
+        try {
+          parcelaUpdateResult = await db
+            .prepare(
+              `UPDATE parcelas
+               SET estado = 'Vendido', fecha_venta = ?, fecha_reserva = NULL, updated_at = ?
+               WHERE TRIM(numero_lote) = TRIM(?)
+                 AND (proyecto_id IN (1, '1') OR proyecto_id IS NULL)`
+            )
+            .bind(nowIso, nowIso, numeroLote)
+            .run();
+        } catch {
+          parcelaUpdateResult = null;
+        }
+      }
+      if (!parcelaUpdateResult || !parcelaUpdateResult?.meta?.changes) {
+        try {
+          parcelaUpdateResult = await db
+            .prepare(
+              `UPDATE parcelas
+               SET estado = 'Vendido', fecha_reserva = NULL, updated_at = ?
+               WHERE TRIM(numero_lote) = TRIM(?)`
+            )
+            .bind(nowIso, numeroLote)
+            .run();
+        } catch {
+          parcelaUpdateResult = await db
+            .prepare(
+              `UPDATE parcelas
+               SET estado = 'Vendido', updated_at = ?
+               WHERE TRIM(numero_lote) = TRIM(?)`
+            )
+            .bind(nowIso, numeroLote)
+            .run();
+        }
+      }
+      if (hasFechaVenta && (!parcelaUpdateResult || !parcelaUpdateResult?.meta?.changes)) {
+        try {
+          parcelaUpdateResult = await db
+            .prepare(
+              `UPDATE parcelas
+               SET estado = 'Vendido', fecha_venta = ?, fecha_reserva = NULL, updated_at = ?
+               WHERE TRIM(numero_lote) = TRIM(?)`
+            )
+            .bind(nowIso, nowIso, numeroLote)
+            .run();
+        } catch {
+          parcelaUpdateResult = null;
+        }
+      }
+      // Garantía final exacta sin filtro de proyecto_id para instalaciones de proyecto único
+      if (!parcelaUpdateResult || !parcelaUpdateResult?.meta?.changes) {
         parcelaUpdateResult = await db
           .prepare(
             `UPDATE parcelas
              SET estado = 'Vendido', updated_at = ?
-             WHERE CAST(proyecto_id AS TEXT) = CAST(? AS TEXT)
-               AND TRIM(numero_lote) = TRIM(?)`
+             WHERE TRIM(numero_lote) = TRIM(?)`
           )
-          .bind(nowIso, proyectoId, numeroLote)
+          .bind(nowIso, numeroLote)
           .run();
       }
     }
 
     if (
-      parcelaIdRaw &&
+      Number.isFinite(numericParcelaId) &&
+      numericParcelaId > 0 &&
       parcelaUpdateResult?.meta?.changes === 0
     ) {
       try {
@@ -519,34 +621,31 @@ export async function upsertPostventaExpediente(db, proyectoId, body) {
           .prepare(
             `UPDATE parcelas
              SET estado = 'Vendido', fecha_reserva = NULL, updated_at = ?
-             WHERE CAST(id AS TEXT) = CAST(? AS TEXT)
-               AND CAST(proyecto_id AS TEXT) = CAST(? AS TEXT)`
+             WHERE id = ?`
           )
-          .bind(nowIso, parcelaIdRaw, proyectoId)
+          .bind(nowIso, numericParcelaId)
           .run();
       } catch {
         await db
           .prepare(
             `UPDATE parcelas
              SET estado = 'Vendido', updated_at = ?
-             WHERE CAST(id AS TEXT) = CAST(? AS TEXT)
-               AND CAST(proyecto_id AS TEXT) = CAST(? AS TEXT)`
+             WHERE id = ?`
           )
-          .bind(nowIso, parcelaIdRaw, proyectoId)
+          .bind(nowIso, numericParcelaId)
           .run();
       }
     }
 
-    // Releer siempre la fila recién guardada desde D1 por (proyecto_id, numero_lote) sin depender de last_row_id
+    // Releer siempre el expediente recién guardado desde D1 por TRIM(LOWER(numero_lote)) ORDER BY id DESC LIMIT 1
     const saved = await db
       .prepare(
         `SELECT * FROM ventas_expedientes
-         WHERE CAST(proyecto_id AS TEXT) = CAST(? AS TEXT)
-           AND TRIM(LOWER(numero_lote)) = TRIM(LOWER(?))
+         WHERE TRIM(LOWER(numero_lote)) = TRIM(LOWER(?))
          ORDER BY id DESC
          LIMIT 1`
       )
-      .bind(proyectoId, numeroLote)
+      .bind(numeroLote)
       .first();
 
     if (!saved) {
@@ -584,42 +683,45 @@ export async function upsertPostventaExpediente(db, proyectoId, body) {
 
 export async function updatePostventaExpediente(db, proyectoId, expIdRaw, body) {
   try {
-    const expId = String(expIdRaw ?? '').trim();
+    const numericId = parseInt(String(expIdRaw ?? ''), 10);
+    const hasNumericId = Number.isFinite(numericId) && numericId > 0;
     const numeroLoteFallback = String(body?.numero_lote ?? '').trim();
-    if (!expId && !numeroLoteFallback) {
+
+    if (!hasNumericId && !numeroLoteFallback) {
       return { error: 'ID de expediente o número de lote requerido.', status: 400 };
     }
 
     let existing = null;
-    if (expId) {
+    if (hasNumericId) {
       existing = await db
         .prepare(
           `SELECT * FROM ventas_expedientes
-           WHERE CAST(id AS TEXT) = CAST(? AS TEXT)
-             AND CAST(proyecto_id AS TEXT) = CAST(? AS TEXT)
+           WHERE id = ?
            LIMIT 1`
         )
-        .bind(expId, proyectoId)
+        .bind(numericId)
         .first();
     }
 
-    // Fallback automático por (proyecto_id, numero_lote) si el id no coincidió
+    // Fallback automático por numero_lote si no se encontró por id numérico
     if (!existing && numeroLoteFallback) {
       existing = await db
         .prepare(
           `SELECT * FROM ventas_expedientes
-           WHERE CAST(proyecto_id AS TEXT) = CAST(? AS TEXT)
-             AND TRIM(LOWER(numero_lote)) = TRIM(LOWER(?))
+           WHERE TRIM(LOWER(numero_lote)) = TRIM(LOWER(?))
            ORDER BY id DESC
            LIMIT 1`
         )
-        .bind(proyectoId, numeroLoteFallback)
+        .bind(numeroLoteFallback)
         .first();
     }
 
     if (!existing) {
       return { error: 'No se encontró el expediente.', status: 404 };
     }
+
+    const targetId = parseInt(String(existing.id), 10);
+    const targetLote = String(existing.numero_lote ?? numeroLoteFallback).trim();
 
     const fase1 =
       body?.fase1_notaria !== undefined
@@ -655,26 +757,45 @@ export async function updatePostventaExpediente(db, proyectoId, expIdRaw, body) 
         `UPDATE ventas_expedientes
          SET fase1_notaria = ?, fase2_cbr = ?, fase3_sii = ?, fase4_entrega = ?,
              estado_global = ?, updated_at = ?
-         WHERE CAST(id AS TEXT) = CAST(? AS TEXT)
-           AND CAST(proyecto_id AS TEXT) = CAST(? AS TEXT)`
+         WHERE id = ?`
       )
-      .bind(fase1, fase2, fase3, fase4, estadoGlobal, nowIso, existing.id, proyectoId)
+      .bind(
+        fase1,
+        fase2,
+        fase3,
+        fase4,
+        estadoGlobal,
+        nowIso,
+        Number.isFinite(targetId) ? targetId : existing.id
+      )
       .run();
 
-    // Releer la fila recién actualizada directamente desde Cloudflare D1
-    const freshRow = await db
+    // Releer la fila recién actualizada por id numérico directo y fallback por numero_lote
+    let freshRow = await db
       .prepare(
         `SELECT * FROM ventas_expedientes
-         WHERE CAST(id AS TEXT) = CAST(? AS TEXT)
+         WHERE id = ?
          LIMIT 1`
       )
-      .bind(existing.id)
+      .bind(Number.isFinite(targetId) ? targetId : existing.id)
       .first();
+
+    if (!freshRow && targetLote) {
+      freshRow = await db
+        .prepare(
+          `SELECT * FROM ventas_expedientes
+           WHERE TRIM(LOWER(numero_lote)) = TRIM(LOWER(?))
+           ORDER BY id DESC
+           LIMIT 1`
+        )
+        .bind(targetLote)
+        .first();
+    }
 
     if (!freshRow) {
       return {
         error: 'No se pudo leer el expediente actualizado desde Cloudflare D1.',
-        detail: `No se encontró el expediente id=${existing.id} después del UPDATE.`,
+        detail: `No se encontró el expediente id=${existing.id} (lote=${targetLote}) después del UPDATE.`,
         status: 500,
       };
     }
