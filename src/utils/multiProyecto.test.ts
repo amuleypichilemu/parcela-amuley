@@ -385,7 +385,15 @@ test('Consolidated Postventa actions in actualizar.js handle PRAGMA migration, C
   const expedientes: Array<Record<string, unknown>> = [];
   const documentos: Array<Record<string, unknown>> = [];
   const parcelas: Array<Record<string, unknown>> = [
-    { id: 1, proyecto_id: '1', numero_lote: '7', estado: 'Disponible', precio_uf: 720, superficie_m2: 5000 },
+    {
+      id: 1,
+      proyecto_id: '1',
+      numero_lote: '7',
+      estado: 'Reservado',
+      fecha_reserva: '2026-12-20T00:00:00Z',
+      precio_uf: 720,
+      superficie_m2: 5000,
+    },
   ];
   const r2Store = new Map<string, Uint8Array>();
   const alteredCols: string[] = [];
@@ -420,13 +428,13 @@ test('Consolidated Postventa actions in actualizar.js handle PRAGMA migration, C
             return { id: '1', slug: 'amuley', brand_name: 'Amuley', activo: 1 };
           }
           if (/SELECT \* FROM ventas_expedientes[\s\S]*LOWER\(numero_lote\)/i.test(sql)) {
-            return (
-              expedientes.find(
-                (e) =>
-                  String(e.proyecto_id) === String(args[0]) &&
-                  String(e.numero_lote).toLowerCase() === String(args[1]).toLowerCase()
-              ) || null
+            const matches = expedientes.filter(
+              (e) =>
+                String(e.proyecto_id) === String(args[0]) &&
+                String(e.numero_lote).trim().toLowerCase() === String(args[1]).trim().toLowerCase()
             );
+            matches.sort((a, b) => Number(b.id) - Number(a.id));
+            return matches[0] || null;
           }
           if (/SELECT (id|\*) FROM ventas_expedientes[\s\S]*CAST\(id AS TEXT\)/i.test(sql)) {
             if (args.length === 1) {
@@ -544,8 +552,8 @@ test('Consolidated Postventa actions in actualizar.js handle PRAGMA migration, C
             let changes = 0;
             if (/fecha_venta/i.test(sql)) {
               const fechaVenta = args[0];
-              const numArg = args[2];
-              const proyArg = args[3];
+              const proyArg = args[2];
+              const numArg = args[3];
               const target = parcelas.find(
                 (p) =>
                   String(p.proyecto_id) === String(proyArg) &&
@@ -554,11 +562,12 @@ test('Consolidated Postventa actions in actualizar.js handle PRAGMA migration, C
               if (target) {
                 target.estado = 'Vendido';
                 target.fecha_venta = fechaVenta;
+                target.fecha_reserva = null;
                 changes = 1;
               }
             } else {
-              const numOrIdArg = args[1];
-              const proyArg = args[2];
+              const proyArg = /CAST\(id AS TEXT\)/i.test(sql) ? args[2] : args[1];
+              const numOrIdArg = /CAST\(id AS TEXT\)/i.test(sql) ? args[1] : args[2];
               const target = parcelas.find(
                 (p) =>
                   String(p.proyecto_id) === String(proyArg) &&
@@ -568,6 +577,7 @@ test('Consolidated Postventa actions in actualizar.js handle PRAGMA migration, C
               );
               if (target) {
                 target.estado = 'Vendido';
+                if (/fecha_reserva = NULL/i.test(sql)) target.fecha_reserva = null;
                 changes = 1;
               }
             }
@@ -592,7 +602,7 @@ test('Consolidated Postventa actions in actualizar.js handle PRAGMA migration, C
               created_at: args[13],
               updated_at: args[14],
             });
-            return { success: true, meta: { last_row_id: newId, changes: 1 } };
+            return { success: true, meta: { last_row_id: 0, changes: 1 } };
           } else if (/UPDATE ventas_expedientes[\s\S]*fase1_notaria/i.test(sql)) {
             const target = expedientes.find((e) => String(e.id) === String(args[6]));
             if (target) {
@@ -686,8 +696,11 @@ test('Consolidated Postventa actions in actualizar.js handle PRAGMA migration, C
   assert.equal(created.expediente.numero_lote, '7');
   assert.equal(Array.isArray(created.expediente.documentos), true);
   assert.equal(parcelas[0].estado, 'Vendido');
+  assert.equal(parcelas[0].fecha_reserva, null);
   assert.ok(parcelas[0].fecha_venta);
   assert.equal(created.lotes[0].estado, 'Vendido');
+  assert.ok(executedSqls.some((q) => /ORDER BY id DESC[\s\S]*LIMIT 1/i.test(q)));
+  assert.ok(executedSqls.some((q) => /fecha_reserva = NULL/i.test(q)));
   assert.ok(alteredCols.some((q) => /comprador_email/i.test(q)));
   assert.ok(alteredCols.some((q) => /fase4_entrega/i.test(q)));
   assert.ok(alteredCols.some((q) => /fecha_venta/i.test(q)));
@@ -743,6 +756,27 @@ test('Consolidated Postventa actions in actualizar.js handle PRAGMA migration, C
   assert.equal(reloaded.expedientes[0].fase1_notaria, '[true,true,false]');
   assert.equal(reloaded.expedientes[0].fase2_cbr, '[true,false,false]');
   assert.equal(reloaded.expedientes[0].fase3_sii, '[false,true]');
+
+  // 3b) Fallback lookup by (proyecto_id, numero_lote) when id does not match
+  const fallbackUpdRes = await callActualizar({
+    tipo: 'postventa_update',
+    proyecto_id: '1',
+    id: 99999,
+    numero_lote: ' 7 ',
+    fase1_notaria: [true, true, true],
+    fase2_cbr: [true, false, false],
+    fase3_sii: [false, true],
+    fase4_entrega: [false, false],
+    estado_global: 'EN_CBR',
+  });
+  assert.equal(fallbackUpdRes.status, 200);
+  const fallbackUpdated = (await fallbackUpdRes.json()) as {
+    ok: boolean;
+    expediente: { id: number; fase1_notaria: string };
+  };
+  assert.equal(fallbackUpdated.ok, true);
+  assert.equal(fallbackUpdated.expediente.id, 101);
+  assert.equal(fallbackUpdated.expediente.fase1_notaria, '[true,true,true]');
 
   // 4) Upload PDF (no ON CONFLICT)
   const docRes = await callActualizar({

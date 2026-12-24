@@ -23,15 +23,15 @@ interface QuickGuideModalProps {
 const GUIDE_STEPS = [
   {
     number: '01',
-    title: 'Masterplan 2D / 3D Ampliable y Barra Lateral Translúcida',
+    title: 'Masterplan 2D / 3D Ampliable y Portal Multi-Parcelación',
     icon: Mountain,
     badge: 'Cartografía y relieve',
     description:
-      'Explora el loteo al 100% de pantalla con relieve real (DEM), botón “⛶ Ampliar Mapa”, filtros dinámicos en “Elige tu entorno” y barra lateral derecha translúcida (#1, #2...) para saltar a cualquier parcela con encuadre seguro (maxZoom: 17.2).',
+      'Explora cada loteo al 100% de pantalla con relieve real (DEM), botón “⛶ Ampliar Mapa”, filtros dinámicos en “Elige tu entorno” y barra lateral derecha translúcida (#1, #2...) con encuadre seguro (maxZoom: 17.2).',
     highlights: [
       'Alterna con un clic: 🏔️ Vista 3D Relieve ↔ 🗺️ Vista 2D Plano con doble contorno luminoso',
       'Barra lateral de cristal transparente con auto-scroll y estado en color (#22C55E / #EAB308 / #EF4444)',
-      'Filtros dinámicos generados desde el inventario real: lomas, terrazas y bosque nativo',
+      'Selector Multi-Parcelación automático cuando existen 2 o más loteos activos en el portal',
     ],
   },
   {
@@ -49,15 +49,15 @@ const GUIDE_STEPS = [
   },
   {
     number: '03',
-    title: 'Videos YouTube Adaptativos, Tours 360° y Simulador Solar',
+    title: 'Videos YouTube Adaptativos, Estudio Visual Dual IA y Solar',
     icon: Sun,
-    badge: 'Multimedia y solar',
+    badge: 'Multimedia e IA',
     description:
-      'Recorre el predio desde casa con la galería adaptable de Videos Promocionales (YouTube 16:9 y Shorts 9:16), galería de fotos reales/contextuales y la ficha flotante elástica con recorrido 360° y simulador fotovoltaico.',
+      'Recorre el predio desde casa con Videos Promocionales adaptables (YouTube 16:9 y Shorts 9:16), el Estudio Visual Dual (Fotos Reales propias + visualizaciones Workers AI en R2), tour 360° y simulador solar.',
     highlights: [
-      'Sección de Videos Promocionales y Recorridos YouTube con distribución inteligente y privada',
-      'Simulador solar: dimensiona de 2 a 24 paneles de 620W + inversor de 12.000W al Norte',
-      'Cálculo de radiación (kWh/día) verano/invierno y transición elástica entre parcelas',
+      'Videos YouTube 16:9 y Shorts 9:16 con distribución inteligente según la cantidad activa',
+      'Estudio Visual Dual que combina fotografía real de terreno con vistas generadas por Workers AI',
+      'Simulador solar: de 2 a 24 paneles de 620W + inversor de 12.000W al Norte y cálculo kWh/día',
     ],
   },
   {
@@ -88,15 +88,15 @@ const GUIDE_STEPS = [
   },
   {
     number: '06',
-    title: 'Carpeta Legal DL 3.516 (7 Ranuras) y Descarga Verificada',
+    title: 'Carpeta Legal DL 3.516 (7 Ranuras) y Postventa 10 Hitos',
     icon: ShieldCheck,
-    badge: 'Respaldo jurídico',
+    badge: 'Respaldo y escritura',
     description:
-      'Revisa y descarga para tu abogado o notaría los 7 antecedentes oficiales bajo Decreto Ley 3.516 almacenados en línea, con control automático de vigencia (alertas cada 90 días) y registro previo para resguardar trazabilidad.',
+      'Revisa y descarga los 7 antecedentes oficiales bajo Decreto Ley 3.516 con vigencia automática (90 días). Tras la compra, tu expediente se sigue paso a paso por 4 fases y 10 hitos legales con respaldo privado en R2.',
     highlights: [
-      '7 documentos oficiales: Dominio Vigente, Hipotecas/Gravámenes, Plano SAG, Roles SII, TGR y más',
-      'Registro breve (Nombre, Email y WhatsApp) previo a descargar los PDFs verificados',
-      'Compra directa sin comisiones de corretaje con firma en Notaría de Pichilemu o Santiago',
+      '7 documentos DL 3.516: Dominio Vigente, Hipotecas/Gravámenes, Plano SAG, Roles SII, TGR y más',
+      'Seguimiento Postventa: Notaría, Carátula/Inscripción CBR, Aviso SII F2890 y Entrega Material',
+      'Repositorio privado digital en Cloudflare R2 con actas y escrituras resguardadas por expediente',
     ],
   },
 ];

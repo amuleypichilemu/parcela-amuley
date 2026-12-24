@@ -532,7 +532,7 @@ export function ManualOperativoTab({
             <span>
               {generatingTechPdf
                 ? 'Generando Manual Técnico...'
-                : '🔐 Manual Técnico: Levantar Plataforma desde 0 (PDF)'}
+                : '🔐 Descargar Manual Técnico: Levantar Plataforma desde 0 (PDF)'}
             </span>
           </button>
         </section>

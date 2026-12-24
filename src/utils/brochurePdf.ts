@@ -584,6 +584,21 @@ export async function descargarBrochureProyectoPDF({
       desc:
         'Custodia documental de 7 ranuras oficiales en Cloudflare R2 con monitoreo de vigencia de 90 días en certificados CBR y captura previa obligatoria de datos de contacto (Nombre, Email, WhatsApp) antes de la descarga, asegurando trazabilidad por vendedor.',
     },
+    {
+      title: 'Portal Multi-Parcelación (➕ Nueva Parcelación) sobre D1 y R2 Aislados',
+      desc:
+        'Gestión centralizada de múltiples loteos desde una sola plataforma: el botón "➕ Nueva Parcelación" crea proyectos independientes con aislamiento estricto por proyecto_id en Cloudflare D1 y rutas R2 separadas, habilitando selector público automático cuando hay 2 o más proyectos activos.',
+    },
+    {
+      title: 'Videos Promocionales Adaptativos (YouTube 16:9 y Shorts 9:16)',
+      desc:
+        'Galería audiovisual inteligente con incrustación privada (youtube-nocookie.com) y detección automática de Shorts verticales 9:16. Ajusta dinámicamente su distribución según la cantidad de videos activos (0 oculto, 1 protagonista, 2 simétrico, 3 asimétrico y 4+ con galería de miniaturas).',
+    },
+    {
+      title: 'Postventa y Check-in de Escrituración (4 Fases / 10 Hitos + R2 Privado)',
+      desc:
+        'Al marcar una parcela como vendida se abre automáticamente su expediente digital para controlar 10 hitos legales (Notaría, Carátula e Inscripción CBR, Aviso SII F2890 y Entrega Material) con 8 ranuras privadas de respaldos PDF resguardadas en Cloudflare R2.',
+    },
   ];
 
   for (const pillar of techPillars) {

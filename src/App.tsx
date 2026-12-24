@@ -1024,7 +1024,25 @@ export default function App() {
           }}
           onLotesUpdated={(updatedLotes) => {
             if (Array.isArray(updatedLotes) && updatedLotes.length > 0) {
-              setLotes(normalizeLotesList(updatedLotes));
+              const nextLotes = normalizeLotesList(updatedLotes);
+              setLotes(nextLotes);
+              const savedSnapshot = saveOfflineProyectoCache(
+                {
+                  proyecto: {
+                    config,
+                    lotes: nextLotes,
+                    avances,
+                    documentos_legales: documentosLegales,
+                    geojson: geojson ?? { type: 'FeatureCollection', features: [] },
+                  },
+                },
+                undefined,
+                activeProyectoIdRef.current
+              );
+              if (savedSnapshot) {
+                setOfflineLastSavedAt(savedSnapshot.savedAt);
+                setOfflineTilePack(savedSnapshot.tilePack ?? null);
+              }
             }
           }}
           onOpenLogoModal={() => setLogoModalOpen(true)}

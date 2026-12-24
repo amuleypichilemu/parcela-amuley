@@ -235,9 +235,9 @@ export const MANUAL_OPERATIVO_SECTIONS: ManualSectionContent[] = [
   {
     id: 'operacion-comercial-offline-multidominio',
     code: 'h',
-    title: 'Operación Comercial, Modo Terreno Offline PWA, Reservas 72h y Multi-Dominio',
+    title: 'Operación Comercial, Modo Terreno Offline PWA, Reservas 72h y Portal Multi-Parcelación',
     summary:
-      'Herramientas de venta en terreno sin internet, trazabilidad de comisiones, exportación financiera y replicación de proyectos en Cloudflare.',
+      'Herramientas de venta en terreno sin internet, trazabilidad de comisiones, exportación financiera y gestión de múltiples loteos desde una sola instalación D1/R2.',
     blocks: [
       {
         subtitle: 'Modo Terreno Offline (PWA + GPS sin señal móvil)',
@@ -256,10 +256,11 @@ export const MANUAL_OPERATIVO_SECTIONS: ManualSectionContent[] = [
         ],
       },
       {
-        subtitle: 'Arquitectura Multi-Dominio en Cloudflare Pages y D1',
+        subtitle: 'Portal Multi-Parcelación (➕ Nueva Parcelación) y Multi-Dominio',
         bullets: [
-          'Para desplegar nuevos loteos bajo dominios independientes, basta crear una nueva base D1 con database/schema.sql y un bucket R2 exclusivo.',
-          'El mapa MapLibre GL JS ejecuta fitBounds automático sobre los nuevos polígonos y las cotas DEM satelitales se calculan con un solo clic.',
+          'Los usuarios ADMIN pueden crear nuevos loteos al instante desde el selector superior del panel ("➕ Nueva Parcelación"), aislando parcelas, planos GeoJSON, carpeta legal DL 3.516, videos, fotos R2 y expedientes de Postventa por proyecto_id dentro de la misma base D1.',
+          'Cuando existen 2 o más proyectos activos, el portal público habilita automáticamente el selector de parcelaciones y permite asignar un dominio propio opcional por proyecto.',
+          'Para instalaciones completamente independientes bajo otros clientes, también puedes desplegar una nueva base D1 con database/schema.sql y un bucket R2 exclusivo usando el Manual Técnico.',
         ],
       },
     ],
@@ -388,13 +389,13 @@ export async function descargarManualOperativoPDF(config: ProjectConfig): Promis
   doc.setFontSize(10.5);
   doc.setTextColor(82, 82, 91);
   doc.text(
-    'Guía integral: Masterplan 2D/3D ampliable, Modo Terreno Offline, Videos YouTube adaptativos,',
+    'Guía integral: Multi-Parcelación, Masterplan 2D/3D, Modo Terreno Offline, Videos YouTube,',
     105,
     130,
     { align: 'center' }
   );
   doc.text(
-    'CAD (.DXF), DEM satelital, Carpeta Legal R2 (7 ranuras), CMS Total, Estudio Dual IA y D1.',
+    'Estudio Dual IA, Carpeta Legal DL 3.516 (7 ranuras) y Postventa (10 hitos + R2 privado).',
     105,
     136,
     { align: 'center' }
