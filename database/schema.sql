@@ -39,6 +39,7 @@ CREATE TABLE IF NOT EXISTS proyectos (
   brand_name TEXT NOT NULL,
   brand_subtitle TEXT NOT NULL,
   brand_color TEXT NOT NULL DEFAULT '#2D6A4F',
+  logo_url TEXT NOT NULL DEFAULT '',
   whatsapp_number TEXT NOT NULL,
   contact_email TEXT NOT NULL DEFAULT 'amuleypichilemu@gmail.com',
   project_desc TEXT NOT NULL,

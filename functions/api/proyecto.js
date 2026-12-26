@@ -71,6 +71,7 @@ export async function onRequestGet(context) {
         }
       }
       headers.set('etag', obj.httpEtag);
+      headers.set('X-Content-Type-Options', 'nosniff');
       headers.set('Cache-Control', 'public, max-age=300');
       return new Response(obj.body, { headers });
     }

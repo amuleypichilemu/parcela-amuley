@@ -149,6 +149,7 @@ export async function ensureMultiProyectoSchema(db) {
       ['region', `TEXT NOT NULL DEFAULT 'O''Higgins'`],
       ['sector', `TEXT NOT NULL DEFAULT 'Alto Ramírez'`],
       ['activo', `INTEGER NOT NULL DEFAULT 1`],
+      ['logo_url', `TEXT NOT NULL DEFAULT ''`],
       ['contact_email', `TEXT NOT NULL DEFAULT 'amuleypichilemu@gmail.com'`],
       ['project_sector', `TEXT NOT NULL DEFAULT 'Alto Ramírez, Pichilemu'`],
       ['project_location', `TEXT NOT NULL DEFAULT 'Pichilemu, Región de O''Higgins, Chile'`],
@@ -467,6 +468,7 @@ export async function listAllProyectoSummaries(db, { onlyActive = false } = {}) 
     const res = await db
       .prepare(
         `SELECT id, slug, brand_name, brand_subtitle, brand_color,
+                COALESCE(logo_url, '') AS logo_url,
                 COALESCE(dominio_personalizado, '') AS dominio_personalizado,
                 COALESCE(comuna, 'Pichilemu') AS comuna,
                 COALESCE(region, 'O''Higgins') AS region,
@@ -494,6 +496,7 @@ export async function listAllProyectoSummaries(db, { onlyActive = false } = {}) 
           brand_name: String(r.brand_name || 'Parcelas Amuley'),
           brand_subtitle: String(r.brand_subtitle || ''),
           brand_color: String(r.brand_color || '#2D6A4F'),
+          logo_url: String(r.logo_url || ''),
           dominio_personalizado: String(r.dominio_personalizado || ''),
           comuna: String(r.comuna || 'Pichilemu'),
           region: String(r.region || "O'Higgins"),
@@ -625,24 +628,43 @@ export function formatProyectoConfigFromRow(proyectoRow) {
     }
   }
 
+  const resolvedSlug = String(proyectoRow.slug || 'amuley').trim() || 'amuley';
+  const resolvedComuna = String(proyectoRow.comuna ?? 'Pichilemu');
+  const resolvedSector = String(proyectoRow.sector ?? (resolvedSlug === 'amuley' ? 'Alto Ramírez' : ''));
+  const resolvedBrandName = String(proyectoRow.brand_name ?? (resolvedSlug === 'amuley' ? 'Parcelas Amuley' : resolvedSlug));
+  const dynamicDefaultMarquee =
+    resolvedSlug === 'amuley'
+      ? DEFAULT_MARQUEE
+      : `Preventa Exclusiva · ${resolvedBrandName} · Parcelas desde 5.000 m² · Rol Propio Individual${resolvedSector || resolvedComuna ? ` · ${[resolvedSector, resolvedComuna].filter(Boolean).join(', ')}` : ''}`;
+
   return {
     id: normalizeProyectoId(proyectoRow.id, 1),
-    slug: String(proyectoRow.slug || 'amuley').trim() || 'amuley',
+    slug: resolvedSlug,
     dominio_personalizado: String(proyectoRow.dominio_personalizado ?? ''),
-    comuna: String(proyectoRow.comuna ?? 'Pichilemu'),
+    comuna: resolvedComuna,
     region: String(proyectoRow.region ?? "O'Higgins"),
-    sector: String(proyectoRow.sector ?? 'Alto Ramírez'),
+    sector: resolvedSector,
     activo: proyectoRow.activo === undefined ? true : Number(proyectoRow.activo) === 1,
-    brand_name: String(proyectoRow.brand_name ?? 'Parcelas Amuley'),
-    brand_subtitle: String(proyectoRow.brand_subtitle ?? 'Alto Ramírez, Pichilemu · Rol Propio'),
+    brand_name: resolvedBrandName,
+    brand_subtitle: String(
+      proyectoRow.brand_subtitle ??
+        (resolvedSlug === 'amuley'
+          ? 'Alto Ramírez, Pichilemu · Rol Propio'
+          : `${[resolvedSector, resolvedComuna].filter(Boolean).join(', ')} · Rol Propio`)
+    ),
     brand_color: String(proyectoRow.brand_color ?? '#2D6A4F'),
+    logo_url: String(proyectoRow.logo_url ?? ''),
     whatsapp_number: String(proyectoRow.whatsapp_number ?? '56987654321'),
+    contact_email: String(
+      proyectoRow.contact_email ??
+        (resolvedSlug === 'amuley' ? 'amuleypichilemu@gmail.com' : `contacto@${resolvedSlug}.cl`)
+    ),
     project_desc: String(proyectoRow.project_desc ?? ''),
     project_legal: String(proyectoRow.project_legal ?? ''),
     marquee_text:
       typeof proyectoRow.marquee_text === 'string' && proyectoRow.marquee_text.trim()
         ? proyectoRow.marquee_text
-        : DEFAULT_MARQUEE,
+        : dynamicDefaultMarquee,
     hero_image_url:
       typeof proyectoRow.hero_image_url === 'string' && proyectoRow.hero_image_url.trim()
         ? proyectoRow.hero_image_url

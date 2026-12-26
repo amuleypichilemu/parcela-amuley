@@ -637,6 +637,28 @@ export async function onRequestPost(context) {
       return jsonResponse({ error: 'URL de fotografía de conectividad inválida.' }, 400);
     }
 
+    const rawLogoUrl =
+      body?.logo_url !== undefined
+        ? String(body.logo_url || '').trim().slice(0, 400)
+        : String(current.logo_url || '');
+    if (rawLogoUrl && !isSafeImageUrl(rawLogoUrl)) {
+      return jsonResponse({ error: 'URL de logo personalizado inválida.' }, 400);
+    }
+    const contactEmail =
+      typeof body?.contact_email === 'string'
+        ? body.contact_email.trim().slice(0, 120)
+        : String(current.contact_email || '');
+    const activoFlag =
+      body?.activo !== undefined
+        ? body.activo === true || body.activo === 1 || body.activo === '1' || body.activo === 'true'
+          ? 1
+          : 0
+        : current.activo === undefined || current.activo === null
+        ? 1
+        : Number(current.activo) === 1
+        ? 1
+        : 0;
+
     const comuna =
       typeof body?.comuna === 'string' && body.comuna.trim()
         ? body.comuna.trim().slice(0, 80)
@@ -648,7 +670,7 @@ export async function onRequestPost(context) {
     const sector =
       typeof body?.sector === 'string' && body.sector.trim()
         ? body.sector.trim().slice(0, 80)
-        : String(current.sector || 'Alto Ramírez');
+        : String(current.sector || '');
 
     let dominioPersonalizado = String(current.dominio_personalizado || '');
     if (body?.dominio_personalizado !== undefined) {
@@ -793,7 +815,8 @@ export async function onRequestPost(context) {
 
     await env.DB.prepare(
       `UPDATE proyectos
-       SET brand_name = ?, brand_subtitle = ?, brand_color = ?, whatsapp_number = ?,
+       SET brand_name = ?, brand_subtitle = ?, brand_color = ?, logo_url = ?, whatsapp_number = ?,
+           contact_email = ?, activo = ?,
            project_desc = ?, project_legal = ?, marquee_text = ?, hero_image_url = ?,
            conectividad_image_url = ?, dominio_personalizado = ?, comuna = ?, region = ?, sector = ?,
            cost_escritura = ?, cost_agua = ?, cost_fosa = ?, cost_cerco = ?,
@@ -807,13 +830,16 @@ export async function onRequestPost(context) {
         brandName,
         brandSubtitle,
         brandColor,
+        rawLogoUrl,
         whatsappNumber,
+        contactEmail,
+        activoFlag,
         projectDesc,
         projectLegal,
         marqueeText,
         rawHeroImage,
         rawConectividadImage,
-        dominioPersonalizado,
+        dominioPersonalizado ? dominioPersonalizado : null,
         comuna,
         region,
         sector,
@@ -842,6 +868,56 @@ export async function onRequestPost(context) {
       ok: true,
       proyecto_id: proyectoId,
       config: formatProyectoConfigFromRow(updatedRow || current),
+    });
+  }
+
+  if (tipo === 'proyecto_upload_logo') {
+    const contentType = String(body?.contentType || 'image/png').trim().toLowerCase();
+    const base64Data = String(body?.base64Data || '').trim();
+
+    if (!['image/png', 'image/jpeg', 'image/webp'].includes(contentType)) {
+      return jsonResponse(
+        { error: 'Formato de logo no soportado. Usa PNG (ideal con transparencia), JPG o WebP.' },
+        400
+      );
+    }
+    if (!base64Data || base64Data.length > 6_000_000) {
+      return jsonResponse({ error: 'Logo vacío o demasiado pesado (máximo 4 MB).' }, 400);
+    }
+    if (!env.MEDIA_BUCKET) {
+      return jsonResponse({ error: 'Binding MEDIA_BUCKET R2 no configurado.' }, 503);
+    }
+
+    const binary = atob(base64Data);
+    const bytes = new Uint8Array(binary.length);
+    for (let i = 0; i < binary.length; i++) {
+      bytes[i] = binary.charCodeAt(i);
+    }
+
+    const key = `proyectos/${proyectoId}/logo`;
+    await env.MEDIA_BUCKET.put(key, bytes, {
+      httpMetadata: { contentType },
+    });
+
+    const logoUrl = `/api/proyecto?media=${encodeURIComponent(key)}&v=${Date.now()}`;
+    await env.DB.prepare(
+      `UPDATE proyectos SET logo_url = ?, updated_at = ? WHERE CAST(id AS TEXT) = CAST(? AS TEXT)`
+    )
+      .bind(logoUrl, now, proyectoId)
+      .run();
+
+    const updatedRow = await env.DB.prepare(
+      `SELECT * FROM proyectos WHERE CAST(id AS TEXT) = CAST(? AS TEXT) LIMIT 1`
+    )
+      .bind(proyectoId)
+      .first();
+
+    return jsonResponse({
+      ok: true,
+      proyecto_id: proyectoId,
+      r2_key: key,
+      logo_url: logoUrl,
+      config: updatedRow ? formatProyectoConfigFromRow(updatedRow) : undefined,
     });
   }
 

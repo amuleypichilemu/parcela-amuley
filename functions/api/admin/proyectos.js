@@ -222,3 +222,120 @@ export async function onRequestPost(context) {
     );
   }
 }
+
+export async function onRequestDelete(context) {
+  const { request, env, data } = context;
+
+  if (!data?.user) {
+    return jsonResponse({ error: 'Sesión administrativa requerida.' }, 401);
+  }
+
+  const userRole = String(data.user.rol || '').trim().toLowerCase();
+  if (userRole !== 'admin') {
+    return jsonResponse(
+      { error: 'Solo los usuarios con rol ADMIN pueden eliminar parcelaciones.' },
+      403
+    );
+  }
+
+  if (!env.DB) {
+    return jsonResponse({ error: 'Binding DB de Cloudflare D1 no configurado.' }, 503);
+  }
+
+  await ensureMultiProyectoSchema(env.DB);
+
+  const url = new URL(request.url);
+  let targetId = String(url.searchParams.get('id') || '').trim();
+  if (!targetId) {
+    try {
+      const body = await request.json();
+      targetId = String(body?.id ?? body?.proyecto_id ?? '').trim();
+    } catch {
+      targetId = '';
+    }
+  }
+
+  if (!targetId) {
+    return jsonResponse({ error: 'Debes indicar el ID de la parcelación a eliminar.' }, 400);
+  }
+
+  if (targetId === '1') {
+    return jsonResponse(
+      { error: 'La parcelación principal (ID 1) no puede ser eliminada.' },
+      400
+    );
+  }
+
+  const existing = await env.DB.prepare(
+    `SELECT * FROM proyectos WHERE CAST(id AS TEXT) = CAST(? AS TEXT) LIMIT 1`
+  )
+    .bind(targetId)
+    .first();
+
+  if (!existing) {
+    return jsonResponse({ error: 'Parcelación no encontrada en D1.' }, 404);
+  }
+
+  const canonicalId = String(existing.id);
+  if (canonicalId === '1') {
+    return jsonResponse(
+      { error: 'La parcelación principal (ID 1) no puede ser eliminada.' },
+      400
+    );
+  }
+
+  try {
+    const childTables = [
+      'ventas_documentos',
+      'ventas_expedientes',
+      'documentos_legales',
+      'avances_obra',
+      'leads',
+      'parcelas',
+    ];
+    for (const table of childTables) {
+      try {
+        await env.DB.prepare(`DELETE FROM ${table} WHERE CAST(proyecto_id AS TEXT) = CAST(? AS TEXT)`)
+          .bind(canonicalId)
+          .run();
+      } catch {
+        // Ignorar si una tabla opcional no existe aún en la base de datos
+      }
+    }
+
+    await env.DB.prepare(`DELETE FROM proyectos WHERE CAST(id AS TEXT) = CAST(? AS TEXT)`)
+      .bind(canonicalId)
+      .run();
+
+    // Limpieza opcional en R2 bajo el prefijo proyectos/{id}/
+    if (env.MEDIA_BUCKET && typeof env.MEDIA_BUCKET.list === 'function') {
+      try {
+        const prefix = `proyectos/${canonicalId}/`;
+        let cursor = undefined;
+        do {
+          const listed = await env.MEDIA_BUCKET.list(cursor ? { prefix, cursor } : { prefix });
+          const keys = (listed?.objects || []).map((obj) => obj.key).filter(Boolean);
+          if (keys.length > 0 && typeof env.MEDIA_BUCKET.delete === 'function') {
+            await env.MEDIA_BUCKET.delete(keys);
+          }
+          cursor = listed?.truncated ? listed.cursor : undefined;
+        } while (cursor);
+      } catch {
+        // Continuar aunque no se puedan purgar archivos de R2
+      }
+    }
+
+    const proyectos = await listAllProyectoSummaries(env.DB, { onlyActive: false });
+    return jsonResponse({
+      ok: true,
+      deleted_id: canonicalId,
+      proyectos,
+    });
+  } catch (err) {
+    return jsonResponse(
+      { error: err?.message || 'Error al eliminar la parcelación en Cloudflare D1.' },
+      500
+    );
+  }
+}
+
