@@ -39,15 +39,56 @@ export function HeroSection({
   const activeUf = ufRate > 0 ? ufRate : 38500;
   const minClp = Math.round(minUf * activeUf);
 
+  const locationParts = [
+    config.comuna?.trim(),
+    config.sector?.trim() ? `Sector ${config.sector.trim()}` : '',
+    'Chile',
+  ].filter(Boolean);
+  const dynamicLocationBadge =
+    config.contenido_web?.hero?.badge?.trim() ||
+    (locationParts.length > 1 ? locationParts.join(' · ') : 'Chile');
+  const dynamicSubtitleLocation =
+    [config.sector?.trim(), config.comuna?.trim()].filter(Boolean).join(' · ') || 'Entorno natural';
+  const dynamicRegionText = config.region?.trim() ? ` en la Región de ${config.region.trim()}` : '';
+
+  const customHitos = Array.isArray(config.contenido_web?.hero?.hitos)
+    ? config.contenido_web.hero.hitos.filter((h) => h && (h.label?.trim() || h.value?.trim()))
+    : [];
+
+  const defaultHitos = [
+    {
+      label: 'Desde',
+      value: formatUF(minUf),
+      detail: `≈ ${formatCLP(minClp)} · ${availableWithPrice.length > 0 ? 'Disponible' : 'Referencial'}`,
+    },
+    {
+      label: 'Superficie',
+      value: '5.000 m² promedio',
+      detail: 'Amplias superficies delimitadas',
+    },
+    {
+      label: 'Situación Legal',
+      value: 'Rol Propio SII',
+      detail: 'Listas para escriturar',
+    },
+    {
+      label: 'Entorno',
+      value: 'Naturaleza y Plusvalía',
+      detail: dynamicSubtitleLocation,
+    },
+  ];
+
+  const heroHitos = customHitos.length > 0 ? customHitos.slice(0, 4) : defaultHitos;
+
   return (
     <section
-      aria-label="Portada del proyecto"
+      aria-label={`Portada de ${config.brand_name}`}
       className="relative min-h-[600px] lg:min-h-[calc(100vh-96px)] flex flex-col justify-between overflow-hidden bg-[#14281D] text-white border-b border-zinc-200"
     >
       {!imgError ? (
         <img
           src={heroImageUrl}
-          alt="Vista aérea de bosque nativo y lomas costeras en Alto Ramírez, Pichilemu"
+          alt={`Vista aérea y entorno de ${config.brand_name}${config.comuna ? `, ${config.comuna}` : ''}`}
           referrerPolicy="no-referrer"
           onError={() => setImgError(true)}
           className="absolute inset-0 w-full h-full object-cover object-center"
@@ -75,13 +116,17 @@ export function HeroSection({
       <div className="relative z-10 flex-1 flex items-center">
         <div className="max-w-5xl mx-auto px-6 py-16 sm:py-20 w-full text-center flex flex-col items-center gap-6">
           <p className="text-xs sm:text-sm font-medium tracking-wide text-emerald-200">
-            {config.contenido_web?.hero?.badge || 'Pichilemu · Sector Alto Ramírez · Chile'}
+            {dynamicLocationBadge}
           </p>
 
           <div className="flex flex-col items-center gap-4">
             <AmuleyLogo
-              className="w-16 h-16 sm:w-20 sm:h-20 drop-shadow-lg shrink-0"
+              className="w-16 h-16 sm:w-20 sm:h-20 drop-shadow-lg shrink-0 text-xl sm:text-2xl"
               alt={config.brand_name}
+              logoUrl={config.logo_url}
+              brandName={config.brand_name}
+              slug={config.slug}
+              brandColor={config.brand_color}
             />
             <h1 className="font-display font-bold tracking-tight text-white text-balance text-[clamp(2.25rem,4.5vw,3.85rem)] leading-[1.08] max-w-3xl">
               {config.contenido_web?.hero?.title || config.brand_name}
@@ -90,7 +135,7 @@ export function HeroSection({
 
           <p className="max-w-2xl text-base sm:text-lg text-white/90 leading-relaxed">
             {config.contenido_web?.hero?.description ||
-              `${config.brand_subtitle} · Parcelas desde 5.000 m² rodeadas de bosque nativo y lomas costeras con vista abierta, acceso estabilizado y factibilidad real para tu proyecto en la costa de O’Higgins.`}
+              `${config.brand_subtitle} · Parcelas desde 5.000 m² con entorno natural privilegiado, acceso estabilizado y factibilidad real para tu proyecto${dynamicRegionText}.`}
           </p>
 
           <div className="flex flex-wrap items-center justify-center gap-3.5 pt-2">
@@ -115,39 +160,27 @@ export function HeroSection({
 
       <div className="relative z-10 border-t border-white/15 bg-black/55 backdrop-blur-md">
         <div className="max-w-6xl mx-auto px-6 grid grid-cols-2 lg:grid-cols-4 divide-y sm:divide-y-0 lg:divide-x divide-white/15">
-          <div className="py-4 px-3 sm:px-5">
-            <p className="text-xs text-white/70">Desde</p>
-            <p className="font-display text-lg sm:text-xl font-bold font-mono-nums text-white mt-0.5">
-              {formatUF(minUf)}
-            </p>
-            <p className="text-[11px] font-mono-nums text-emerald-200/90 mt-0.5">
-              ≈ {formatCLP(minClp)} · {availableWithPrice.length > 0 ? 'Disponible' : 'Referencial'}
-            </p>
-          </div>
-
-          <div className="py-4 px-3 sm:px-5">
-            <p className="text-xs text-white/70">Superficie</p>
-            <p className="font-display text-lg sm:text-xl font-bold font-mono-nums text-white mt-0.5">
-              5.000 m² promedio
-            </p>
-            <p className="text-[11px] text-white/75 mt-0.5">Lomas suaves y terrazas amplias</p>
-          </div>
-
-          <div className="py-4 px-3 sm:px-5">
-            <p className="text-xs text-white/70">Situación Legal</p>
-            <p className="font-display text-lg sm:text-xl font-bold text-white mt-0.5">
-              Rol Propio SII
-            </p>
-            <p className="text-[11px] text-white/75 mt-0.5">Listas para escriturar</p>
-          </div>
-
-          <div className="py-4 px-3 sm:px-5">
-            <p className="text-xs text-white/70">Entorno</p>
-            <p className="font-display text-lg sm:text-xl font-bold text-white mt-0.5">
-              Bosque Nativo
-            </p>
-            <p className="text-[11px] text-white/75 mt-0.5">Lomas costeras · Pichilemu</p>
-          </div>
+          {heroHitos.map((hito, idx) => (
+            <div key={`${hito.label}-${idx}`} className="py-4 px-3 sm:px-5">
+              <p className="text-xs text-white/70">{hito.label}</p>
+              <p
+                className={`font-display text-lg sm:text-xl font-bold text-white mt-0.5 ${
+                  idx === 0 || idx === 1 ? 'font-mono-nums' : ''
+                }`}
+              >
+                {hito.value}
+              </p>
+              {hito.detail && (
+                <p
+                  className={`text-[11px] mt-0.5 ${
+                    idx === 0 ? 'font-mono-nums text-emerald-200/90' : 'text-white/75'
+                  }`}
+                >
+                  {hito.detail}
+                </p>
+              )}
+            </div>
+          ))}
         </div>
       </div>
     </section>

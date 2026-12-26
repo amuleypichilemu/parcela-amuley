@@ -738,6 +738,8 @@ export default function App() {
               region: savedCfg.region ?? p.region,
               sector: savedCfg.sector ?? p.sector,
               dominio_personalizado: savedCfg.dominio_personalizado ?? p.dominio_personalizado,
+              activo: savedCfg.activo ?? p.activo,
+              logo_url: savedCfg.logo_url ?? p.logo_url,
             }
           : p
       )
@@ -999,6 +1001,17 @@ export default function App() {
             setFitTrigger((c) => c + 1);
             document.title = `${newProyecto.brand_name} | Plano Interactivo`;
           }}
+          onProjectDeleted={(deletedId, updatedList) => {
+            setAvailableProyectos(updatedList);
+            if (String(activeProyectoId) === String(deletedId)) {
+              const fallbackProj = updatedList.find((p) => p.id === 1) ?? updatedList[0];
+              if (fallbackProj) {
+                void handleSwitchProyecto(fallbackProj.slug || String(fallbackProj.id), {
+                  syncUrl: true,
+                });
+              }
+            }
+          }}
           onSaveLote={handleSaveLote}
           onBatchUpdateLotes={handleBatchUpdateLotes}
           onSaveConfig={handleSaveConfig}
@@ -1067,8 +1080,12 @@ export default function App() {
               className="inline-flex items-center justify-center shrink-0 select-none cursor-default"
             >
               <AmuleyLogo
-                className="w-[30px] h-[30px] sm:w-[38px] sm:h-[38px] shrink-0"
+                className="w-[30px] h-[30px] sm:w-[38px] sm:h-[38px] shrink-0 text-xs sm:text-sm"
                 alt={config.brand_name}
+                logoUrl={config.logo_url}
+                brandName={config.brand_name}
+                slug={config.slug}
+                brandColor={config.brand_color}
               />
             </span>
             <a
@@ -1495,10 +1512,14 @@ export default function App() {
         />
 
         {/* 2. Bitácora Visual "Avance de Obra y Urbanización" */}
-        <AvancesObraSection avances={avances} />
+        <AvancesObraSection avances={avances} config={config} />
 
         {/* Videos Promocionales y Recorridos (YouTube) - 100% condicional */}
-        <VideosSection videos={config.videos_promocionales} brandName={config.brand_name} />
+        <VideosSection
+          videos={config.videos_promocionales}
+          brandName={config.brand_name}
+          comuna={config.comuna}
+        />
 
         {/* 3. Bloque de Confianza y Formas de Pago ("Compra con tranquilidad") */}
         <ConfianzaPagoSection config={config} onScheduleVisit={() => scrollToSection('visita')} />
@@ -1526,10 +1547,24 @@ export default function App() {
       <footer className="border-t border-stone-200/70 bg-white py-12">
         <div className="max-w-7xl mx-auto px-6 flex flex-col sm:flex-row items-center justify-between gap-4 text-xs text-stone-500">
           <div className="inline-flex items-center gap-2.5">
-            <AmuleyLogo className="w-8 h-8 shrink-0" alt={config.brand_name} />
-            <p>
-              {config.brand_name} · {config.brand_subtitle}
-            </p>
+            <AmuleyLogo
+              className="w-8 h-8 shrink-0 text-xs"
+              alt={config.brand_name}
+              logoUrl={config.logo_url}
+              brandName={config.brand_name}
+              slug={config.slug}
+              brandColor={config.brand_color}
+            />
+            <div>
+              <p className="font-medium text-stone-700">
+                © {new Date().getFullYear()} {config.brand_name}. Todos los derechos reservados.
+              </p>
+              <p className="text-[11px] text-stone-500">
+                {[config.comuna?.trim(), config.sector?.trim() ? `Sector ${config.sector.trim()}` : '', 'Chile']
+                  .filter(Boolean)
+                  .join(' · ') || config.brand_subtitle}
+              </p>
+            </div>
           </div>
           <div className="flex flex-wrap items-center gap-6">
             <a href="#plano" className="hover:text-stone-900 transition-colors">
@@ -1541,30 +1576,32 @@ export default function App() {
             <a href="#confianza" className="hover:text-stone-900 transition-colors">
               Formas de Pago
             </a>
-            <span className="inline-flex items-center gap-2 text-stone-500">
-              <button
-                type="button"
-                onClick={() => setLogoModalOpen(true)}
-                className="hover:text-stone-900 underline-offset-4 hover:underline cursor-pointer"
-              >
-                Logo:
-              </button>
-              <button
-                type="button"
-                onClick={() => void downloadAmuleySvg()}
-                className="font-medium text-stone-700 hover:text-stone-900 hover:underline cursor-pointer"
-              >
-                SVG
-              </button>
-              <span aria-hidden="true">·</span>
-              <button
-                type="button"
-                onClick={downloadAmuleyEps}
-                className="font-medium text-stone-700 hover:text-stone-900 hover:underline cursor-pointer"
-              >
-                EPS
-              </button>
-            </span>
+            {(config.slug || 'amuley').toLowerCase() === 'amuley' && !config.logo_url && (
+              <span className="inline-flex items-center gap-2 text-stone-500">
+                <button
+                  type="button"
+                  onClick={() => setLogoModalOpen(true)}
+                  className="hover:text-stone-900 underline-offset-4 hover:underline cursor-pointer"
+                >
+                  Logo:
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void downloadAmuleySvg()}
+                  className="font-medium text-stone-700 hover:text-stone-900 hover:underline cursor-pointer"
+                >
+                  SVG
+                </button>
+                <span aria-hidden="true">·</span>
+                <button
+                  type="button"
+                  onClick={downloadAmuleyEps}
+                  className="font-medium text-stone-700 hover:text-stone-900 hover:underline cursor-pointer"
+                >
+                  EPS
+                </button>
+              </span>
+            )}
           </div>
         </div>
       </footer>

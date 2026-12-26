@@ -3,7 +3,7 @@ interface TopMarqueeStripProps {
 }
 
 const DEFAULT_MARQUEE_TEXT =
-  'Preventa Exclusiva · Parcelas desde 5.000 m² · Rol Propio Individual · Alto Ramírez, Pichilemu';
+  'Preventa Exclusiva · Parcelas desde 5.000 m² · Rol Propio Individual · Listas para Escriturar';
 
 const REPETITIONS_PER_TRACK = [0, 1, 2, 3, 4, 5] as const;
 

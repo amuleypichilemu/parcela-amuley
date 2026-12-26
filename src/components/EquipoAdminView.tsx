@@ -48,6 +48,7 @@ import type {
   ProjectConfig,
   ProjectSummary,
   PuntoInteresRecord,
+  WebContentHeroHito,
 } from '../types/parcela';
 import { canCreateProjectsForRole } from '../utils/multiProyecto';
 import { exportInventarioExcelCsv } from '../utils/csvExport';
@@ -130,6 +131,7 @@ interface EquipoAdminViewProps {
   proyectos?: ProjectSummary[];
   onSelectProyecto?: (slugOrId: string) => void;
   onProjectCreated?: (newProyecto: ProjectConfig, updatedList: ProjectSummary[]) => void;
+  onProjectDeleted?: (deletedId: string, updatedList: ProjectSummary[]) => void;
   onLotesUpdated?: (updatedLotes: LoteRecord[]) => void;
 }
 
@@ -163,6 +165,7 @@ export function EquipoAdminView({
   proyectos,
   onSelectProyecto,
   onProjectCreated,
+  onProjectDeleted,
   onLotesUpdated,
 }: EquipoAdminViewProps) {
   const [checkingAuth, setCheckingAuth] = useState(true);
@@ -624,10 +627,54 @@ export function EquipoAdminView({
   const [demStatusIsError, setDemStatusIsError] = useState(false);
   const [savingConfig, setSavingConfig] = useState(false);
   const [configMsg, setConfigMsg] = useState<string | null>(null);
+  const [projectActivo, setProjectActivo] = useState<boolean>(config.activo !== false);
+  const [togglingActivo, setTogglingActivo] = useState(false);
+  const [logoUrl, setLogoUrl] = useState<string>(config.logo_url || '');
+  const logoFileInputRef = useRef<HTMLInputElement | null>(null);
+  const [uploadingLogo, setUploadingLogo] = useState(false);
+  const [logoUploadMsg, setLogoUploadMsg] = useState<string | null>(null);
+  const [logoUploadErr, setLogoUploadErr] = useState<string | null>(null);
+  const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
+  const [deletingProyecto, setDeletingProyecto] = useState(false);
+  const [deleteProyectoErr, setDeleteProyectoErr] = useState<string | null>(null);
+  const prevConfigIdRef = useRef<number | undefined>(config.id);
+
+  const buildDefaultLocationBadge = (cfg: ProjectConfig) => {
+    const parts = [
+      cfg.comuna?.trim(),
+      cfg.sector?.trim() ? `Sector ${cfg.sector.trim()}` : '',
+      'Chile',
+    ].filter(Boolean);
+    return parts.length > 1 ? parts.join(' · ') : 'Chile';
+  };
+
+  const buildDefaultMarquee = (cfg: ProjectConfig) => {
+    const loc = [cfg.sector?.trim(), cfg.comuna?.trim()].filter(Boolean).join(', ');
+    return `Preventa Exclusiva · ${cfg.brand_name} · Parcelas desde 5.000 m² · Rol Propio Individual${loc ? ` · ${loc}` : ''}`;
+  };
+
+  const buildDefaultContactEmail = (cfg: ProjectConfig) => {
+    if (cfg.contact_email?.trim()) return cfg.contact_email.trim();
+    const s = (cfg.slug || '').trim().toLowerCase();
+    return s && s !== 'amuley' ? `contacto@${s}.cl` : 'amuleypichilemu@gmail.com';
+  };
+
+  const buildDefaultHeroHitos = (cfg: ProjectConfig): WebContentHeroHito[] => {
+    const loc = [cfg.sector?.trim(), cfg.comuna?.trim()].filter(Boolean).join(' · ') || 'Entorno natural';
+    if (Array.isArray(cfg.contenido_web?.hero?.hitos) && cfg.contenido_web.hero.hitos.length > 0) {
+      return cfg.contenido_web.hero.hitos.slice(0, 4);
+    }
+    return [
+      { label: 'Desde', value: 'Consultar', detail: 'Precios actualizados en UF' },
+      { label: 'Superficie', value: '5.000 m² promedio', detail: 'Amplias superficies delimitadas' },
+      { label: 'Situación Legal', value: 'Rol Propio SII', detail: 'Listas para escriturar' },
+      { label: 'Entorno', value: 'Naturaleza y Plusvalía', detail: loc },
+    ];
+  };
 
   // Website Content Editor State
   const [webHeroBadge, setWebHeroBadge] = useState(
-    config.contenido_web?.hero?.badge || 'Pichilemu · Sector Alto Ramírez · Chile'
+    config.contenido_web?.hero?.badge || buildDefaultLocationBadge(config)
   );
   const [webHeroTitle, setWebHeroTitle] = useState(
     config.contenido_web?.hero?.title || config.brand_name
@@ -638,19 +685,21 @@ export function EquipoAdminView({
   const [webHeroDesc, setWebHeroDesc] = useState(
     config.contenido_web?.hero?.description || ''
   );
+  const [webHeroHitos, setWebHeroHitos] = useState<WebContentHeroHito[]>(() =>
+    buildDefaultHeroHitos(config)
+  );
   const [webHeroImgUrl, setWebHeroImgUrl] = useState(
     config.hero_image_url || '/src/assets/images/hero_pichilemu_coast_1797440650210.jpg'
   );
   const [webMarqueeText, setWebMarqueeText] = useState(
-    config.marquee_text ||
-      'Preventa Exclusiva · Parcelas desde 5.000 m² · Rol Propio Individual · Alto Ramírez, Pichilemu'
+    config.marquee_text || buildDefaultMarquee(config)
   );
 
   const [webConectTag, setWebConectTag] = useState(
-    config.contenido_web?.conectividad?.tag || 'Conectividad y entorno · Sector Alto Ramírez, Pichilemu'
+    config.contenido_web?.conectividad?.tag || `Conectividad y entorno · ${buildDefaultLocationBadge(config)}`
   );
   const [webConectTitle, setWebConectTitle] = useState(
-    config.contenido_web?.conectividad?.title || 'Lomas costeras consolidadas a minutos de la costa'
+    config.contenido_web?.conectividad?.title || 'Entorno consolidado con excelente conectividad'
   );
   const [webConectDesc, setWebConectDesc] = useState(
     config.contenido_web?.conectividad?.description || ''
@@ -681,7 +730,7 @@ export function EquipoAdminView({
     config.contenido_web?.contacto?.descripcion || ''
   );
   const [webContactoEmail, setWebContactoEmail] = useState(
-    config.contenido_web?.contacto?.email || 'amuleypichilemu@gmail.com'
+    config.contenido_web?.contacto?.email || buildDefaultContactEmail(config)
   );
   const [webContactoPie, setWebContactoPie] = useState(
     config.contenido_web?.contacto?.pie_legal || 'Rol propio individual, listas para escriturar.'
@@ -709,6 +758,7 @@ export function EquipoAdminView({
         hero_image_url: webHeroImgUrl,
         conectividad_image_url: webConectImgUrl,
         whatsapp_number: webWhatsappNum,
+        contact_email: webContactoEmail,
         puntos_interes: webPuntosInteres.filter((p) => p.nombre.trim().length > 0),
         compra_tranquilidad: webCompraConfig,
         contenido_web: {
@@ -717,6 +767,7 @@ export function EquipoAdminView({
             title: webHeroTitle,
             subtitle: webHeroSubtitle,
             description: webHeroDesc,
+            hitos: webHeroHitos.filter((h) => h.label.trim() || h.value.trim()),
           },
           conectividad: {
             tag: webConectTag,
@@ -749,7 +800,9 @@ export function EquipoAdminView({
     setBrandSubtitle(config.brand_subtitle);
     setWhatsappNumber(config.whatsapp_number);
     setProjectLegal(config.project_legal);
-    setMarqueeText(config.marquee_text || DEFAULT_MARQUEE);
+    setProjectActivo(config.activo !== false);
+    setLogoUrl(config.logo_url || '');
+    setMarqueeText(config.marquee_text || buildDefaultMarquee(config));
     setHeroImageUrl(config.hero_image_url || DEFAULT_HERO_IMG);
     setCostEscritura(String(config.cost_escritura));
     setCostAgua(String(config.cost_agua));
@@ -768,20 +821,18 @@ export function EquipoAdminView({
       config.compra_tranquilidad || DEFAULT_COMPRA_TRANQUILIDAD
     );
 
-    setWebHeroBadge(config.contenido_web?.hero?.badge || 'Pichilemu · Sector Alto Ramírez · Chile');
+    setWebHeroBadge(config.contenido_web?.hero?.badge || buildDefaultLocationBadge(config));
     setWebHeroTitle(config.contenido_web?.hero?.title || config.brand_name);
     setWebHeroSubtitle(config.contenido_web?.hero?.subtitle || config.brand_subtitle);
     setWebHeroDesc(config.contenido_web?.hero?.description || '');
+    setWebHeroHitos(buildDefaultHeroHitos(config));
     setWebHeroImgUrl(config.hero_image_url || '/src/assets/images/hero_pichilemu_coast_1797440650210.jpg');
-    setWebMarqueeText(
-      config.marquee_text ||
-        'Preventa Exclusiva · Parcelas desde 5.000 m² · Rol Propio Individual · Alto Ramírez, Pichilemu'
-    );
+    setWebMarqueeText(config.marquee_text || buildDefaultMarquee(config));
     setWebConectTag(
-      config.contenido_web?.conectividad?.tag || 'Conectividad y entorno · Sector Alto Ramírez, Pichilemu'
+      config.contenido_web?.conectividad?.tag || `Conectividad y entorno · ${buildDefaultLocationBadge(config)}`
     );
     setWebConectTitle(
-      config.contenido_web?.conectividad?.title || 'Lomas costeras consolidadas a minutos de la costa'
+      config.contenido_web?.conectividad?.title || 'Entorno consolidado con excelente conectividad'
     );
     setWebConectDesc(config.contenido_web?.conectividad?.description || '');
     setWebConectImgUrl(
@@ -801,12 +852,146 @@ export function EquipoAdminView({
       config.contenido_web?.contacto?.titulo || 'Agenda una visita o solicita carpeta legal'
     );
     setWebContactoDesc(config.contenido_web?.contacto?.descripcion || '');
-    setWebContactoEmail(config.contenido_web?.contacto?.email || 'amuleypichilemu@gmail.com');
+    setWebContactoEmail(config.contenido_web?.contacto?.email || buildDefaultContactEmail(config));
     setWebContactoPie(
       config.contenido_web?.contacto?.pie_legal || 'Rol propio individual, listas para escriturar.'
     );
     setWebWhatsappNum(config.whatsapp_number);
+
+    if (prevConfigIdRef.current !== config.id) {
+      prevConfigIdRef.current = config.id;
+      setConfigMsg(null);
+      setWebContentMsg(null);
+      setLogoUploadMsg(null);
+      setLogoUploadErr(null);
+      setConfirmDeleteOpen(false);
+      setDeleteProyectoErr(null);
+    }
   }, [config]);
+
+  const handleLogoFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setLogoUploadErr(null);
+    setLogoUploadMsg(null);
+
+    if (!['image/png', 'image/jpeg', 'image/webp'].includes(file.type)) {
+      setLogoUploadErr('Formato no soportado. Sube tu logo en PNG, JPG o WebP.');
+      if (logoFileInputRef.current) logoFileInputRef.current.value = '';
+      return;
+    }
+    if (file.size > 4 * 1024 * 1024) {
+      setLogoUploadErr('El logo supera el límite permitido de 4 MB.');
+      if (logoFileInputRef.current) logoFileInputRef.current.value = '';
+      return;
+    }
+
+    setUploadingLogo(true);
+    try {
+      const dataUrl = await new Promise<string>((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(String(reader.result || ''));
+        reader.onerror = () => reject(new Error('No se pudo leer el archivo del logo.'));
+        reader.readAsDataURL(file);
+      });
+      const base64Data = dataUrl.includes(',') ? dataUrl.split(',')[1] : dataUrl;
+      const res = await fetch('/api/admin/actualizar', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          ...(authToken ? { Authorization: `Bearer ${authToken}` } : {}),
+        },
+        body: JSON.stringify({
+          tipo: 'proyecto_upload_logo',
+          proyecto_id: config.id ?? 1,
+          contentType: file.type,
+          base64Data,
+        }),
+      });
+      const data = (await res.json()) as {
+        ok?: boolean;
+        logo_url?: string;
+        error?: string;
+      };
+      if (!res.ok || !data.logo_url) {
+        throw new Error(data.error || 'No se pudo subir el logo a R2.');
+      }
+      setLogoUrl(data.logo_url);
+      await onSaveConfig({ logo_url: data.logo_url });
+      setLogoUploadMsg('✓ Logo guardado en R2 y aplicado en Navbar, Hero y Footer.');
+    } catch (err) {
+      setLogoUploadErr(err instanceof Error ? err.message : 'Error al subir el logo.');
+    } finally {
+      setUploadingLogo(false);
+      if (logoFileInputRef.current) logoFileInputRef.current.value = '';
+    }
+  };
+
+  const handleRemoveLogo = async () => {
+    setLogoUploadErr(null);
+    setLogoUploadMsg(null);
+    setUploadingLogo(true);
+    try {
+      await onSaveConfig({ logo_url: '' });
+      setLogoUrl('');
+      setLogoUploadMsg('Logo personalizado removido. Se mostrará la insignia del proyecto.');
+    } catch (err) {
+      setLogoUploadErr(err instanceof Error ? err.message : 'Error al quitar el logo.');
+    } finally {
+      setUploadingLogo(false);
+    }
+  };
+
+  const handleToggleProjectActivo = async () => {
+    const nextActivo = !projectActivo;
+    setTogglingActivo(true);
+    setConfigMsg(null);
+    try {
+      await onSaveConfig({ activo: nextActivo });
+      setProjectActivo(nextActivo);
+      setConfigMsg(
+        nextActivo
+          ? '✓ Parcelación publicada: visible en el selector público.'
+          : '✓ Parcelación en modo Borrador: oculta del selector público.'
+      );
+    } catch (err) {
+      setConfigMsg(err instanceof Error ? err.message : 'Error al cambiar el estado de publicación.');
+    } finally {
+      setTogglingActivo(false);
+    }
+  };
+
+  const handleConfirmDeleteProyecto = async () => {
+    const targetId = String(config.id ?? '').trim();
+    if (!targetId || targetId === '1') return;
+    setDeletingProyecto(true);
+    setDeleteProyectoErr(null);
+    try {
+      const res = await fetch(`/api/admin/proyectos?id=${encodeURIComponent(targetId)}`, {
+        method: 'DELETE',
+        headers: {
+          ...(authToken ? { Authorization: `Bearer ${authToken}` } : {}),
+        },
+      });
+      const data = (await res.json()) as {
+        ok?: boolean;
+        deleted_id?: string;
+        proyectos?: ProjectSummary[];
+        error?: string;
+      };
+      if (!res.ok || !data.ok) {
+        throw new Error(data.error || 'No se pudo eliminar la parcelación.');
+      }
+      const nextList = Array.isArray(data.proyectos) ? data.proyectos : [];
+      setAdminProyectos(nextList);
+      setConfirmDeleteOpen(false);
+      onProjectDeleted?.(targetId, nextList);
+    } catch (err) {
+      setDeleteProyectoErr(err instanceof Error ? err.message : 'Error al eliminar la parcelación.');
+    } finally {
+      setDeletingProyecto(false);
+    }
+  };
 
   // GeoJSON upload state
   const fileInputRef = useRef<HTMLInputElement | null>(null);
@@ -1328,6 +1513,8 @@ export function EquipoAdminView({
         project_legal: projectLegal,
         marquee_text: marqueeText,
         hero_image_url: heroImageUrl,
+        logo_url: logoUrl,
+        activo: projectActivo,
         cost_escritura: Number(costEscritura),
         cost_agua: Number(costAgua),
         cost_fosa: Number(costFosa),
@@ -1373,7 +1560,7 @@ export function EquipoAdminView({
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = 'amuley_parcelas.geojson';
+    a.download = `${config.slug || 'proyecto'}_parcelas.geojson`;
     a.click();
     URL.revokeObjectURL(url);
   };
@@ -1391,7 +1578,14 @@ export function EquipoAdminView({
             <span>Volver al Plano Público</span>
           </button>
           <div className="inline-flex items-center gap-2.5 min-w-0">
-            <AmuleyLogo className="w-8 h-8 shrink-0" alt={config.brand_name} />
+            <AmuleyLogo
+              className="w-8 h-8 shrink-0 text-xs"
+              alt={config.brand_name}
+              logoUrl={logoUrl}
+              brandName={config.brand_name}
+              slug={config.slug}
+              brandColor={config.brand_color}
+            />
             <span className="font-display font-semibold text-sm truncate">
               Panel de Gestión Equipo · {config.brand_name}
             </span>
@@ -1432,6 +1626,7 @@ export function EquipoAdminView({
                   >
                     {proj.brand_name}
                     {proj.comuna ? ` (${proj.comuna})` : ''}
+                    {proj.activo === false ? ' · Borrador' : ''}
                   </option>
                 ))}
               </select>
@@ -1468,7 +1663,14 @@ export function EquipoAdminView({
         <div className="max-w-md mx-auto px-6 py-16">
           <div className="rounded-xl border border-zinc-200 bg-white p-7 space-y-5">
             <div className="flex justify-center">
-              <AmuleyLogo className="w-16 h-16" alt={config.brand_name} />
+              <AmuleyLogo
+                className="w-16 h-16 text-xl"
+                alt={config.brand_name}
+                logoUrl={logoUrl}
+                brandName={config.brand_name}
+                slug={config.slug}
+                brandColor={config.brand_color}
+              />
             </div>
             <div className="space-y-1.5">
               <div className="inline-flex items-center gap-2 text-xs font-semibold text-[#2D6A4F]">
@@ -1750,6 +1952,60 @@ export function EquipoAdminView({
                   </div>
                   <div className="relative aspect-video max-w-md rounded-xl overflow-hidden border border-zinc-200 bg-zinc-900">
                     <img src={webHeroImgUrl} alt="Hero" referrerPolicy="no-referrer" className="w-full h-full object-cover" />
+                  </div>
+                </div>
+
+                {/* Hitos / Indicadores de Portada */}
+                <div className="space-y-3 pt-4 border-t border-zinc-200">
+                  <div>
+                    <h4 className="text-xs font-bold text-zinc-800">
+                      Hitos de Portada (4 indicadores inferiores del Hero)
+                    </h4>
+                    <p className="text-[11px] text-zinc-500">
+                      Se guardan de forma independiente por proyecto en D1 (`contenido_web.hero.hitos`).
+                    </p>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    {webHeroHitos.map((hito, idx) => (
+                      <div key={idx} className="p-3 rounded-lg border border-zinc-200 bg-zinc-50 space-y-2">
+                        <p className="text-[10px] font-bold uppercase tracking-wider text-zinc-500">
+                          Hito #{idx + 1}
+                        </p>
+                        <input
+                          type="text"
+                          value={hito.label}
+                          placeholder="Etiqueta (ej. Desde / Superficie)"
+                          onChange={(e) => {
+                            const next = [...webHeroHitos];
+                            next[idx] = { ...next[idx], label: e.target.value };
+                            setWebHeroHitos(next);
+                          }}
+                          className="w-full px-2.5 py-1.5 text-xs bg-white border border-zinc-300 rounded-md"
+                        />
+                        <input
+                          type="text"
+                          value={hito.value}
+                          placeholder="Valor destacado (ej. 5.000 m²)"
+                          onChange={(e) => {
+                            const next = [...webHeroHitos];
+                            next[idx] = { ...next[idx], value: e.target.value };
+                            setWebHeroHitos(next);
+                          }}
+                          className="w-full px-2.5 py-1.5 text-xs bg-white border border-zinc-300 rounded-md font-semibold"
+                        />
+                        <input
+                          type="text"
+                          value={hito.detail}
+                          placeholder="Bajada corta"
+                          onChange={(e) => {
+                            const next = [...webHeroHitos];
+                            next[idx] = { ...next[idx], detail: e.target.value };
+                            setWebHeroHitos(next);
+                          }}
+                          className="w-full px-2.5 py-1.5 text-xs bg-white border border-zinc-300 rounded-md"
+                        />
+                      </div>
+                    ))}
                   </div>
                 </div>
               </div>
@@ -3040,44 +3296,138 @@ export function EquipoAdminView({
 
           {activeTab === 'config' && (
             <div className="space-y-6 max-w-3xl">
-              <div className="rounded-xl border border-zinc-200 bg-white p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-                <div className="flex items-center gap-3.5">
-                  <AmuleyLogo className="w-14 h-14 shrink-0" alt={config.brand_name} />
-                  <div>
-                    <h2 className="font-display text-base font-bold text-zinc-900">
-                      Identidad de Marca Vectorial
-                    </h2>
-                    <p className="text-xs text-zinc-600 mt-0.5">
-                      Descarga el emblema oficial de {config.brand_name} para imprenta, señalética o web.
-                    </p>
+              {/* Logo Personalizado & Estado Público/Borrador */}
+              <div className="rounded-xl border border-zinc-200 bg-white p-5 space-y-5">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                  <div className="flex items-center gap-3.5">
+                    <AmuleyLogo
+                      className="w-16 h-16 shrink-0 text-lg"
+                      alt={config.brand_name}
+                      logoUrl={logoUrl}
+                      brandName={config.brand_name}
+                      slug={config.slug}
+                      brandColor={config.brand_color}
+                    />
+                    <div>
+                      <h2 className="font-display text-base font-bold text-zinc-900">
+                        Logo Personalizado e Identidad de Marca
+                      </h2>
+                      <p className="text-xs text-zinc-600 mt-0.5">
+                        Sube el logo propio de <strong>{config.brand_name}</strong> (PNG, JPG o WebP en R2 bajo{' '}
+                        <code className="font-mono text-[11px] bg-zinc-100 px-1 rounded">
+                          proyectos/{config.id ?? 1}/logo
+                        </code>
+                        ). Se mostrará en Navbar, Hero y Footer.
+                      </p>
+                    </div>
                   </div>
-                </div>
-                <div className="flex items-center gap-2 shrink-0">
-                  <button
-                    type="button"
-                    onClick={() => void downloadAmuleySvg()}
-                    className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-white bg-[#2D6A4F] hover:bg-[#1B4332] rounded-lg cursor-pointer"
-                  >
-                    <Download className="w-3.5 h-3.5" aria-hidden="true" />
-                    <span>Descargar SVG</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={downloadAmuleyEps}
-                    className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-zinc-800 border border-zinc-300 hover:bg-zinc-50 rounded-lg cursor-pointer"
-                  >
-                    <Download className="w-3.5 h-3.5" aria-hidden="true" />
-                    <span>Descargar EPS</span>
-                  </button>
-                  {onOpenLogoModal && (
+                  <div className="flex flex-wrap items-center gap-2 shrink-0">
+                    <input
+                      ref={logoFileInputRef}
+                      type="file"
+                      accept="image/png,image/jpeg,image/webp"
+                      onChange={handleLogoFileUpload}
+                      className="hidden"
+                    />
                     <button
                       type="button"
-                      onClick={onOpenLogoModal}
-                      className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-zinc-700 hover:bg-zinc-100 rounded-lg cursor-pointer"
+                      disabled={uploadingLogo}
+                      onClick={() => logoFileInputRef.current?.click()}
+                      className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-white bg-[#2D6A4F] hover:bg-[#1B4332] disabled:opacity-60 rounded-lg cursor-pointer"
                     >
-                      <span>Abrir / Copiar</span>
+                      <Upload className="w-3.5 h-3.5" aria-hidden="true" />
+                      <span>{uploadingLogo ? 'Subiendo...' : 'Subir Logo'}</span>
                     </button>
-                  )}
+                    {logoUrl && (
+                      <button
+                        type="button"
+                        disabled={uploadingLogo}
+                        onClick={handleRemoveLogo}
+                        className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-rose-700 bg-rose-50 hover:bg-rose-100 border border-rose-200 rounded-lg cursor-pointer disabled:opacity-60"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                        <span>Quitar</span>
+                      </button>
+                    )}
+                    {(config.slug || 'amuley').toLowerCase() === 'amuley' && (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => void downloadAmuleySvg()}
+                          className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-zinc-800 border border-zinc-300 hover:bg-zinc-50 rounded-lg cursor-pointer"
+                        >
+                          <Download className="w-3.5 h-3.5" aria-hidden="true" />
+                          <span>SVG</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={downloadAmuleyEps}
+                          className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-zinc-800 border border-zinc-300 hover:bg-zinc-50 rounded-lg cursor-pointer"
+                        >
+                          <Download className="w-3.5 h-3.5" aria-hidden="true" />
+                          <span>EPS</span>
+                        </button>
+                        {onOpenLogoModal && (
+                          <button
+                            type="button"
+                            onClick={onOpenLogoModal}
+                            className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-zinc-700 hover:bg-zinc-100 rounded-lg cursor-pointer"
+                          >
+                            <span>Abrir / Copiar</span>
+                          </button>
+                        )}
+                      </>
+                    )}
+                  </div>
+                </div>
+                {logoUploadMsg && (
+                  <p className="text-xs font-medium text-emerald-800 bg-emerald-50 border border-emerald-200 px-3 py-2 rounded-lg">
+                    {logoUploadMsg}
+                  </p>
+                )}
+                {logoUploadErr && (
+                  <p className="text-xs font-medium text-rose-800 bg-rose-50 border border-rose-200 px-3 py-2 rounded-lg">
+                    {logoUploadErr}
+                  </p>
+                )}
+
+                <div className="pt-4 border-t border-zinc-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <div>
+                    <h3 className="text-sm font-bold text-zinc-900">
+                      Estado de Publicación (Público / Borrador)
+                    </h3>
+                    <p className="text-xs text-zinc-600 mt-0.5">
+                      {projectActivo
+                        ? 'Público: visible para visitantes en el selector de parcelaciones de la barra superior.'
+                        : 'Borrador: oculto del selector público. Solo accesible para el equipo dentro del Admin.'}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={projectActivo}
+                    disabled={togglingActivo}
+                    onClick={handleToggleProjectActivo}
+                    className={`inline-flex items-center gap-2.5 px-3.5 py-2 rounded-lg border text-xs font-semibold transition-colors cursor-pointer shrink-0 disabled:opacity-60 ${
+                      projectActivo
+                        ? 'bg-emerald-50 border-emerald-300 text-emerald-900 hover:bg-emerald-100'
+                        : 'bg-amber-50 border-amber-300 text-amber-900 hover:bg-amber-100'
+                    }`}
+                  >
+                    <span
+                      className={`w-2.5 h-2.5 rounded-full ${
+                        projectActivo ? 'bg-emerald-600' : 'bg-amber-500'
+                      }`}
+                      aria-hidden="true"
+                    />
+                    <span>
+                      {togglingActivo
+                        ? 'Actualizando...'
+                        : projectActivo
+                        ? 'Público (Visible)'
+                        : 'Borrador (Oculto)'}
+                    </span>
+                  </button>
                 </div>
               </div>
 
@@ -3756,6 +4106,75 @@ export function EquipoAdminView({
                 {configMsg && <p className="text-xs font-medium text-emerald-800">{configMsg}</p>}
               </div>
             </form>
+
+              {String(adminUser?.rol || '').trim().toLowerCase() === 'admin' &&
+                String(config.id ?? '1') !== '1' && (
+                  <div className="rounded-xl border border-rose-200 bg-rose-50/60 p-5 space-y-3">
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                      <div>
+                        <h3 className="font-display text-sm font-bold text-rose-900">
+                          Eliminar Parcelación
+                        </h3>
+                        <p className="text-xs text-rose-800/80 mt-0.5">
+                          Elimina permanentemente <strong>{config.brand_name}</strong>, sus parcelas,
+                          documentos legales, avances, expedientes de postventa y archivos en R2.
+                        </p>
+                      </div>
+                      {!confirmDeleteOpen && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setDeleteProyectoErr(null);
+                            setConfirmDeleteOpen(true);
+                          }}
+                          className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-rose-700 bg-white hover:bg-rose-100 border border-rose-300 rounded-lg cursor-pointer shrink-0"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                          <span>Eliminar Parcelación</span>
+                        </button>
+                      )}
+                    </div>
+
+                    {confirmDeleteOpen && (
+                      <div className="rounded-lg border border-rose-300 bg-white p-4 space-y-3">
+                        <p className="text-xs font-medium text-zinc-800">
+                          ¿Confirmas que deseas eliminar definitivamente la parcelación{' '}
+                          <strong>{config.brand_name}</strong> (ID {config.id})? Esta acción no se
+                          puede deshacer.
+                        </p>
+                        {deleteProyectoErr && (
+                          <p className="text-xs font-medium text-rose-700">{deleteProyectoErr}</p>
+                        )}
+                        <div className="flex flex-wrap items-center gap-2">
+                          <button
+                            type="button"
+                            disabled={deletingProyecto}
+                            onClick={handleConfirmDeleteProyecto}
+                            className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-white bg-rose-700 hover:bg-rose-800 rounded-lg cursor-pointer disabled:opacity-60"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                            <span>
+                              {deletingProyecto
+                                ? 'Eliminando...'
+                                : 'Sí, eliminar definitivamente'}
+                            </span>
+                          </button>
+                          <button
+                            type="button"
+                            disabled={deletingProyecto}
+                            onClick={() => {
+                              setConfirmDeleteOpen(false);
+                              setDeleteProyectoErr(null);
+                            }}
+                            className="px-3.5 py-2 text-xs font-medium text-zinc-700 bg-zinc-100 hover:bg-zinc-200 rounded-lg cursor-pointer disabled:opacity-60"
+                          >
+                            Cancelar
+                          </button>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                )}
             </div>
           )}
 
@@ -4445,7 +4864,10 @@ export function EquipoAdminView({
           pendiente_pct: 5,
           orientacion: 'Norte · Vista al mar',
           entorno_topografia: 'Lomas costeras y bosque nativo',
-          sector: config.brand_subtitle || 'Alto Ramírez, Pichilemu',
+          sector:
+            config.brand_subtitle ||
+            [config.sector?.trim(), config.comuna?.trim()].filter(Boolean).join(', ') ||
+            config.brand_name,
         }}
         authToken={authToken}
         onClose={() => setFotoModalOpen(false)}

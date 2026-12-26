@@ -1,9 +1,10 @@
 import { useState } from 'react';
 import { HardHat } from 'lucide-react';
-import type { AvanceObraRecord } from '../types/parcela';
+import type { AvanceObraRecord, ProjectConfig } from '../types/parcela';
 
 interface AvancesObraSectionProps {
   avances: AvanceObraRecord[];
+  config?: ProjectConfig;
 }
 
 function AvanceCard({ item }: { item: AvanceObraRecord }) {
@@ -43,8 +44,16 @@ function AvanceCard({ item }: { item: AvanceObraRecord }) {
   );
 }
 
-export function AvancesObraSection({ avances }: AvancesObraSectionProps) {
+export function AvancesObraSection({ avances, config }: AvancesObraSectionProps) {
   if (avances.length === 0) return null;
+
+  const locationLabel = [
+    config?.comuna?.trim(),
+    config?.sector?.trim() ? `Sector ${config.sector.trim()}` : '',
+    'Chile',
+  ]
+    .filter(Boolean)
+    .join(' · ');
 
   return (
     <section id="avances" className="scroll-mt-16 py-20 lg:py-24 bg-white border-b border-stone-200/70">
@@ -52,7 +61,7 @@ export function AvancesObraSection({ avances }: AvancesObraSectionProps) {
         <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 mb-10">
           <div className="space-y-1.5">
             <p className="text-[11px] uppercase tracking-wider font-medium text-stone-500">
-              Bitácora visual en terreno · Sector Alto Ramírez
+              Bitácora visual en terreno{locationLabel ? ` · ${locationLabel}` : ''}
             </p>
             <h2 className="font-display text-2xl lg:text-3xl font-bold tracking-tight text-stone-900">
               Avance de Obra y Urbanización

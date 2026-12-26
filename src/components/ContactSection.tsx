@@ -25,7 +25,18 @@ export function ContactSection({ lotes, preselectedLote, prefilledMessage, confi
   const descripcion =
     contactoConfig?.descripcion ||
     'Coordinamos recorridos presenciales por los deslindes de cada lote y enviamos plano de subdivisión aprobado por el SAG, certificados de dominio y factibilidad de agua.';
-  const emailVal = contactoConfig?.email || 'amuleypichilemu@gmail.com';
+  const emailVal =
+    contactoConfig?.email ||
+    config?.contact_email ||
+    (config?.slug && config.slug !== 'amuley'
+      ? `contacto@${config.slug}.cl`
+      : 'amuleypichilemu@gmail.com');
+  const locationParts = [
+    config?.comuna?.trim(),
+    config?.sector?.trim() ? `Sector ${config.sector.trim()}` : '',
+    'Chile',
+  ].filter(Boolean);
+  const locationLabel = locationParts.length > 1 ? locationParts.join(' · ') : '';
 
   useEffect(() => {
     if (preselectedLote) {
@@ -82,7 +93,7 @@ export function ContactSection({ lotes, preselectedLote, prefilledMessage, confi
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-12 lg:gap-16 items-start">
           <div className="lg:col-span-5 space-y-4">
             <p className="text-[11px] uppercase tracking-wider font-medium text-stone-500">
-              Visitas guiadas en terreno · Pichilemu
+              Visitas guiadas en terreno{locationLabel ? ` · ${locationLabel}` : ''}
             </p>
             <h2 className="font-display text-2xl lg:text-3xl font-bold tracking-tight text-stone-900 text-balance">
               {titulo}

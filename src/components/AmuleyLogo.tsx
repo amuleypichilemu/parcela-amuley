@@ -1,17 +1,74 @@
-import { useId } from 'react';
+import { useEffect, useId, useState } from 'react';
 
 interface AmuleyLogoProps {
   className?: string;
   alt?: string;
+  logoUrl?: string | null;
+  brandName?: string;
+  slug?: string;
+  brandColor?: string;
+}
+
+function getBrandInitials(name: string): string {
+  const words = name
+    .trim()
+    .split(/\s+/)
+    .filter((w) => w.length > 0 && !['de', 'del', 'la', 'las', 'el', 'los', 'y'].includes(w.toLowerCase()));
+  if (words.length === 0) return 'PR';
+  if (words.length === 1) return words[0].slice(0, 2).toUpperCase();
+  return `${words[0][0]}${words[1][0]}`.toUpperCase();
 }
 
 export function AmuleyLogo({
   className = 'w-10 h-10',
-  alt = 'Emblema Parcelas Amuley',
+  alt = 'Emblema del proyecto',
+  logoUrl,
+  brandName,
+  slug,
+  brandColor = '#2D6A4F',
 }: AmuleyLogoProps) {
   const uid = useId().replace(/:/g, '');
   const clipId = `amuley-inner-circle-${uid}`;
   const skyGradId = `amuley-sky-grad-${uid}`;
+  const [imgError, setImgError] = useState(false);
+
+  const cleanLogoUrl = (logoUrl || '').trim();
+  const normalizedSlug = (slug || '').trim().toLowerCase();
+  const isAmuley = !normalizedSlug || normalizedSlug === 'amuley';
+
+  useEffect(() => {
+    setImgError(false);
+  }, [cleanLogoUrl]);
+
+  if (cleanLogoUrl && !imgError) {
+    return (
+      <img
+        src={cleanLogoUrl}
+        alt={alt || brandName || 'Logo del proyecto'}
+        referrerPolicy="no-referrer"
+        onError={() => setImgError(true)}
+        className={`${className} object-contain rounded-full bg-white/95 p-0.5 shadow-xs`}
+      />
+    );
+  }
+
+  if (!isAmuley) {
+    const label = (brandName || alt || normalizedSlug).trim();
+    const initials = getBrandInitials(label);
+    const safeColor = /^#[0-9A-Fa-f]{6}$/.test(brandColor) ? brandColor : '#2D6A4F';
+
+    return (
+      <div
+        role="img"
+        aria-label={alt || label}
+        title={label}
+        style={{ backgroundColor: safeColor }}
+        className={`${className} rounded-full flex items-center justify-center text-white font-display font-bold tracking-tight border-2 border-white/80 shadow-md ring-1 ring-black/15 select-none overflow-hidden`}
+      >
+        <span className="text-[0.85em] leading-none scale-95">{initials}</span>
+      </div>
+    );
+  }
 
   return (
     <svg

@@ -63,12 +63,19 @@ export interface CompraTranquilidadConfig {
   modalidad2: ModalidadComercial;
 }
 
+export interface WebContentHeroHito {
+  label: string;
+  value: string;
+  detail: string;
+}
+
 export interface WebContentConfig {
   hero?: {
     badge?: string;
     title?: string;
     subtitle?: string;
     description?: string;
+    hitos?: WebContentHeroHito[];
   };
   conectividad?: {
     tag?: string;
@@ -110,6 +117,7 @@ export interface ProjectSummary {
   region?: string;
   sector?: string;
   activo?: boolean;
+  logo_url?: string;
 }
 
 export interface CreateProjectPayload {
@@ -135,6 +143,8 @@ export interface ProjectConfig {
   brand_subtitle: string;
   brand_color: string;
   whatsapp_number: string;
+  contact_email?: string;
+  logo_url?: string;
   project_desc: string;
   project_legal: string;
   marquee_text?: string;

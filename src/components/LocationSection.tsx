@@ -11,11 +11,20 @@ interface LocationSectionProps {
 export function LocationSection({ config, puntosInteres }: LocationSectionProps) {
   const [imageError, setImageError] = useState(false);
   const conectividadConfig = config?.contenido_web?.conectividad;
-  const tag = conectividadConfig?.tag || 'Conectividad y entorno · Sector Alto Ramírez, Pichilemu';
-  const title = conectividadConfig?.title || 'Lomas costeras consolidadas a minutos de la costa';
+  const locationLabel = [
+    config?.comuna?.trim(),
+    config?.sector?.trim() ? `Sector ${config.sector.trim()}` : '',
+    'Chile',
+  ]
+    .filter(Boolean)
+    .join(' · ');
+  const tag =
+    conectividadConfig?.tag ||
+    (locationLabel ? `Conectividad y entorno · ${locationLabel}` : 'Conectividad y entorno');
+  const title = conectividadConfig?.title || 'Entorno consolidado con excelente conectividad';
   const description =
     conectividadConfig?.description ||
-    'Cada parcela cuenta con estacado topográfico en terreno, servidumbre interior de 10 metros compactada y documentación lista para escrituración inmediata.';
+    'Cada parcela cuenta con estacado topográfico en terreno, servidumbre interior estabilizada y documentación lista para escrituración inmediata.';
   const imageUrl =
     (config?.conectividad_image_url && config.conectividad_image_url.trim()) ||
     conectividadConfig?.imagen_url ||
@@ -37,7 +46,7 @@ export function LocationSection({ config, puntosInteres }: LocationSectionProps)
               {!imageError ? (
                 <img
                   src={imageUrl}
-                  alt="Pradera costera con boldos nativos y estaca de deslinde frente al océano Pacífico en Pichilemu"
+                  alt={`Entorno y paisaje de ${config?.brand_name || 'la parcelación'}${config?.comuna ? ` en ${config.comuna}` : ''}`}
                   referrerPolicy="no-referrer"
                   onError={() => setImageError(true)}
                   className="w-full h-full lg:h-full object-cover"
@@ -46,7 +55,7 @@ export function LocationSection({ config, puntosInteres }: LocationSectionProps)
                 <div className="w-full h-full flex flex-col items-center justify-center p-8 bg-stone-100 text-stone-600">
                   <Trees className="w-9 h-9 mb-3 text-stone-600" aria-hidden="true" />
                   <p className="font-display font-semibold text-stone-900">
-                    Entorno Costero Amuley
+                    {config?.brand_name || 'Entorno del Proyecto'}
                   </p>
                 </div>
               )}

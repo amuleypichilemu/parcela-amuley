@@ -10,9 +10,14 @@ import {
 interface VideosSectionProps {
   videos?: VideoPromocional[];
   brandName?: string;
+  comuna?: string;
 }
 
-export function VideosSection({ videos = [], brandName = 'Parcelas Amuley' }: VideosSectionProps) {
+export function VideosSection({
+  videos = [],
+  brandName = 'el proyecto',
+  comuna,
+}: VideosSectionProps) {
   const activeVideos = sortVideos(videos.filter((v) => v.activo));
 
   // 0 videos activos: la sección se mantiene 100% oculta sin dejar espacios vacíos
@@ -27,7 +32,7 @@ export function VideosSection({ videos = [], brandName = 'Parcelas Amuley' }: Vi
         <div className="text-center max-w-3xl mx-auto mb-10 sm:mb-14 space-y-2.5">
           <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-emerald-50 border border-emerald-200/80 text-emerald-800 text-xs font-semibold uppercase tracking-wider">
             <Film className="w-3.5 h-3.5 text-emerald-600" aria-hidden="true" />
-            <span>Recorrido Audiovisual · Pichilemu</span>
+            <span>Recorrido Audiovisual{comuna?.trim() ? ` · ${comuna.trim()}` : ''}</span>
           </div>
           <h2 className="font-display text-2xl sm:text-3xl lg:text-4xl font-bold text-stone-900 tracking-tight">
             Videos Promocionales y Recorridos en Terreno
