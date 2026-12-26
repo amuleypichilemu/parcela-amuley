@@ -107,15 +107,51 @@ export function normalizeProyectoId(raw, fallback = 1) {
 export async function ensureMultiProyectoSchema(db) {
   if (!db) return;
 
+  // Asegurar tabla empresas y registro base id = 1 (requerido por FK empresa_id en proyectos)
+  try {
+    await db
+      .prepare(
+        `CREATE TABLE IF NOT EXISTS empresas (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          nombre TEXT NOT NULL,
+          rut TEXT NOT NULL DEFAULT '',
+          slug TEXT NOT NULL UNIQUE,
+          email_contacto TEXT NOT NULL DEFAULT '',
+          telefono TEXT NOT NULL DEFAULT '',
+          plan TEXT NOT NULL DEFAULT 'pro',
+          activa INTEGER NOT NULL DEFAULT 1,
+          created_at TEXT NOT NULL,
+          updated_at TEXT NOT NULL
+        )`
+      )
+      .run();
+    await db
+      .prepare(
+        `INSERT OR IGNORE INTO empresas (
+          id, nombre, rut, slug, email_contacto, telefono, plan, activa, created_at, updated_at
+        ) VALUES (
+          1, 'Parcelas Amuley SpA', '77.000.000-0', 'amuley', 'amuleypichilemu@gmail.com', '56987654321', 'enterprise', 1, datetime('now'), datetime('now')
+        )`
+      )
+      .run();
+  } catch {
+    // Continuar
+  }
+
   try {
     const proyInfo = await db.prepare(`PRAGMA table_info(proyectos)`).all();
     const proyCols = new Set((proyInfo.results || []).map((c) => String(c.name || '')));
     const proyAlterCols = [
+      ['empresa_id', `INTEGER NOT NULL DEFAULT 1`],
+      ['nombre', `TEXT NOT NULL DEFAULT ''`],
       ['dominio_personalizado', `TEXT NOT NULL DEFAULT ''`],
       ['comuna', `TEXT NOT NULL DEFAULT 'Pichilemu'`],
       ['region', `TEXT NOT NULL DEFAULT 'O''Higgins'`],
       ['sector', `TEXT NOT NULL DEFAULT 'Alto Ramírez'`],
       ['activo', `INTEGER NOT NULL DEFAULT 1`],
+      ['contact_email', `TEXT NOT NULL DEFAULT 'amuleypichilemu@gmail.com'`],
+      ['project_sector', `TEXT NOT NULL DEFAULT 'Alto Ramírez, Pichilemu'`],
+      ['project_location', `TEXT NOT NULL DEFAULT 'Pichilemu, Región de O''Higgins, Chile'`],
       ['marquee_text', `TEXT NOT NULL DEFAULT 'Preventa Exclusiva · Parcelas desde 5.000 m² · Rol Propio Individual · Alto Ramírez, Pichilemu'`],
       ['hero_image_url', `TEXT NOT NULL DEFAULT '/src/assets/images/hero_pichilemu_coast_1797440650210.jpg'`],
       ['conectividad_image_url', `TEXT NOT NULL DEFAULT '/src/assets/images/parcela_vista_mar_1797440652100.jpg'`],
@@ -124,10 +160,14 @@ export async function ensureMultiProyectoSchema(db) {
       ['geojson_parcelas_json', `TEXT NOT NULL DEFAULT ''`],
       ['centro_lat', `REAL NOT NULL DEFAULT -34.415`],
       ['centro_lng', `REAL NOT NULL DEFAULT -71.9857`],
+      ['cost_empalme', `INTEGER NOT NULL DEFAULT 1850000`],
+      ['cost_cerco_ml', `INTEGER NOT NULL DEFAULT 12000`],
       ['pozo_profundidad_base_m', `REAL NOT NULL DEFAULT 25`],
       ['pozo_factor_gradiente', `REAL NOT NULL DEFAULT 0.75`],
       ['pozo_costo_metro_clp', `INTEGER NOT NULL DEFAULT 120000`],
+      ['costo_pozo_metro_clp', `INTEGER NOT NULL DEFAULT 120000`],
       ['cierre_costo_metro_clp', `INTEGER NOT NULL DEFAULT 12000`],
+      ['costo_cerco_metro_clp', `INTEGER NOT NULL DEFAULT 12000`],
       ['puntos_interes_json', `TEXT NOT NULL DEFAULT ''`],
       ['compra_tranquilidad_json', `TEXT NOT NULL DEFAULT ''`],
       ['contenido_web_json', `TEXT NOT NULL DEFAULT ''`],
@@ -142,13 +182,14 @@ export async function ensureMultiProyectoSchema(db) {
     // Continuar
   }
 
-  // Asegurar tabla documentos_legales con UNIQUE(proyecto_id, tipo_doc)
+  // Asegurar tabla documentos_legales con slot_id y UNIQUE(proyecto_id, slot_id) / UNIQUE(proyecto_id, tipo_doc)
   try {
     await db
       .prepare(
         `CREATE TABLE IF NOT EXISTS documentos_legales (
           id INTEGER PRIMARY KEY AUTOINCREMENT,
           proyecto_id INTEGER NOT NULL DEFAULT 1,
+          slot_id TEXT DEFAULT NULL,
           tipo_doc TEXT NOT NULL,
           titulo TEXT NOT NULL DEFAULT '',
           archivo_url TEXT NOT NULL,
@@ -160,27 +201,38 @@ export async function ensureMultiProyectoSchema(db) {
           subido_por TEXT NOT NULL DEFAULT '',
           updated_at TEXT NOT NULL,
           UNIQUE (proyecto_id, tipo_doc),
+          UNIQUE (proyecto_id, slot_id),
           FOREIGN KEY (proyecto_id) REFERENCES proyectos(id)
         )`
       )
       .run();
 
+    const docInfo = await db.prepare(`PRAGMA table_info(documentos_legales)`).all();
+    const docCols = new Set((docInfo.results || []).map((c) => String(c.name || '')));
+    if (!docCols.has('slot_id')) {
+      await db
+        .prepare(`ALTER TABLE documentos_legales ADD COLUMN slot_id TEXT DEFAULT NULL`)
+        .run();
+    }
+
     const docMaster = await db
       .prepare(`SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'documentos_legales'`)
       .first();
     const docSql = String(docMaster?.sql || '');
-    if (
-      docSql &&
+    const needsDocRebuild =
+      Boolean(docSql) &&
       /tipo_doc\s+TEXT\s+NOT\s+NULL\s+UNIQUE/i.test(docSql) &&
-      !/UNIQUE\s*\(\s*proyecto_id\s*,\s*tipo_doc\s*\)/i.test(docSql)
-    ) {
-      await db.prepare(`PRAGMA foreign_keys = OFF`).run();
-      await db.prepare(`DROP TABLE IF EXISTS documentos_legales_new`).run();
-      await db
-        .prepare(
+      !/UNIQUE\s*\(\s*proyecto_id\s*,\s*tipo_doc\s*\)/i.test(docSql);
+
+    if (needsDocRebuild && typeof db.batch === 'function') {
+      await db.batch([
+        db.prepare(`PRAGMA foreign_keys = OFF`),
+        db.prepare(`DROP TABLE IF EXISTS documentos_legales_new`),
+        db.prepare(
           `CREATE TABLE documentos_legales_new (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             proyecto_id INTEGER NOT NULL DEFAULT 1,
+            slot_id TEXT DEFAULT NULL,
             tipo_doc TEXT NOT NULL,
             titulo TEXT NOT NULL DEFAULT '',
             archivo_url TEXT NOT NULL,
@@ -192,30 +244,46 @@ export async function ensureMultiProyectoSchema(db) {
             subido_por TEXT NOT NULL DEFAULT '',
             updated_at TEXT NOT NULL,
             UNIQUE (proyecto_id, tipo_doc),
+            UNIQUE (proyecto_id, slot_id),
             FOREIGN KEY (proyecto_id) REFERENCES proyectos(id)
           )`
+        ),
+        db.prepare(
+          `INSERT INTO documentos_legales_new (
+            id, proyecto_id, slot_id, tipo_doc, titulo, archivo_url, r2_key, nombre_archivo,
+            fecha_emision, fecha_vencimiento, vigencia_dias, subido_por, updated_at
+          )
+          SELECT id, COALESCE(proyecto_id, 1), slot_id, tipo_doc, titulo, archivo_url, r2_key, nombre_archivo,
+                 fecha_emision, fecha_vencimiento, vigencia_dias, subido_por, updated_at
+          FROM documentos_legales`
+        ),
+        db.prepare(`DROP TABLE documentos_legales`),
+        db.prepare(`ALTER TABLE documentos_legales_new RENAME TO documentos_legales`),
+        db.prepare(
+          `CREATE UNIQUE INDEX IF NOT EXISTS idx_documentos_legales_proyecto_slot ON documentos_legales(proyecto_id, slot_id)`
+        ),
+        db.prepare(
+          `CREATE UNIQUE INDEX IF NOT EXISTS idx_documentos_legales_proyecto_tipo ON documentos_legales(proyecto_id, tipo_doc)`
+        ),
+        db.prepare(`PRAGMA foreign_keys = ON`),
+      ]);
+    } else {
+      await db
+        .prepare(
+          `CREATE UNIQUE INDEX IF NOT EXISTS idx_documentos_legales_proyecto_slot ON documentos_legales(proyecto_id, slot_id)`
         )
         .run();
       await db
         .prepare(
-          `INSERT INTO documentos_legales_new (
-            id, proyecto_id, tipo_doc, titulo, archivo_url, r2_key, nombre_archivo,
-            fecha_emision, fecha_vencimiento, vigencia_dias, subido_por, updated_at
-          )
-          SELECT id, COALESCE(proyecto_id, 1), tipo_doc, titulo, archivo_url, r2_key, nombre_archivo,
-                 fecha_emision, fecha_vencimiento, vigencia_dias, subido_por, updated_at
-          FROM documentos_legales`
+          `CREATE UNIQUE INDEX IF NOT EXISTS idx_documentos_legales_proyecto_tipo ON documentos_legales(proyecto_id, tipo_doc)`
         )
         .run();
-      await db.prepare(`DROP TABLE documentos_legales`).run();
-      await db.prepare(`ALTER TABLE documentos_legales_new RENAME TO documentos_legales`).run();
-      await db.prepare(`PRAGMA foreign_keys = ON`).run();
     }
   } catch {
     // Continuar
   }
 
-  // Asegurar columnas en parcelas y restricción compuesta UNIQUE(proyecto_id, numero_lote)
+  // Asegurar columnas en parcelas (incl. imagen_ia_url y galeria_fotos_json) y restricción compuesta UNIQUE(proyecto_id, numero_lote)
   try {
     const pInfo = await db.prepare(`PRAGMA table_info(parcelas)`).all();
     const pCols = new Set((pInfo.results || []).map((c) => String(c.name || '')));
@@ -252,20 +320,31 @@ export async function ensureMultiProyectoSchema(db) {
         .prepare(`ALTER TABLE parcelas ADD COLUMN r2_media_key TEXT NOT NULL DEFAULT ''`)
         .run();
     }
+    if (!pCols.has('imagen_ia_url')) {
+      await db
+        .prepare(`ALTER TABLE parcelas ADD COLUMN imagen_ia_url TEXT NOT NULL DEFAULT ''`)
+        .run();
+    }
+    if (!pCols.has('galeria_fotos_json')) {
+      await db
+        .prepare(`ALTER TABLE parcelas ADD COLUMN galeria_fotos_json TEXT NOT NULL DEFAULT '[]'`)
+        .run();
+    }
 
     const parcelaMaster = await db
       .prepare(`SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'parcelas'`)
       .first();
     const parcelaSql = String(parcelaMaster?.sql || '');
-    if (
-      parcelaSql &&
+    const needsParcelaRebuild =
+      Boolean(parcelaSql) &&
       /numero_lote\s+TEXT\s+NOT\s+NULL\s+UNIQUE/i.test(parcelaSql) &&
-      !/UNIQUE\s*\(\s*proyecto_id\s*,\s*numero_lote\s*\)/i.test(parcelaSql)
-    ) {
-      await db.prepare(`PRAGMA foreign_keys = OFF`).run();
-      await db.prepare(`DROP TABLE IF EXISTS parcelas_new`).run();
-      await db
-        .prepare(
+      !/UNIQUE\s*\(\s*proyecto_id\s*,\s*numero_lote\s*\)/i.test(parcelaSql);
+
+    if (needsParcelaRebuild && typeof db.batch === 'function') {
+      await db.batch([
+        db.prepare(`PRAGMA foreign_keys = OFF`),
+        db.prepare(`DROP TABLE IF EXISTS parcelas_new`),
+        db.prepare(
           `CREATE TABLE parcelas_new (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             proyecto_id INTEGER NOT NULL DEFAULT 1,
@@ -285,6 +364,8 @@ export async function ensureMultiProyectoSchema(db) {
             pendiente_pct REAL NOT NULL DEFAULT 4.5,
             rol_propio INTEGER NOT NULL DEFAULT 1,
             vista_360_url TEXT NOT NULL DEFAULT '',
+            imagen_ia_url TEXT NOT NULL DEFAULT '',
+            galeria_fotos_json TEXT NOT NULL DEFAULT '[]',
             r2_media_key TEXT NOT NULL DEFAULT '',
             notas TEXT NOT NULL DEFAULT '',
             fecha_reserva TEXT,
@@ -292,28 +373,36 @@ export async function ensureMultiProyectoSchema(db) {
             UNIQUE (proyecto_id, numero_lote),
             FOREIGN KEY (proyecto_id) REFERENCES proyectos(id)
           )`
-        )
-        .run();
-      await db
-        .prepare(
+        ),
+        db.prepare(
           `INSERT INTO parcelas_new (
             id, proyecto_id, numero_lote, rol_sii, estado, precio_clp, precio_uf, precio_modo_master,
             superficie_m2, superficie_util_m2, superficie_servidumbre_m2, orientacion, topografia,
-            cota_min_m, cota_max_m, pendiente_pct, rol_propio, vista_360_url, r2_media_key,
-            notas, fecha_reserva, updated_at
+            cota_min_m, cota_max_m, pendiente_pct, rol_propio, vista_360_url, imagen_ia_url,
+            galeria_fotos_json, r2_media_key, notas, fecha_reserva, updated_at
           )
           SELECT id, COALESCE(proyecto_id, 1), numero_lote, rol_sii, estado, precio_clp, precio_uf,
                  COALESCE(precio_modo_master, 'uf'), superficie_m2,
                  COALESCE(superficie_util_m2, superficie_m2),
                  COALESCE(superficie_servidumbre_m2, 0),
                  orientacion, topografia, cota_min_m, cota_max_m, pendiente_pct, rol_propio,
-                 vista_360_url, COALESCE(r2_media_key, ''), notas, fecha_reserva, updated_at
+                 vista_360_url, COALESCE(imagen_ia_url, ''), COALESCE(galeria_fotos_json, '[]'),
+                 COALESCE(r2_media_key, ''), notas, fecha_reserva, updated_at
           FROM parcelas`
+        ),
+        db.prepare(`DROP TABLE parcelas`),
+        db.prepare(`ALTER TABLE parcelas_new RENAME TO parcelas`),
+        db.prepare(
+          `CREATE UNIQUE INDEX IF NOT EXISTS idx_parcelas_proyecto_lote ON parcelas(proyecto_id, numero_lote)`
+        ),
+        db.prepare(`PRAGMA foreign_keys = ON`),
+      ]);
+    } else {
+      await db
+        .prepare(
+          `CREATE UNIQUE INDEX IF NOT EXISTS idx_parcelas_proyecto_lote ON parcelas(proyecto_id, numero_lote)`
         )
         .run();
-      await db.prepare(`DROP TABLE parcelas`).run();
-      await db.prepare(`ALTER TABLE parcelas_new RENAME TO parcelas`).run();
-      await db.prepare(`PRAGMA foreign_keys = ON`).run();
     }
   } catch {
     // Continuar

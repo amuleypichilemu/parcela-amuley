@@ -147,71 +147,78 @@ export async function onRequestPost(context) {
     },
   ]);
 
-  const insertInfo = await env.DB.prepare(
-    `INSERT INTO proyectos (
-      slug, dominio_personalizado, comuna, region, sector, activo,
-      brand_name, brand_subtitle, brand_color, whatsapp_number,
-      project_desc, project_legal, marquee_text, hero_image_url, conectividad_image_url,
-      centro_lat, centro_lng,
-      cost_escritura, cost_agua, cost_fosa, cost_cerco,
-      pozo_profundidad_base_m, pozo_factor_gradiente, pozo_costo_metro_clp, cierre_costo_metro_clp,
-      puntos_interes_json, geojson_key, geojson_parcelas_url, geojson_parcelas_json, updated_at
-    ) VALUES (?, ?, ?, ?, ?, 1, ?, ?, ?, ?, ?, ?, ?, ?, ?, -34.415, -71.9857, 690000, 3500000, 1800000, 3480000, 25, 0.75, 120000, 12000, ?, '', '', '', ?)`
-  )
-    .bind(
-      slug,
-      dominioPersonalizado,
-      comuna,
-      region,
-      sector,
-      brandName,
-      brandSubtitle.slice(0, 120),
-      brandColor,
-      whatsappNumber,
-      projectDesc,
-      projectLegal,
-      marqueeText.slice(0, 240),
-      DEFAULT_HERO_IMAGE,
-      DEFAULT_CONECTIVIDAD_IMAGE,
-      puntosInteresJson,
-      now
-    )
-    .run();
+  try {
+    const nextIdRow = await env.DB.prepare(
+      `SELECT COALESCE(MAX(CAST(id AS INTEGER)), 0) + 1 AS next_id FROM proyectos`
+    ).first();
+    const nextId = Math.max(1, Number(nextIdRow?.next_id || 1));
+    const nextIdStr = String(nextId);
+    const dominioValue = dominioPersonalizado ? dominioPersonalizado : null;
 
-  let newId = Number(insertInfo?.meta?.last_row_id || 0);
-  if (!newId) {
-    const rowBySlug = await env.DB.prepare(
-      `SELECT id FROM proyectos WHERE slug = ? LIMIT 1`
+    await env.DB.prepare(
+      `INSERT INTO proyectos (
+        id, empresa_id, nombre, slug, dominio_personalizado, comuna, region, sector, activo,
+        brand_name, brand_subtitle, brand_color, whatsapp_number,
+        project_desc, project_legal, marquee_text, hero_image_url, conectividad_image_url,
+        centro_lat, centro_lng,
+        cost_escritura, cost_agua, cost_fosa, cost_cerco,
+        pozo_profundidad_base_m, pozo_factor_gradiente, pozo_costo_metro_clp, cierre_costo_metro_clp,
+        puntos_interes_json, geojson_key, geojson_parcelas_url, geojson_parcelas_json, updated_at
+      ) VALUES (?, '1', ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?, ?, ?, ?, ?, ?, -34.415, -71.9857, 690000, 3500000, 1800000, 3480000, 25, 0.75, 120000, 12000, ?, '', '', '', ?)`
     )
-      .bind(slug)
+      .bind(
+        nextIdStr,
+        brandName,
+        slug,
+        dominioValue,
+        comuna,
+        region,
+        sector,
+        brandName,
+        brandSubtitle.slice(0, 120),
+        brandColor,
+        whatsappNumber,
+        projectDesc,
+        projectLegal,
+        marqueeText.slice(0, 240),
+        DEFAULT_HERO_IMAGE,
+        DEFAULT_CONECTIVIDAD_IMAGE,
+        puntosInteresJson,
+        now
+      )
+      .run();
+
+    const newId = nextId;
+    const geojsonKey = `proyectos/${newId}/plano.geojson`;
+    const geojsonUrl = `/api/proyecto?media=${encodeURIComponent(geojsonKey)}`;
+    await env.DB.prepare(
+      `UPDATE proyectos SET geojson_key = ?, geojson_parcelas_url = ? WHERE CAST(id AS TEXT) = CAST(? AS TEXT)`
+    )
+      .bind(geojsonKey, geojsonUrl, nextIdStr)
+      .run();
+
+    const createdRow = await env.DB.prepare(
+      `SELECT * FROM proyectos WHERE CAST(id AS TEXT) = CAST(? AS TEXT) LIMIT 1`
+    )
+      .bind(nextIdStr)
       .first();
-    newId = Number(rowBySlug?.id || 0);
+
+    const proyectos = await listAllProyectoSummaries(env.DB, { onlyActive: false });
+    const config = formatProyectoConfigFromRow(createdRow);
+
+    return jsonResponse(
+      {
+        ok: true,
+        proyecto: config,
+        config,
+        proyectos,
+      },
+      201
+    );
+  } catch (err) {
+    return jsonResponse(
+      { error: err?.message || 'Error al crear el proyecto en Cloudflare D1.' },
+      500
+    );
   }
-
-  const geojsonKey = `proyectos/${newId}/plano.geojson`;
-  const geojsonUrl = `/api/proyecto?media=${encodeURIComponent(geojsonKey)}`;
-  await env.DB.prepare(
-    `UPDATE proyectos SET geojson_key = ?, geojson_parcelas_url = ? WHERE CAST(id AS TEXT) = CAST(? AS TEXT)`
-  )
-    .bind(geojsonKey, geojsonUrl, newId)
-    .run();
-
-  const createdRow = await env.DB.prepare(
-    `SELECT * FROM proyectos WHERE CAST(id AS TEXT) = CAST(? AS TEXT) LIMIT 1`
-  )
-    .bind(newId)
-    .first();
-
-  const proyectos = await listAllProyectoSummaries(env.DB, { onlyActive: false });
-  const config = formatProyectoConfigFromRow(createdRow);
-
-  return jsonResponse(
-    {
-      ok: true,
-      proyecto: config,
-      config,
-      proyectos,
-    },
-    201
-  );
 }
