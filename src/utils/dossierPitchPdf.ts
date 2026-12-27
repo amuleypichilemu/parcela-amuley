@@ -90,7 +90,12 @@ export const PORTAL_COMPARISON_MATRIX: PortalComparisonRow[] = [
   {
     dimension: 'Contenido visual y atribución',
     traditionalPortal: 'Dependencia de desarrolladores externos para cada cambio y cero tracking de vendedores.',
-    propTechPlatform: 'CMS total sin código, Estudio Visual IA (Workers AI), Videos YouTube adaptativos y links ?ref=.',
+    propTechPlatform: 'CMS total sin código, Estudio Visual IA (Workers AI), galería, YouTube/360° y links ?ref=.',
+  },
+  {
+    dimension: 'Cierre legal y multi-proyecto',
+    traditionalPortal: 'Hojas de cálculo sueltas para escrituras y una web distinta por cada loteo.',
+    propTechPlatform: 'Postventa y Escrituras (4 fases / 10 hitos + R2 privado) y consola Multi-Proyecto Marca Blanca (Activo/Borrador).',
   },
 ];
 
@@ -127,8 +132,8 @@ export const PITCH_AUDIENCE_PROFILES: Record<PitchAudienceId, PitchAudienceProfi
     ],
     differentiators: [
       'Ahorro directo en comisiones de portales terceros e intermediarios externos.',
-      'Videos promocionales adaptativos (YouTube + Shorts 9:16), comparador de hasta 6 lotes y tours 360° que pre-califican compradores desde otras regiones.',
-      'Importación directa de planos CAD (.DXF) con soporte MultiPolygon y cuadro de superficies PDF en minutos.',
+      'Videos promocionales adaptativos (YouTube + Shorts 9:16), comparador de hasta 6 lotes, galería por parcela y tours 360° que pre-califican compradores remotos.',
+      '3 vías de carga (CAD .DXF con MultiPolygon, Editor Manual satelital y Cuadro de Superficies PDF) + módulo de Postventa y Escrituras (4 fases / 10 hitos con respaldos PDF en R2).',
     ],
     recommendedNextStep:
       'Activar la fuerza de ventas con enlaces personalizados (?ref=), cargar la Carpeta Legal DL 3.516 completa y difundir cotizaciones PDF en campañas de captación.',
@@ -221,7 +226,7 @@ export const PITCH_AUDIENCE_PROFILES: Record<PitchAudienceId, PitchAudienceProfi
       {
         title: 'Marca Blanca Instantánea y CMS Total Sin Código',
         detail:
-          'Cada franquicia personaliza nombre, subtítulo, color de marca, textos editoriales, puntos de interés, valores de urbanización, videos de YouTube y fotografías reales o generadas con Workers AI desde el panel.',
+          'Cada franquicia crea proyectos desde "+ Nueva Parcelación", alterna entre ellos con EDITANDO:, usa el modo Activo/Borrador y personaliza logo en R2, color corporativo, WhatsApp, costos llave en mano, textos web, videos YouTube y fotos IA.',
       },
       {
         title: 'Despliegue Multi-Dominio Sobre Infraestructura Edge de Bajo Costo',
@@ -307,9 +312,14 @@ export function computePitchProjectMetrics({
 
   const activeVideosCount = (config.videos_promocionales ?? []).filter((v) => v.activo).length;
 
+  const locationParts = [(config.sector || '').trim(), (config.comuna || '').trim()].filter(Boolean);
+  const dynamicSubtitle =
+    (config.brand_subtitle || '').trim() ||
+    (locationParts.length > 0 ? `${locationParts.join(', ')} · Rol Propio` : 'Parcelas con Rol Propio Individual');
+
   return {
-    brandName: config.brand_name || 'Parcelas Amuley',
-    brandSubtitle: config.brand_subtitle || 'Alto Ramírez, Pichilemu · Rol Propio',
+    brandName: (config.brand_name || '').trim() || 'Tu Proyecto Inmobiliario',
+    brandSubtitle: dynamicSubtitle,
     totalLots,
     availableLots,
     reservedLots,
@@ -365,8 +375,27 @@ export async function descargarDossierPitchDeckPDF({
     dolarRate,
   });
 
+  const slug = (config.slug || '').trim().toLowerCase();
+  const isDefaultAmuley = slug === 'amuley' || (config.id === 1 && !slug);
+  const logoUrl = (config.logo_url || '').trim() || (config.logo_data_url || '').trim();
+  const hexColor = String(config.brand_color ?? '').trim().replace(/^#/, '');
+  const primaryRgb: [number, number, number] = /^[0-9a-fA-F]{6}$/.test(hexColor)
+    ? [
+        parseInt(hexColor.slice(0, 2), 16),
+        parseInt(hexColor.slice(2, 4), 16),
+        parseInt(hexColor.slice(4, 6), 16),
+      ]
+    : [45, 106, 79];
+  const darkRgb: [number, number, number] = [
+    Math.max(0, Math.round(primaryRgb[0] * 0.72)),
+    Math.max(0, Math.round(primaryRgb[1] * 0.72)),
+    Math.max(0, Math.round(primaryRgb[2] * 0.72)),
+  ];
+
   const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
-  const logoPng = await rasterizeAmuleyLogoDataUrl();
+  const logoPng = await rasterizeAmuleyLogoDataUrl(logoUrl, {
+    allowDefaultSvg: isDefaultAmuley,
+  });
   const todayStr = new Date().toLocaleDateString('es-CL', {
     day: '2-digit',
     month: '2-digit',
@@ -381,15 +410,31 @@ export async function descargarDossierPitchDeckPDF({
   // =========================================================
   // PÁGINA 1: PORTADA EJECUTIVA + MÉTRICAS REALES DEL PROYECTO
   // =========================================================
-  doc.setFillColor(20, 51, 38);
+  doc.setFillColor(...darkRgb);
   doc.rect(0, 0, 210, 68, 'F');
-  doc.setFillColor(45, 106, 79);
+  doc.setFillColor(...primaryRgb);
   doc.rect(0, 68, 210, 6, 'F');
 
+  doc.setFillColor(255, 255, 255);
+  doc.circle(105, 68, 21, 'F');
   if (logoPng) {
-    doc.setFillColor(255, 255, 255);
-    doc.circle(105, 68, 21, 'F');
     doc.addImage(logoPng, 'PNG', 86, 49, 38, 38);
+  } else {
+    const words = metrics.brandName
+      .replace(/[^a-zA-Z0-9\sÁÉÍÓÚáéíóúÑñ]/g, ' ')
+      .trim()
+      .split(/\s+/)
+      .filter(Boolean);
+    const initials =
+      words.length >= 2
+        ? `${words[0][0]}${words[1][0]}`.toUpperCase()
+        : (words[0] || 'PR').slice(0, 2).toUpperCase();
+    doc.setFillColor(...primaryRgb);
+    doc.circle(105, 68, 18, 'F');
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(16);
+    doc.setTextColor(255, 255, 255);
+    doc.text(initials, 105, 73, { align: 'center' });
   }
 
   doc.setFont('helvetica', 'bold');
@@ -673,7 +718,10 @@ export async function descargarDossierPitchDeckPDF({
   // =========================================================
   // ENCABEZADOS Y PIES EN PÁGINAS 2..N
   // =========================================================
-  const contactEmail = config.contenido_web?.contacto?.email || 'amuleypichilemu@gmail.com';
+  const contactEmail =
+    (config.contact_email || '').trim() ||
+    (config.contenido_web?.contacto?.email || '').trim() ||
+    (slug ? `contacto@${slug}.cl` : 'contacto@tuproyecto.cl');
   const contactWa = config.whatsapp_number ? `+${config.whatsapp_number.replace(/^\+/, '')}` : '';
   const footerContact = contactWa
     ? `${metrics.brandName} · WhatsApp ${contactWa} · ${contactEmail}`

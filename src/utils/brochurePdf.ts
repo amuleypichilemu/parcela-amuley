@@ -48,11 +48,18 @@ export async function descargarBrochureProyectoPDF({
   dolarRate,
 }: BrochurePdfParams): Promise<void> {
   const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
-  const logoPng = await rasterizeAmuleyLogoDataUrl();
+  const slug = (config.slug || '').trim().toLowerCase();
+  const isDefaultAmuley = slug === 'amuley' || (config.id === 1 && !slug);
+  const logoUrl = (config.logo_url || '').trim() || (config.logo_data_url || '').trim();
+  const logoPng = await rasterizeAmuleyLogoDataUrl(logoUrl, {
+    allowDefaultSvg: isDefaultAmuley,
+  });
 
-  const brandName = sanitizePdfText(config.brand_name || 'Parcelas Amuley');
+  const locParts = [(config.sector || '').trim(), (config.comuna || '').trim()].filter(Boolean);
+  const brandName = sanitizePdfText(config.brand_name || 'Tu Proyecto Inmobiliario');
   const brandSubtitle = sanitizePdfText(
-    config.brand_subtitle || 'Alto Ramírez, Pichilemu · Rol Propio'
+    config.brand_subtitle ||
+      (locParts.length > 0 ? `${locParts.join(', ')} · Rol Propio` : 'Parcelas con Rol Propio Individual')
   );
   const activeUf = ufRate > 0 ? ufRate : 39850;
   const activeDolar = dolarRate > 0 ? dolarRate : 965;

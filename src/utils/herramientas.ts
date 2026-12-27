@@ -607,16 +607,16 @@ EOF`;
   triggerDownload(`Amuley_Parcela_${lote.numero_lote}_3D.dxf`, dxf, 'application/dxf');
 }
 
-export async function rasterizeAmuleyLogoDataUrl(): Promise<string | null> {
-  try {
-    const res = await fetch('/amuley-logo.svg', { cache: 'force-cache' });
-    if (!res.ok) return null;
-    const svgText = await res.text();
-    const svgBlob = new Blob([svgText], { type: 'image/svg+xml;charset=utf-8' });
-    const url = URL.createObjectURL(svgBlob);
+export async function rasterizeAmuleyLogoDataUrl(
+  customLogoUrl?: string | null,
+  options?: { allowDefaultSvg?: boolean }
+): Promise<string | null> {
+  const cleanCustomUrl = String(customLogoUrl ?? '').trim();
 
-    return await new Promise<string | null>((resolve) => {
+  const drawToPng = (sourceUrl: string, revokeOnDone: boolean): Promise<string | null> =>
+    new Promise<string | null>((resolve) => {
       const img = new Image();
+      img.crossOrigin = 'anonymous';
       img.onload = () => {
         try {
           const canvas = document.createElement('canvas');
@@ -624,25 +624,63 @@ export async function rasterizeAmuleyLogoDataUrl(): Promise<string | null> {
           canvas.height = 240;
           const ctx = canvas.getContext('2d');
           if (!ctx) {
-            URL.revokeObjectURL(url);
+            if (revokeOnDone) URL.revokeObjectURL(sourceUrl);
             resolve(null);
             return;
           }
-          ctx.drawImage(img, 0, 0, 240, 240);
+          const natW = img.naturalWidth || 240;
+          const natH = img.naturalHeight || 240;
+          const scale = Math.min(220 / natW, 220 / natH);
+          const drawW = Math.max(1, Math.round(natW * scale));
+          const drawH = Math.max(1, Math.round(natH * scale));
+          const offsetX = Math.round((240 - drawW) / 2);
+          const offsetY = Math.round((240 - drawH) / 2);
+          ctx.drawImage(img, offsetX, offsetY, drawW, drawH);
           const dataUrl = canvas.toDataURL('image/png');
-          URL.revokeObjectURL(url);
+          if (revokeOnDone) URL.revokeObjectURL(sourceUrl);
           resolve(dataUrl);
         } catch {
-          URL.revokeObjectURL(url);
+          if (revokeOnDone) URL.revokeObjectURL(sourceUrl);
           resolve(null);
         }
       };
       img.onerror = () => {
-        URL.revokeObjectURL(url);
+        if (revokeOnDone) URL.revokeObjectURL(sourceUrl);
         resolve(null);
       };
-      img.src = url;
+      img.src = sourceUrl;
     });
+
+  if (cleanCustomUrl) {
+    try {
+      if (cleanCustomUrl.startsWith('data:image/')) {
+        const png = await drawToPng(cleanCustomUrl, false);
+        if (png) return png;
+      } else {
+        const res = await fetch(cleanCustomUrl, { cache: 'no-store' });
+        if (res.ok) {
+          const blob = await res.blob();
+          const objUrl = URL.createObjectURL(blob);
+          const png = await drawToPng(objUrl, true);
+          if (png) return png;
+        }
+      }
+    } catch {
+      // Fallback below
+    }
+  }
+
+  if (options?.allowDefaultSvg === false) {
+    return null;
+  }
+
+  try {
+    const res = await fetch('/amuley-logo.svg', { cache: 'force-cache' });
+    if (!res.ok) return null;
+    const svgText = await res.text();
+    const svgBlob = new Blob([svgText], { type: 'image/svg+xml;charset=utf-8' });
+    const url = URL.createObjectURL(svgBlob);
+    return await drawToPng(url, true);
   } catch {
     return null;
   }

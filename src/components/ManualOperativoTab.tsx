@@ -3,7 +3,6 @@ import {
   BookOpen,
   Building2,
   CheckCircle2,
-  Clock,
   Compass,
   Cpu,
   Database,
@@ -19,6 +18,7 @@ import {
   Rocket,
   Scale,
   ShieldAlert,
+  Smartphone,
   Sparkles,
   TrendingUp,
   Youtube,
@@ -39,7 +39,7 @@ import {
 } from '../utils/dossierPitchPdf';
 import { formatCLP, formatSquareMeters, formatUF, formatUSD } from '../utils/formatters';
 import {
-  MANUAL_OPERATIVO_SECTIONS,
+  buildManualOperativoSections,
   descargarManualOperativoPDF,
 } from '../utils/manualOperativoPdf';
 import {
@@ -70,7 +70,7 @@ const SECTION_ICONS: Record<string, typeof BookOpen> = {
   e: Scale,
   f: FileText,
   g: Sparkles,
-  h: Clock,
+  h: Smartphone,
   i: Youtube,
   j: FolderCheck,
 };
@@ -102,10 +102,14 @@ export function ManualOperativoTab({
     month: '2-digit',
     year: 'numeric',
   });
-  const contactEmail = config.contenido_web?.contacto?.email || 'amuleypichilemu@gmail.com';
+  const contactEmail =
+    config.contact_email ||
+    config.contenido_web?.contacto?.email ||
+    (config.slug ? `contacto@${config.slug}.cl` : 'contacto@tuproyecto.cl');
   const contactWa = config.whatsapp_number
     ? `+${config.whatsapp_number.replace(/^\+/, '')}`
     : '';
+  const manualSections = useMemo(() => buildManualOperativoSections(config), [config]);
 
   const liveMetrics = useMemo(
     () =>
@@ -184,10 +188,11 @@ export function ManualOperativoTab({
             Manual Operativo Avanzado del Portal · {config.brand_name}
           </h2>
           <p className="text-xs text-zinc-600 leading-relaxed">
-            Guía paso a paso actualizada: Mapa ampliable con barra lateral translúcida, Videos Promocionales
-            Adaptativos (YouTube 16:9 y Shorts 9:16), Modo Terreno Offline sin señal, CAD (.DXF) / MultiPolygon,
-            cotas DEM satelitales, Carpeta Legal R2 de 7 ranuras, Postventa y Escrituras (4 fases / 10 hitos),
-            Gestor de Contenido Total, Estudio Visual Dual (Fotos Reales + Workers AI) y multi-parcelación.
+            Guía paso a paso actualizada: Gestión Multi-Proyecto y Marca Blanca (+ Nueva Parcelación,
+            selector EDITANDO:, Activo/Borrador, logo R2 y eliminación), 3 vías de planos y superficies
+            (CAD .DXF + MultiPolygon, Editor Manual y Cuadro PDF), Estudio Visual IA y galería por
+            parcela, Videos YouTube (16:9 / Shorts 9:16) y tours 360°, Carpeta Legal R2 (7 ranuras),
+            Postventa y Escrituras (4 fases / 10 hitos) y operación en terreno PWA Offline con GPS.
           </p>
         </div>
 
@@ -215,7 +220,7 @@ export function ManualOperativoTab({
           <div className="space-y-1">
             <div className="inline-flex items-center gap-2 text-[11px] font-semibold uppercase tracking-wider text-emerald-200">
               <Rocket className="w-3.5 h-3.5" aria-hidden="true" />
-              <span>Presentación Ejecutiva Multi-Perfil · PDF e Impresión Amuley</span>
+              <span>Presentación Ejecutiva Multi-Perfil · PDF e Impresión {config.brand_name}</span>
             </div>
             <h3 id="pitch-deck-heading" className="font-display text-lg font-bold">
               🚀 Dossier &amp; Pitch Deck Estratégico
@@ -356,7 +361,7 @@ export function ManualOperativoTab({
                 >
                   <FileDown className="w-3.5 h-3.5" aria-hidden="true" />
                   <span>
-                    {generatingPitchPdf ? 'Generando...' : '📄 PDF Formato Amuley'}
+                    {generatingPitchPdf ? 'Generando...' : `📄 PDF Formato ${config.brand_name}`}
                   </span>
                 </button>
               </div>
@@ -494,7 +499,7 @@ export function ManualOperativoTab({
               </span>
               <span>
                 {contactWa ? `WhatsApp ${contactWa} · ` : ''}
-                {contactEmail} · Formato Oficial Amuley
+                {contactEmail} · Formato Oficial {config.brand_name}
               </span>
             </div>
           </article>
@@ -549,10 +554,10 @@ export function ManualOperativoTab({
       {/* Índice interactivo rápido */}
       <div className="rounded-xl border border-zinc-200 bg-white p-4 amuley-print-hide">
         <p className="text-[11px] font-semibold uppercase tracking-wider text-zinc-500 mb-3">
-          Índice de Secciones del Manual Operativo ({MANUAL_OPERATIVO_SECTIONS.length})
+          Índice de Secciones del Manual Operativo ({manualSections.length})
         </p>
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
-          {MANUAL_OPERATIVO_SECTIONS.map((sec) => {
+          {manualSections.map((sec) => {
             const Icon = SECTION_ICONS[sec.code] ?? BookOpen;
             return (
               <button
@@ -581,7 +586,7 @@ export function ManualOperativoTab({
 
       {/* Secciones detalladas */}
       <div className="space-y-5 amuley-print-hide">
-        {MANUAL_OPERATIVO_SECTIONS.map((sec) => {
+        {manualSections.map((sec) => {
           const Icon = SECTION_ICONS[sec.code] ?? BookOpen;
           return (
             <section

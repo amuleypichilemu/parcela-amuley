@@ -370,8 +370,13 @@ function sanitizePdfText(raw: string): string {
 
 export async function descargarManualTecnicoDesplieguePDF(config: ProjectConfig): Promise<void> {
   const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
-  const logoPng = await rasterizeAmuleyLogoDataUrl();
-  const brandName = sanitizePdfText(config.brand_name || 'Parcelas Amuley');
+  const slug = (config.slug || '').trim().toLowerCase();
+  const isDefaultAmuley = slug === 'amuley' || (config.id === 1 && !slug);
+  const logoUrl = (config.logo_url || '').trim() || (config.logo_data_url || '').trim();
+  const logoPng = await rasterizeAmuleyLogoDataUrl(logoUrl, {
+    allowDefaultSvg: isDefaultAmuley,
+  });
+  const brandName = sanitizePdfText(config.brand_name || 'Tu Proyecto Inmobiliario');
   const todayStr = new Date().toLocaleDateString('es-CL', {
     day: '2-digit',
     month: '2-digit',

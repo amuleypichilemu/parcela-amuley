@@ -725,6 +725,10 @@ export default function App() {
       throw new Error(data.error || 'Error al actualizar la configuración.');
     }
     const savedCfg = data.config;
+    syncProyectoConfigInState(savedCfg);
+  };
+
+  const syncProyectoConfigInState = (savedCfg: ProjectConfig) => {
     setConfig(savedCfg);
     setAvailableProyectos((prev) =>
       prev.map((p) =>
@@ -1015,6 +1019,7 @@ export default function App() {
           onSaveLote={handleSaveLote}
           onBatchUpdateLotes={handleBatchUpdateLotes}
           onSaveConfig={handleSaveConfig}
+          onConfigUpdated={syncProyectoConfigInState}
           onUploadGeoJson={handleUploadGeoJson}
           onSaveAvance={handleSaveAvance}
           onDeleteAvance={handleDeleteAvance}

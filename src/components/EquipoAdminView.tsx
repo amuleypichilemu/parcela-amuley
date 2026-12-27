@@ -100,6 +100,7 @@ interface EquipoAdminViewProps {
     updates: Array<{ numero_lote: string; patch: Partial<LoteRecord> }>
   ) => Promise<number | void>;
   onSaveConfig: (patch: Partial<ProjectConfig>) => Promise<void>;
+  onConfigUpdated?: (updatedConfig: ProjectConfig) => void;
   onUploadGeoJson: (
     payload: ParcelaFeatureCollection,
     options?: { syncSuperficie?: boolean; pruneMissing?: boolean }
@@ -154,6 +155,7 @@ export function EquipoAdminView({
   onSaveLote,
   onBatchUpdateLotes,
   onSaveConfig,
+  onConfigUpdated,
   onUploadGeoJson,
   onSaveAvance,
   onDeleteAvance,
@@ -913,21 +915,25 @@ export function EquipoAdminView({
       const data = (await res.json()) as {
         ok?: boolean;
         logo_url?: string;
+        config?: ProjectConfig;
         error?: string;
       };
       if (!res.ok || !data.logo_url) {
         throw new Error(data.error || 'No se pudo subir el logo a R2.');
       }
-      const freshLogoUrl = /[?&]v=\d+/.test(data.logo_url)
-        ? data.logo_url
-        : `${data.logo_url}${data.logo_url.includes('?') ? '&' : '?'}v=${Date.now()}`;
+      const nextConfig = data.config ?? null;
+      const freshLogoUrl = (nextConfig?.logo_url || data.logo_url || '').trim();
       setLogoUrl(freshLogoUrl);
       setAdminProyectos((prev) =>
         prev.map((p) =>
           String(p.id) === String(config.id ?? 1) ? { ...p, logo_url: freshLogoUrl } : p
         )
       );
-      await onSaveConfig({ logo_url: freshLogoUrl });
+      if (nextConfig) {
+        onConfigUpdated?.(nextConfig);
+      } else {
+        onConfigUpdated?.({ ...config, logo_url: freshLogoUrl });
+      }
       setLogoUploadMsg('✓ Logo guardado en R2 y aplicado en Navbar, Hero y Footer.');
     } catch (err) {
       setLogoUploadErr(err instanceof Error ? err.message : 'Error al subir el logo.');
