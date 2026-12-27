@@ -1082,7 +1082,8 @@ export default function App() {
               <AmuleyLogo
                 className="w-[30px] h-[30px] sm:w-[38px] sm:h-[38px] shrink-0 text-xs sm:text-sm"
                 alt={config.brand_name}
-                logoUrl={config.logo_url}
+                logoUrl={config.logo_url || config.logo_data_url}
+                logoDataUrl={config.logo_data_url}
                 brandName={config.brand_name}
                 slug={config.slug}
                 brandColor={config.brand_color}
@@ -1550,7 +1551,8 @@ export default function App() {
             <AmuleyLogo
               className="w-8 h-8 shrink-0 text-xs"
               alt={config.brand_name}
-              logoUrl={config.logo_url}
+              logoUrl={config.logo_url || config.logo_data_url}
+              logoDataUrl={config.logo_data_url}
               brandName={config.brand_name}
               slug={config.slug}
               brandColor={config.brand_color}
@@ -1576,7 +1578,9 @@ export default function App() {
             <a href="#confianza" className="hover:text-stone-900 transition-colors">
               Formas de Pago
             </a>
-            {(config.slug || 'amuley').toLowerCase() === 'amuley' && !config.logo_url && (
+            {(config.slug || 'amuley').toLowerCase() === 'amuley' &&
+              !config.logo_url &&
+              !config.logo_data_url && (
               <span className="inline-flex items-center gap-2 text-stone-500">
                 <button
                   type="button"
@@ -1676,6 +1680,9 @@ export default function App() {
       <QuickGuideModal
         open={quickGuideOpen}
         brandName={config.brand_name}
+        logoUrl={config.logo_url || config.logo_data_url}
+        slug={config.slug}
+        brandColor={config.brand_color}
         onClose={() => setQuickGuideOpen(false)}
         onGoToMap={() => {
           setQuickGuideOpen(false);
@@ -1710,6 +1717,9 @@ export default function App() {
       <AdminAuthModal
         open={adminAuthModalOpen}
         brandName={config.brand_name}
+        logoUrl={config.logo_url || config.logo_data_url}
+        slug={config.slug}
+        brandColor={config.brand_color}
         onClose={() => setAdminAuthModalOpen(false)}
         onAuthSuccess={(token, user) => {
           setAuthToken(token);

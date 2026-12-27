@@ -123,7 +123,8 @@ export function HeroSection({
             <AmuleyLogo
               className="w-16 h-16 sm:w-20 sm:h-20 drop-shadow-lg shrink-0 text-xl sm:text-2xl"
               alt={config.brand_name}
-              logoUrl={config.logo_url}
+              logoUrl={config.logo_url || config.logo_data_url}
+              logoDataUrl={config.logo_data_url}
               brandName={config.brand_name}
               slug={config.slug}
               brandColor={config.brand_color}

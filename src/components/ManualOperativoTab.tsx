@@ -313,7 +313,15 @@ export function ManualOperativoTab({
             <div className="bg-[#2D6A4F] text-white px-5 py-4 flex flex-wrap items-center justify-between gap-4">
               <div className="flex items-center gap-3.5 min-w-0">
                 <div className="w-11 h-11 rounded-full bg-white p-0.5 flex items-center justify-center shrink-0">
-                  <AmuleyLogo className="w-10 h-10" alt={config.brand_name} />
+                  <AmuleyLogo
+                    className="w-10 h-10 text-sm"
+                    alt={config.brand_name}
+                    logoUrl={config.logo_url || config.logo_data_url}
+                    logoDataUrl={config.logo_data_url}
+                    brandName={config.brand_name}
+                    slug={config.slug}
+                    brandColor={config.brand_color}
+                  />
                 </div>
                 <div className="min-w-0">
                   <p className="text-[10px] font-bold uppercase tracking-wider text-emerald-200">

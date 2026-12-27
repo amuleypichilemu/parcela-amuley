@@ -11,6 +11,9 @@ export interface AdminUser {
 interface AdminAuthModalProps {
   open: boolean;
   brandName: string;
+  logoUrl?: string | null;
+  slug?: string;
+  brandColor?: string;
   onClose: () => void;
   onAuthSuccess: (token: string, user: AdminUser) => void;
 }
@@ -18,6 +21,9 @@ interface AdminAuthModalProps {
 export function AdminAuthModal({
   open,
   brandName,
+  logoUrl,
+  slug,
+  brandColor,
   onClose,
   onAuthSuccess,
 }: AdminAuthModalProps) {
@@ -122,7 +128,14 @@ export function AdminAuthModal({
         </button>
 
         <div className="flex justify-center">
-          <AmuleyLogo className="w-16 h-16" alt={brandName} />
+          <AmuleyLogo
+            className="w-16 h-16 text-xl"
+            alt={brandName}
+            logoUrl={logoUrl}
+            brandName={brandName}
+            slug={slug}
+            brandColor={brandColor}
+          />
         </div>
 
         <div className="space-y-1.5 text-center">

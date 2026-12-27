@@ -4,6 +4,7 @@ interface AmuleyLogoProps {
   className?: string;
   alt?: string;
   logoUrl?: string | null;
+  logoDataUrl?: string | null;
   brandName?: string;
   slug?: string;
   brandColor?: string;
@@ -23,6 +24,7 @@ export function AmuleyLogo({
   className = 'w-10 h-10',
   alt = 'Emblema del proyecto',
   logoUrl,
+  logoDataUrl,
   brandName,
   slug,
   brandColor = '#2D6A4F',
@@ -32,18 +34,20 @@ export function AmuleyLogo({
   const skyGradId = `amuley-sky-grad-${uid}`;
   const [imgError, setImgError] = useState(false);
 
-  const cleanLogoUrl = (logoUrl || '').trim();
+  const effectiveLogoUrl = (logoUrl || '').trim() || (logoDataUrl || '').trim();
   const normalizedSlug = (slug || '').trim().toLowerCase();
   const isAmuley = !normalizedSlug || normalizedSlug === 'amuley';
 
   useEffect(() => {
     setImgError(false);
-  }, [cleanLogoUrl]);
+  }, [effectiveLogoUrl]);
 
-  if (cleanLogoUrl && !imgError) {
+  // Prioridad absoluta: si existe logo personalizado (logo_url o logo_data_url), siempre mostrarlo incluso en 'amuley'.
+  if (effectiveLogoUrl && !imgError) {
     return (
       <img
-        src={cleanLogoUrl}
+        key={effectiveLogoUrl}
+        src={effectiveLogoUrl}
         alt={alt || brandName || 'Logo del proyecto'}
         referrerPolicy="no-referrer"
         onError={() => setImgError(true)}

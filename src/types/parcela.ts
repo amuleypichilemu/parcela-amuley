@@ -118,6 +118,7 @@ export interface ProjectSummary {
   sector?: string;
   activo?: boolean;
   logo_url?: string;
+  logo_data_url?: string;
 }
 
 export interface CreateProjectPayload {
@@ -145,6 +146,7 @@ export interface ProjectConfig {
   whatsapp_number: string;
   contact_email?: string;
   logo_url?: string;
+  logo_data_url?: string;
   project_desc: string;
   project_legal: string;
   marquee_text?: string;

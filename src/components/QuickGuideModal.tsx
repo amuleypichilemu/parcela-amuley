@@ -16,6 +16,9 @@ import { AmuleyLogo } from './AmuleyLogo';
 interface QuickGuideModalProps {
   open: boolean;
   brandName: string;
+  logoUrl?: string | null;
+  slug?: string;
+  brandColor?: string;
   onClose: () => void;
   onGoToMap: () => void;
 }
@@ -104,6 +107,9 @@ const GUIDE_STEPS = [
 export function QuickGuideModal({
   open,
   brandName,
+  logoUrl,
+  slug,
+  brandColor,
   onClose,
   onGoToMap,
 }: QuickGuideModalProps) {
@@ -132,7 +138,14 @@ export function QuickGuideModal({
       >
         <div className="bg-[#2D6A4F] text-white px-6 py-4 flex items-center justify-between gap-4 shrink-0">
           <div className="flex items-center gap-3 min-w-0">
-            <AmuleyLogo className="w-10 h-10 shrink-0" alt={brandName} />
+            <AmuleyLogo
+              className="w-10 h-10 shrink-0 text-sm"
+              alt={brandName}
+              logoUrl={logoUrl}
+              brandName={brandName}
+              slug={slug}
+              brandColor={brandColor}
+            />
             <div className="min-w-0">
               <p className="text-[11px] uppercase tracking-wider font-semibold text-emerald-200">
                 Guía Rápida para Visitantes y Compradores

@@ -802,7 +802,7 @@ export function EquipoAdminView({
     setWhatsappNumber(config.whatsapp_number);
     setProjectLegal(config.project_legal);
     setProjectActivo(config.activo !== false);
-    setLogoUrl(config.logo_url || '');
+    setLogoUrl(config.logo_url || config.logo_data_url || '');
     setMarqueeText(config.marquee_text || buildDefaultMarquee(config));
     setHeroImageUrl(config.hero_image_url || DEFAULT_HERO_IMG);
     setCostEscritura(String(config.cost_escritura));
@@ -918,8 +918,16 @@ export function EquipoAdminView({
       if (!res.ok || !data.logo_url) {
         throw new Error(data.error || 'No se pudo subir el logo a R2.');
       }
-      setLogoUrl(data.logo_url);
-      await onSaveConfig({ logo_url: data.logo_url });
+      const freshLogoUrl = /[?&]v=\d+/.test(data.logo_url)
+        ? data.logo_url
+        : `${data.logo_url}${data.logo_url.includes('?') ? '&' : '?'}v=${Date.now()}`;
+      setLogoUrl(freshLogoUrl);
+      setAdminProyectos((prev) =>
+        prev.map((p) =>
+          String(p.id) === String(config.id ?? 1) ? { ...p, logo_url: freshLogoUrl } : p
+        )
+      );
+      await onSaveConfig({ logo_url: freshLogoUrl });
       setLogoUploadMsg('✓ Logo guardado en R2 y aplicado en Navbar, Hero y Footer.');
     } catch (err) {
       setLogoUploadErr(err instanceof Error ? err.message : 'Error al subir el logo.');
@@ -1526,7 +1534,7 @@ export function EquipoAdminView({
         project_legal: projectLegal,
         marquee_text: marqueeText,
         hero_image_url: heroImageUrl,
-        logo_url: logoUrl,
+        logo_url: (logoUrl || config.logo_url || '').trim(),
         activo: projectActivo,
         cost_escritura: Number(costEscritura),
         cost_agua: Number(costAgua),
@@ -1594,7 +1602,8 @@ export function EquipoAdminView({
             <AmuleyLogo
               className="w-8 h-8 shrink-0 text-xs"
               alt={config.brand_name}
-              logoUrl={logoUrl}
+              logoUrl={logoUrl || config.logo_url || config.logo_data_url}
+              logoDataUrl={config.logo_data_url}
               brandName={config.brand_name}
               slug={config.slug}
               brandColor={config.brand_color}
@@ -1679,7 +1688,8 @@ export function EquipoAdminView({
               <AmuleyLogo
                 className="w-16 h-16 text-xl"
                 alt={config.brand_name}
-                logoUrl={logoUrl}
+                logoUrl={logoUrl || config.logo_url || config.logo_data_url}
+                logoDataUrl={config.logo_data_url}
                 brandName={config.brand_name}
                 slug={config.slug}
                 brandColor={config.brand_color}
@@ -3316,7 +3326,8 @@ export function EquipoAdminView({
                     <AmuleyLogo
                       className="w-16 h-16 shrink-0 text-lg"
                       alt={config.brand_name}
-                      logoUrl={logoUrl}
+                      logoUrl={logoUrl || config.logo_url || config.logo_data_url}
+                      logoDataUrl={config.logo_data_url}
                       brandName={config.brand_name}
                       slug={config.slug}
                       brandColor={config.brand_color}
