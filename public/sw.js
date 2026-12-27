@@ -1,5 +1,4 @@
-const APP_CACHE = 'amuley-app-v2';
-const API_CACHE = 'amuley-api-v1';
+const APP_CACHE = 'amuley-app-v3';
 const TILE_CACHE = 'amuley-tiles-v1';
 
 const PRECACHE_URLS = [
@@ -43,7 +42,7 @@ self.addEventListener('install', (event) => {
 });
 
 self.addEventListener('activate', (event) => {
-  const validCaches = new Set([APP_CACHE, API_CACHE, TILE_CACHE]);
+  const validCaches = new Set([APP_CACHE, TILE_CACHE]);
   event.waitUntil(
     caches
       .keys()
@@ -96,8 +95,9 @@ self.addEventListener('fetch', (event) => {
   const url = new URL(request.url);
   if (url.protocol !== 'http:' && url.protocol !== 'https:') return;
 
-  // Never cache admin mutations/auth or lead submissions
-  if (url.pathname.startsWith('/api/admin') || url.pathname === '/api/leads') {
+  // NetworkOnly for ALL /api/* requests so frontend always reads real D1/R2 data
+  if (url.pathname.startsWith('/api/')) {
+    event.respondWith(fetch(request, { cache: 'no-store' }));
     return;
   }
 
@@ -158,32 +158,7 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // 3. Public API endpoints (/api/proyecto, /api/indicadores): Network-First with API cache fallback
-  if (url.pathname === '/api/proyecto' || url.pathname === '/api/indicadores') {
-    event.respondWith(
-      caches.open(API_CACHE).then(async (cache) => {
-        try {
-          const networkRes = await fetch(request);
-          if (networkRes && networkRes.ok) {
-            cache.put(url.pathname, networkRes.clone());
-          }
-          return networkRes;
-        } catch {
-          const cached =
-            (await cache.match(url.pathname)) || (await cache.match(request));
-          if (cached) return cached;
-          return new Response(
-            JSON.stringify({ offline: true, error: 'Sin conexión a internet.' }),
-            {
-              status: 503,
-              headers: { 'Content-Type': 'application/json' },
-            }
-          );
-        }
-      })
-    );
-    return;
-  }
+  // 3. All /api/* endpoints are handled above with NetworkOnly (never cached in SW)
 
   // 4. App navigation: Network-First with fallback to cached root shell
   if (request.mode === 'navigate') {

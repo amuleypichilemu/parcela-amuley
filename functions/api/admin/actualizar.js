@@ -909,11 +909,24 @@ export async function onRequestPost(context) {
     });
 
     const logoUrl = `/api/proyecto?media=${encodeURIComponent(key)}&v=${Date.now()}`;
-    await env.DB.prepare(
-      `UPDATE proyectos SET logo_url = ?, updated_at = ? WHERE CAST(id AS TEXT) = CAST(? AS TEXT)`
-    )
-      .bind(logoUrl, now, proyectoId)
-      .run();
+    try {
+      await env.DB.prepare(
+        `UPDATE proyectos SET logo_url = ?, logo_data_url = '', updated_at = ? WHERE CAST(id AS TEXT) = CAST(? AS TEXT)`
+      )
+        .bind(logoUrl, now, proyectoId)
+        .run();
+    } catch (updateErr) {
+      const msg = String(updateErr?.message || updateErr || '').toLowerCase();
+      if (msg.includes('logo_data_url')) {
+        await env.DB.prepare(
+          `UPDATE proyectos SET logo_url = ?, updated_at = ? WHERE CAST(id AS TEXT) = CAST(? AS TEXT)`
+        )
+          .bind(logoUrl, now, proyectoId)
+          .run();
+      } else {
+        throw updateErr;
+      }
+    }
 
     const updatedRow = await env.DB.prepare(
       `SELECT * FROM proyectos WHERE CAST(id AS TEXT) = CAST(? AS TEXT) LIMIT 1`

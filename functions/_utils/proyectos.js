@@ -653,10 +653,17 @@ export function formatProyectoConfigFromRow(proyectoRow) {
           : `${[resolvedSector, resolvedComuna].filter(Boolean).join(', ')} · Rol Propio`)
     ),
     brand_color: String(proyectoRow.brand_color ?? '#2D6A4F'),
-    logo_url: String(proyectoRow.logo_url || proyectoRow.logo_data_url || ''),
-    ...(proyectoRow.logo_data_url
-      ? { logo_data_url: String(proyectoRow.logo_data_url) }
-      : {}),
+    ...(() => {
+      const cleanLogoUrl = String(proyectoRow.logo_url || '').trim();
+      const cleanLogoDataUrl = String(proyectoRow.logo_data_url || '').trim();
+      if (cleanLogoUrl) {
+        return { logo_url: cleanLogoUrl };
+      }
+      return {
+        logo_url: cleanLogoDataUrl,
+        ...(cleanLogoDataUrl ? { logo_data_url: cleanLogoDataUrl } : {}),
+      };
+    })(),
     whatsapp_number: String(proyectoRow.whatsapp_number ?? '56987654321'),
     contact_email: String(
       proyectoRow.contact_email ??

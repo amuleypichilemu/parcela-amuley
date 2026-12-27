@@ -316,16 +316,23 @@ export async function onRequestGet(context) {
 
     const config = formatProyectoConfigFromRow(proyectoRow);
 
-    return jsonResponse({
-      config,
-      proyecto_id: proyectoId,
-      proyectos: domainProyectos,
-      lotes,
-      avances,
-      documentos_legales: documentosLegales,
-      geojson,
-      source: 'cloudflare-d1',
-    });
+    return jsonResponse(
+      {
+        config,
+        proyecto_id: proyectoId,
+        proyectos: domainProyectos,
+        lotes,
+        avances,
+        documentos_legales: documentosLegales,
+        geojson,
+        source: 'cloudflare-d1',
+      },
+      200,
+      {
+        'Cache-Control': 'no-store, no-cache, must-revalidate',
+        Pragma: 'no-cache',
+      }
+    );
   } catch (err) {
     console.error('Error en GET /api/proyecto:', err);
     return jsonResponse(
