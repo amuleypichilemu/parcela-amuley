@@ -255,15 +255,8 @@ export async function onRequestDelete(context) {
     }
   }
 
-  if (!targetId) {
-    return jsonResponse({ error: 'Debes indicar el ID de la parcelación a eliminar.' }, 400);
-  }
-
-  if (targetId === '1') {
-    return jsonResponse(
-      { error: 'La parcelación principal (ID 1) no puede ser eliminada.' },
-      400
-    );
+  if (!targetId || targetId === '1') {
+    return jsonResponse({ error: 'No se puede eliminar el proyecto principal' }, 400);
   }
 
   const existing = await env.DB.prepare(
@@ -278,10 +271,7 @@ export async function onRequestDelete(context) {
 
   const canonicalId = String(existing.id);
   if (canonicalId === '1') {
-    return jsonResponse(
-      { error: 'La parcelación principal (ID 1) no puede ser eliminada.' },
-      400
-    );
+    return jsonResponse({ error: 'No se puede eliminar el proyecto principal' }, 400);
   }
 
   try {
