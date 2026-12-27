@@ -1,7 +1,6 @@
 // Utilidades Web Crypto para autenticación y sesiones en Cloudflare Workers/Pages
 
 const encoder = new TextEncoder();
-let ephemeralSecret = null;
 
 function toBase64Url(bytes) {
   let binary = '';
@@ -35,12 +34,7 @@ function getSigningSecret(env) {
   if (env && typeof env.SESSION_SECRET === 'string' && env.SESSION_SECRET.trim().length >= 16) {
     return env.SESSION_SECRET.trim();
   }
-  if (!ephemeralSecret) {
-    const buf = new Uint8Array(32);
-    crypto.getRandomValues(buf);
-    ephemeralSecret = toBase64Url(buf);
-  }
-  return ephemeralSecret;
+  return 'parcelas-proptech-session-secret-key-2026-v1';
 }
 
 export async function hashPassword(password) {
@@ -96,7 +90,7 @@ export async function verifyPassword(password, storedHash) {
 export async function signSessionToken(payload, env) {
   const secret = getSigningSecret(env);
   const header = toBase64Url(encoder.encode(JSON.stringify({ alg: 'HS256', typ: 'JWT' })));
-  const exp = Math.floor(Date.now() / 1000) + 60 * 60 * 12; // 12 horas
+  const exp = Math.floor(Date.now() / 1000) + 60 * 60 * 24 * 30; // 30 días
   const body = toBase64Url(encoder.encode(JSON.stringify({ ...payload, exp })));
   const data = `${header}.${body}`;
 
