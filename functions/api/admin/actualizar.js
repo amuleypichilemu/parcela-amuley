@@ -637,12 +637,21 @@ export async function onRequestPost(context) {
       return jsonResponse({ error: 'URL de fotografía de conectividad inválida.' }, 400);
     }
 
-    const rawLogoUrl =
+    let rawLogoUrl =
       body?.logo_url !== undefined
         ? String(body.logo_url || '').trim().slice(0, 400)
         : String(current.logo_url || '');
     if (rawLogoUrl && !isSafeImageUrl(rawLogoUrl)) {
       return jsonResponse({ error: 'URL de logo personalizado inválida.' }, 400);
+    }
+    if (rawLogoUrl && /\/api\/proyecto\?media=proyectos(%2F|\/)\d+(%2F|\/)logo(?:$|[&#])/i.test(rawLogoUrl)) {
+      const hasVersion = /[?&]v=\d+/.test(rawLogoUrl);
+      if (!hasVersion) {
+        const currentLogo = String(current.logo_url || '').trim();
+        rawLogoUrl = /[?&]v=\d+/.test(currentLogo)
+          ? currentLogo
+          : `${rawLogoUrl}${rawLogoUrl.includes('?') ? '&' : '?'}v=${Date.now()}`;
+      }
     }
     const contactEmail =
       typeof body?.contact_email === 'string'

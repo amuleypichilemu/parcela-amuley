@@ -72,7 +72,12 @@ export async function onRequestGet(context) {
       }
       headers.set('etag', obj.httpEtag);
       headers.set('X-Content-Type-Options', 'nosniff');
-      headers.set('Cache-Control', 'public, max-age=300');
+      if (mediaKey.toLowerCase().endsWith('/logo')) {
+        headers.set('Cache-Control', 'no-cache, no-store, must-revalidate');
+        headers.set('Pragma', 'no-cache');
+      } else {
+        headers.set('Cache-Control', 'public, max-age=300');
+      }
       return new Response(obj.body, { headers });
     }
 
