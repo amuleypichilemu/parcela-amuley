@@ -16,8 +16,13 @@ interface D1Database {
   prepare(query: string): D1PreparedStatement;
 }
 
+interface WorkersAI {
+  run(model: string, input: Record<string, unknown>): Promise<unknown>;
+}
+
 interface AsistenteEnv {
   DB?: D1Database;
+  AI?: WorkersAI;
   GEMINI_API_KEY?: string;
   PARCELAS_ADMIN_KEY?: string;
   ADMIN_PASSCODE?: string;
@@ -241,30 +246,62 @@ function findBestCapa2Match(
   return bestRow;
 }
 
+function sanitizeDiagnostic(raw: string, secret?: string): string {
+  let out = String(raw || '').trim();
+  if (secret) {
+    out = out.split(secret).join('[REDACTED]');
+  }
+  return out
+    .replace(/AIza[0-9A-Za-z_-]{10,}/g, '[REDACTED]')
+    .replace(/AQ\.[0-9A-Za-z._-]{10,}/g, '[REDACTED]')
+    .slice(0, 300);
+}
+
+function extractWorkersAiText(result: unknown): string {
+  if (typeof result === 'string') return result.trim();
+  if (!result || typeof result !== 'object') return '';
+  const rec = result as Record<string, unknown>;
+  if (typeof rec.response === 'string') return rec.response.trim();
+  const choices = Array.isArray(rec.choices) ? rec.choices : [];
+  const firstMsg = (choices[0] as { message?: { content?: unknown } } | undefined)?.message?.content;
+  if (typeof firstMsg === 'string') return firstMsg.trim();
+  return '';
+}
+
 async function callGeminiModel(
   model: string,
   apiKey: string,
   systemInstruction: string,
   contents: Array<{ role: 'user' | 'model'; parts: Array<{ text: string }> }>
 ): Promise<{ status: number; text?: string; error?: string }> {
-  const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`;
-  const res = await fetch(endpoint, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      'x-goog-api-key': apiKey,
-    },
-    body: JSON.stringify({
-      systemInstruction: {
-        parts: [{ text: systemInstruction }],
+  const baseEndpoint = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`;
+  const endpoint = apiKey.startsWith('AIza')
+    ? `${baseEndpoint}?key=${encodeURIComponent(apiKey)}`
+    : baseEndpoint;
+
+  let res: Response;
+  try {
+    res = await fetch(endpoint, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-goog-api-key': apiKey,
       },
-      contents,
-      generationConfig: {
-        temperature: 0.4,
-        maxOutputTokens: 650,
-      },
-    }),
-  });
+      body: JSON.stringify({
+        systemInstruction: {
+          parts: [{ text: systemInstruction }],
+        },
+        contents,
+        generationConfig: {
+          temperature: 0.4,
+          maxOutputTokens: 650,
+        },
+      }),
+    });
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    return { status: 0, error: sanitizeDiagnostic(msg, apiKey) };
+  }
 
   if (!res.ok) {
     let errText = '';
@@ -273,21 +310,26 @@ async function callGeminiModel(
     } catch {
       errText = '';
     }
-    return { status: res.status, error: errText.slice(0, 300) };
+    return { status: res.status, error: sanitizeDiagnostic(errText, apiKey) };
   }
 
-  const data = (await res.json()) as {
-    candidates?: Array<{
-      content?: { parts?: Array<{ text?: string }> };
-    }>;
-  };
-  const reply =
-    data?.candidates?.[0]?.content?.parts
-      ?.map((p) => p?.text || '')
-      .join('')
-      .trim() || '';
+  try {
+    const data = (await res.json()) as {
+      candidates?: Array<{
+        content?: { parts?: Array<{ text?: string }> };
+      }>;
+    };
+    const reply =
+      data?.candidates?.[0]?.content?.parts
+        ?.map((p) => p?.text || '')
+        .join('')
+        .trim() || '';
 
-  return { status: 200, text: reply };
+    return { status: 200, text: reply };
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    return { status: 200, text: '', error: sanitizeDiagnostic(msg, apiKey) };
+  }
 }
 
 export async function onRequestPost(context: PagesContext): Promise<Response> {
@@ -464,13 +506,13 @@ export async function onRequestPost(context: PagesContext): Promise<Response> {
       }
     }
 
-    // 3. Capa 3: Gemini + Inventario en vivo + Memoria aprobada (solo admin puede guardar en asistente_memoria)
+    // 3. Capa 3: Gemini (2.5-flash -> 2.0-flash) con fallback a Cloudflare Workers AI (env.AI)
     const apiKey = String(env.GEMINI_API_KEY || '').trim();
-    if (!apiKey) {
+    if (!apiKey && !env.AI) {
       return jsonResponse(
         {
           error:
-            'El asistente avanzado no está configurado aún (falta GEMINI_API_KEY en las variables del servidor).',
+            'El asistente avanzado no está configurado aún (falta GEMINI_API_KEY o binding AI en el servidor).',
         },
         503
       );
@@ -525,42 +567,73 @@ export async function onRequestPost(context: PagesContext): Promise<Response> {
       parts: [{ text: userMessage }],
     });
 
-    try {
-      let result = await callGeminiModel(
-        'gemini-2.5-flash-lite',
-        apiKey,
-        systemInstruction,
-        contents
-      );
-      if (result.status !== 200 || !result.text) {
-        result = await callGeminiModel(
-          'gemini-2.5-flash',
+    const diagnostics: string[] = [];
+
+    if (apiKey) {
+      const geminiModels = ['gemini-2.5-flash', 'gemini-2.0-flash'];
+      for (const model of geminiModels) {
+        const result = await callGeminiModel(
+          model,
           apiKey,
           systemInstruction,
           contents
         );
+        if (result.status === 200 && result.text) {
+          return jsonResponse({
+            ok: true,
+            reply: result.text,
+            capa: 3,
+          });
+        }
+        const msg = `${model} (${result.status}): ${result.error || 'sin respuesta'}`;
+        diagnostics.push(msg);
+        console.error('Error Gemini API:', msg);
       }
-
-      if (result.status !== 200 || !result.text) {
-        console.error('Error Gemini API:', result.status, result.error);
-        return jsonResponse(
-          { error: 'El asistente no pudo responder en este momento. Intenta nuevamente.' },
-          502
-        );
-      }
-
-      return jsonResponse({
-        ok: true,
-        reply: result.text,
-        capa: 3,
-      });
-    } catch (err) {
-      console.error('Excepción llamando a Gemini:', err);
-      return jsonResponse(
-        { error: 'Error de conexión con el servicio de IA. Intenta en unos segundos.' },
-        502
-      );
+    } else {
+      diagnostics.push('GEMINI_API_KEY no configurada');
     }
+
+    // Fallback de emergencia: Cloudflare Workers AI (env.AI)
+    if (env.AI) {
+      try {
+        const aiMessages = [
+          { role: 'system', content: systemInstruction },
+          ...contents.map((c) => ({
+            role: c.role === 'model' ? 'assistant' : 'user',
+            content: c.parts.map((p) => p.text).join(''),
+          })),
+        ];
+        const aiRes = await env.AI.run('@cf/meta/llama-3.3-70b-instruct-fp8-fast', {
+          messages: aiMessages,
+          temperature: 0.4,
+          max_tokens: 650,
+        });
+        const aiReply = extractWorkersAiText(aiRes);
+        if (aiReply) {
+          return jsonResponse({
+            ok: true,
+            reply: aiReply,
+            capa: 3,
+          });
+        }
+        diagnostics.push('workers-ai: respuesta vacía');
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        const safeMsg = sanitizeDiagnostic(msg, apiKey);
+        diagnostics.push(`workers-ai: ${safeMsg}`);
+        console.error('Error Cloudflare Workers AI:', safeMsg);
+      }
+    } else {
+      diagnostics.push('env.AI no disponible');
+    }
+
+    return jsonResponse(
+      {
+        error: 'El asistente no pudo responder en este momento. Intenta nuevamente.',
+        detail: diagnostics.join(' | '),
+      },
+      502
+    );
   }
 
   return jsonResponse(
