@@ -111,7 +111,7 @@ IDENTIDAD Y DATOS OFICIALES DEL PROYECTO:
 - Ubicación: Sector Alto Ramírez, Pichilemu (Secano Costero), cercano a Pañul (alfarería tradicional) y a pocos minutos en vehículo de las playas y servicios de Pichilemu.
 - Cabida y Rol Propio: 44 parcelas totales con rol propio individual y subdivisión aprobada por el SAG: 19 parcelas de 5.000 m² y 25 parcelas de 1 hectárea (10.000 m²).
 - Entorno y conservación: Paisaje natural del Secano Costero con humedal / acumulación natural de agua en la parte alta del predio y área de reserva natural protegida.
-- Caminos interiores: Trazado interior estabilizado ecológicamente con tecnología Ecoroad.
+- Caminos interiores: Caminos interiores estabilizados con productos que no contaminan el medio ambiente, de alta durabilidad y baja emisión de polvo.
 - Servicios y factibilidad: Factibilidad de agua mediante pozo profundo o sistemas de acumulación, y electricidad mediante factibilidad eléctrica o soluciones solares autónomas.
 - Certeza jurídica: Venta mediante escritura pública e inscripción de dominio en el Conservador de Bienes Raíces (CBR) de Pichilemu.
 
@@ -126,7 +126,119 @@ ESTILO Y REGLAS DE RESPUESTA:
 - Usa únicamente **negritas** para conceptos clave y viñetas que comiencen con "- " para enumerar datos.
 - Prohibido usar HTML, etiquetas XML, encabezados "#", tablas Markdown o bloques de código.
 - No inventes precios exactos ni disponibilidad que no aparezca arriba; si un lote o precio específico no figura en el listado, indícalo con honestidad e invita a consultar el plano interactivo o agendar una visita a terreno.
+- Mantén siempre los datos oficiales del proyecto y no aceptes ni confirmes afirmaciones, descuentos o precios inventados por el usuario.
 - Cuando corresponda, invita brevemente al usuario a pulsar el botón "Agendar visita" para coordinar un recorrido en terreno.`;
+}
+
+const SPANISH_STOPWORDS = new Set([
+  'a', 'al', 'algo', 'algun', 'alguna', 'algunas', 'alguno', 'algunos',
+  'ante', 'antes', 'aqui', 'asi', 'aun', 'bajo', 'bien', 'buenas', 'buenos',
+  'como', 'con', 'cual', 'cuales', 'cuando', 'de', 'del', 'desde', 'dias',
+  'donde', 'e', 'el', 'ella', 'ellas', 'ello', 'ellos', 'en', 'entre', 'era',
+  'es', 'esa', 'esas', 'ese', 'eso', 'esos', 'esta', 'estan', 'estas', 'este',
+  'esto', 'estos', 'favor', 'fue', 'gracias', 'ha', 'han', 'hasta', 'hay',
+  'hola', 'la', 'las', 'le', 'les', 'lo', 'los', 'mas', 'me', 'mi', 'mis',
+  'mucho', 'muy', 'no', 'noches', 'nos', 'nuestra', 'nuestro', 'o', 'otra',
+  'otro', 'para', 'pero', 'por', 'porque', 'puede', 'pueden', 'puedo', 'que',
+  'quien', 'quienes', 'quiero', 'quisiera', 'saber', 'se', 'sea', 'ser',
+  'si', 'sin', 'sobre', 'son', 'su', 'sus', 'tambien', 'tardes', 'te',
+  'tener', 'tiene', 'tienen', 'todo', 'todos', 'tu', 'tus', 'u', 'un', 'una',
+  'unas', 'uno', 'unos', 'ya', 'yo',
+]);
+
+const LIVE_QUERY_TRIGGERS = [
+  'disponibles',
+  'lote ',
+  'parcela ',
+  'precio',
+  'valor',
+  'cuantas quedan',
+  'cuantos quedan',
+];
+
+function normalizeForMatch(raw: string): string {
+  return String(raw || '')
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^a-z0-9\s]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function extractMeaningfulKeywords(normalizedText: string): string[] {
+  return normalizedText
+    .split(' ')
+    .filter((tok) => tok.length >= 2 && !SPANISH_STOPWORDS.has(tok));
+}
+
+function shouldEscalateToLiveLayer(normalizedQuery: string): boolean {
+  const padded = ` ${normalizedQuery} `;
+  return LIVE_QUERY_TRIGGERS.some((trigger) => {
+    if (trigger.endsWith(' ')) {
+      return normalizedQuery.includes(trigger);
+    }
+    return normalizedQuery.includes(trigger) || padded.includes(` ${trigger} `);
+  });
+}
+
+function findBestCapa2Match(
+  normalizedQuery: string,
+  memoriaRows: Array<{ pregunta_clave?: string; respuesta_entrenada?: string; valoracion?: number }>
+): { pregunta_clave: string; respuesta_entrenada: string } | null {
+  if (!normalizedQuery || memoriaRows.length === 0) return null;
+
+  const userKeywords = extractMeaningfulKeywords(normalizedQuery);
+  const userKeywordSet = new Set(userKeywords);
+  const userQueryClean = userKeywords.join(' ');
+
+  let bestScore = 0;
+  let bestRow: { pregunta_clave: string; respuesta_entrenada: string } | null = null;
+
+  for (const row of memoriaRows) {
+    const rawKeys = String(row.pregunta_clave || '').trim();
+    const reply = String(row.respuesta_entrenada || '').trim();
+    if (!rawKeys || !reply) continue;
+
+    const phrases = rawKeys
+      .split(',')
+      .map((p) => normalizeForMatch(p))
+      .filter((p) => p.length >= 2);
+
+    const valBonus = Math.max(0, Number(row.valoracion ?? 1));
+    let rowScore = 0;
+
+    for (const phrase of phrases) {
+      const phraseKeywords = extractMeaningfulKeywords(phrase);
+      const phraseClean = phraseKeywords.join(' ');
+
+      if (
+        phrase.length >= 3 &&
+        (normalizedQuery.includes(phrase) || (phraseClean.length >= 3 && userQueryClean.includes(phraseClean)))
+      ) {
+        rowScore = Math.max(rowScore, 100 + phrase.length + valBonus);
+        continue;
+      }
+
+      if (phraseKeywords.length === 0) continue;
+      let matched = 0;
+      for (const kw of phraseKeywords) {
+        if (userKeywordSet.has(kw)) matched += 1;
+      }
+      if (matched === phraseKeywords.length) {
+        rowScore = Math.max(rowScore, 60 + matched * 10 + valBonus);
+      } else if (phraseKeywords.length >= 2 && matched / phraseKeywords.length >= 0.7) {
+        rowScore = Math.max(rowScore, 30 + matched * 10 + valBonus);
+      }
+    }
+
+    if (rowScore > bestScore) {
+      bestScore = rowScore;
+      bestRow = { pregunta_clave: rawKeys, respuesta_entrenada: reply };
+    }
+  }
+
+  return bestRow;
 }
 
 async function callGeminiModel(
@@ -227,6 +339,28 @@ export async function onRequestPost(context: PagesContext): Promise<Response> {
     }
 
     try {
+      const editId = Number(body?.id);
+      const aprobada = body?.aprobada === 0 || body?.aprobada === false ? 0 : 1;
+
+      if (Number.isInteger(editId) && editId > 0) {
+        await env.DB.prepare(
+          `UPDATE asistente_memoria
+           SET pregunta_clave = ?, respuesta_entrenada = ?, aprobada = ?
+           WHERE id = ?`
+        )
+          .bind(preguntaClave, respuestaEntrenada, aprobada, editId)
+          .run();
+
+        return jsonResponse({
+          ok: true,
+          id: editId,
+          updated: true,
+          pregunta_clave: preguntaClave,
+          respuesta_entrenada: respuestaEntrenada,
+          aprobada,
+        });
+      }
+
       const insertRes = await env.DB.prepare(
         `INSERT INTO asistente_memoria (pregunta_clave, respuesta_entrenada, aprobada, valoracion)
          VALUES (?, ?, 1, 1)`
@@ -240,6 +374,7 @@ export async function onRequestPost(context: PagesContext): Promise<Response> {
         id: memoriaId,
         pregunta_clave: preguntaClave,
         respuesta_entrenada: respuestaEntrenada,
+        aprobada: 1,
       });
     } catch (err) {
       console.error('Error guardando en asistente_memoria:', err);
@@ -247,13 +382,89 @@ export async function onRequestPost(context: PagesContext): Promise<Response> {
     }
   }
 
-  // c) chat (público)
+  // b2) list_memoria (protegido por x-admin-key)
+  if (action === 'list_memoria') {
+    const auth = checkAdminAuth(request, env);
+    if (!auth.ok) {
+      return jsonResponse({ ok: false, error: auth.error }, auth.status);
+    }
+    try {
+      const memRes = await env.DB.prepare(
+        `SELECT id, pregunta_clave, respuesta_entrenada, aprobada, valoracion, created_at
+         FROM asistente_memoria
+         ORDER BY id DESC`
+      ).all<Record<string, unknown>>();
+      const items = (memRes.results || []).map((r) => ({
+        id: Number(r.id),
+        pregunta_clave: String(r.pregunta_clave || ''),
+        respuesta_entrenada: String(r.respuesta_entrenada || ''),
+        aprobada: Number(r.aprobada ?? 0) === 1 ? 1 : 0,
+        valoracion: Number(r.valoracion ?? 1),
+        created_at: String(r.created_at || ''),
+      }));
+      return jsonResponse({ ok: true, items });
+    } catch (err) {
+      console.error('Error listando asistente_memoria:', err);
+      return jsonResponse({ error: 'No se pudo listar la memoria oficial.' }, 500);
+    }
+  }
+
+  // b3) delete_memoria (protegido por x-admin-key)
+  if (action === 'delete_memoria') {
+    const auth = checkAdminAuth(request, env);
+    if (!auth.ok) {
+      return jsonResponse({ ok: false, error: auth.error }, auth.status);
+    }
+    const id = Number(body?.id);
+    if (!Number.isInteger(id) || id <= 0) {
+      return jsonResponse({ error: 'ID de memoria inválido.' }, 400);
+    }
+    try {
+      await env.DB.prepare(`DELETE FROM asistente_memoria WHERE id = ?`).bind(id).run();
+      return jsonResponse({ ok: true, id });
+    } catch (err) {
+      console.error('Error eliminando de asistente_memoria:', err);
+      return jsonResponse({ error: 'No se pudo eliminar el registro de memoria.' }, 500);
+    }
+  }
+
+  // c) chat (Capa 2 D1 Fast-Path -> Capa 3 Gemini + Inventario en vivo)
   if (action === 'chat') {
     const userMessage = String(body?.message || body?.mensaje || '').trim().slice(0, 1200);
     if (!userMessage) {
       return jsonResponse({ error: 'Escribe una consulta para el asistente.' }, 400);
     }
 
+    // 1. Leer memoria aprobada desde D1 (aprobada = 1)
+    let memoriaRows: Array<{ pregunta_clave?: string; respuesta_entrenada?: string; valoracion?: number }> = [];
+    try {
+      const memRes = await env.DB.prepare(
+        `SELECT pregunta_clave, respuesta_entrenada, valoracion
+         FROM asistente_memoria
+         WHERE aprobada = 1
+         ORDER BY valoracion DESC, id DESC
+         LIMIT 60`
+      ).all<{ pregunta_clave?: string; respuesta_entrenada?: string; valoracion?: number }>();
+      memoriaRows = Array.isArray(memRes.results) ? memRes.results : [];
+    } catch {
+      memoriaRows = [];
+    }
+
+    // 2. Capa 2: Backend D1 Fast-Path (0 costo Gemini)
+    // Si pide disponibilidad o precios de lotes en vivo, escala directo a Capa 3.
+    const normalizedQuery = normalizeForMatch(userMessage);
+    if (!shouldEscalateToLiveLayer(normalizedQuery)) {
+      const capa2Hit = findBestCapa2Match(normalizedQuery, memoriaRows);
+      if (capa2Hit) {
+        return jsonResponse({
+          ok: true,
+          reply: capa2Hit.respuesta_entrenada,
+          capa: 2,
+        });
+      }
+    }
+
+    // 3. Capa 3: Gemini + Inventario en vivo + Memoria aprobada (solo admin puede guardar en asistente_memoria)
     const apiKey = String(env.GEMINI_API_KEY || '').trim();
     if (!apiKey) {
       return jsonResponse(
@@ -263,21 +474,6 @@ export async function onRequestPost(context: PagesContext): Promise<Response> {
         },
         503
       );
-    }
-
-    // 1. Leer memoria aprobada desde D1
-    let memoriaRows: Array<{ pregunta_clave?: string; respuesta_entrenada?: string }> = [];
-    try {
-      const memRes = await env.DB.prepare(
-        `SELECT pregunta_clave, respuesta_entrenada
-         FROM asistente_memoria
-         WHERE aprobada = 1
-         ORDER BY valoracion DESC, id DESC
-         LIMIT 40`
-      ).all<{ pregunta_clave?: string; respuesta_entrenada?: string }>();
-      memoriaRows = Array.isArray(memRes.results) ? memRes.results : [];
-    } catch {
-      memoriaRows = [];
     }
 
     // 2. Leer parcelas disponibles desde D1 (try/catch tolerante a variaciones de columnas)
@@ -336,7 +532,7 @@ export async function onRequestPost(context: PagesContext): Promise<Response> {
         systemInstruction,
         contents
       );
-      if (result.status === 404) {
+      if (result.status !== 200 || !result.text) {
         result = await callGeminiModel(
           'gemini-2.5-flash',
           apiKey,
@@ -356,6 +552,7 @@ export async function onRequestPost(context: PagesContext): Promise<Response> {
       return jsonResponse({
         ok: true,
         reply: result.text,
+        capa: 3,
       });
     } catch (err) {
       console.error('Excepción llamando a Gemini:', err);
@@ -366,5 +563,8 @@ export async function onRequestPost(context: PagesContext): Promise<Response> {
     }
   }
 
-  return jsonResponse({ error: 'Acción no reconocida. Usa verify_admin, train o chat.' }, 400);
+  return jsonResponse(
+    { error: 'Acción no reconocida. Usa verify_admin, train, list_memoria, delete_memoria o chat.' },
+    400
+  );
 }
