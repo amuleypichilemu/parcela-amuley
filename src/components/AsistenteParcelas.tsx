@@ -1,11 +1,14 @@
 import { useEffect, useRef, useState } from 'react';
 import {
+  BookmarkPlus,
   CalendarCheck,
   CheckCircle2,
   Lock,
   MessageCircle,
+  Pencil,
   Send,
   Sparkles,
+  Trash2,
   Unlock,
   X,
 } from 'lucide-react';
@@ -21,6 +24,16 @@ interface ChatMessage {
   role: 'user' | 'assistant';
   content: string;
   isInstant?: boolean;
+  capa?: 1 | 2 | 3;
+}
+
+interface MemoriaItem {
+  id: number;
+  pregunta_clave: string;
+  respuesta_entrenada: string;
+  aprobada: number;
+  valoracion: number;
+  created_at: string;
 }
 
 const QUICK_REPLIES: Array<{ label: string; answer?: string; opensVisitas?: boolean }> = [
@@ -35,9 +48,9 @@ const QUICK_REPLIES: Array<{ label: string; answer?: string; opensVisitas?: bool
       '**Distribución de las 44 parcelas con Rol Propio**\n- El proyecto contempla **44 parcelas totales** con subdivisión aprobada por el **SAG**.\n- **19 parcelas de 5.000 m²** ideales para primera o segunda vivienda costera.\n- **25 parcelas de 1 hectárea (10.000 m²)** para quienes buscan mayor privacidad, huerta o proyecto de mayor escala.\n- El entorno integra un **humedal / acumulación natural de agua** en la parte alta y un **área de reserva natural protegida**.\n- Revisa qué unidades están disponibles directamente en el mapa interactivo.',
   },
   {
-    label: 'Caminos (Ecoroad), agua y luz',
+    label: 'Caminos, agua y luz',
     answer:
-      '**Infraestructura y factibilidades**\n- **Caminos interiores:** Trazado estabilizado ecológicamente con tecnología **Ecoroad**, respetando el suelo del Secano Costero.\n- **Agua:** Factibilidad mediante **pozo profundo** o sistemas de acumulación domiciliaria.\n- **Electricidad:** Factibilidad eléctrica y excelente radiación para **soluciones solares autónomas** (off-grid).\n- En la ficha de cada lote del mapa puedes simular la profundidad estimada de napa y el dimensionamiento solar.',
+      '**Infraestructura y factibilidades**\n- **Caminos interiores:** Caminos interiores estabilizados con productos que no contaminan el medio ambiente, de alta durabilidad y baja emisión de polvo.\n- **Agua:** Factibilidad mediante **pozo profundo** o sistemas de acumulación domiciliaria.\n- **Electricidad:** Factibilidad eléctrica y excelente radiación para **soluciones solares autónomas** (off-grid).\n- En la ficha de cada lote del mapa puedes simular la profundidad estimada de napa y el dimensionamiento solar.',
   },
   {
     label: 'Documentación y valores',
@@ -121,6 +134,9 @@ export function AsistenteParcelas({
   const [verifyingKey, setVerifyingKey] = useState(false);
   const [trainTopic, setTrainTopic] = useState('');
   const [trainAnswer, setTrainAnswer] = useState('');
+  const [editingMemoriaId, setEditingMemoriaId] = useState<number | null>(null);
+  const [memoriaItems, setMemoriaItems] = useState<MemoriaItem[]>([]);
+  const [loadingMemoria, setLoadingMemoria] = useState(false);
   const [savingTrain, setSavingTrain] = useState(false);
   const [trainFeedback, setTrainFeedback] = useState<{ type: 'ok' | 'err'; text: string } | null>(
     null
@@ -182,7 +198,7 @@ export function AsistenteParcelas({
           history: historySnapshot,
         }),
       });
-      const data = (await res.json()) as { reply?: string; error?: string };
+      const data = (await res.json()) as { reply?: string; capa?: 2 | 3; error?: string };
       if (!res.ok || !data.reply) {
         setMessages((prev) => [
           ...prev,
@@ -201,6 +217,7 @@ export function AsistenteParcelas({
             id: `a-${Date.now()}`,
             role: 'assistant',
             content: data.reply || '',
+            capa: data.capa,
           },
         ]);
       }
@@ -243,13 +260,36 @@ export function AsistenteParcelas({
         setAdminKeyInput('');
         setTrainFeedback({
           type: 'ok',
-          text: 'Modo Entrenamiento desbloqueado. Guarda respuestas oficiales en D1.',
+          text: 'Modo Entrenamiento desbloqueado. Guarda, edita o valida respuestas oficiales en D1.',
         });
+        void fetchMemoriaList(key);
       }
     } catch {
       setTrainFeedback({ type: 'err', text: 'Error de red validando la clave.' });
     } finally {
       setVerifyingKey(false);
+    }
+  };
+
+  const fetchMemoriaList = async (keyToUse: string) => {
+    setLoadingMemoria(true);
+    try {
+      const res = await fetch('/api/asistente', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'x-admin-key': keyToUse,
+        },
+        body: JSON.stringify({ action: 'list_memoria' }),
+      });
+      const data = (await res.json()) as { ok?: boolean; items?: MemoriaItem[] };
+      if (res.ok && data.ok && Array.isArray(data.items)) {
+        setMemoriaItems(data.items);
+      }
+    } catch {
+      // Silencioso
+    } finally {
+      setLoadingMemoria(false);
     }
   };
 
@@ -261,7 +301,7 @@ export function AsistenteParcelas({
     if (topic.length < 3 || answer.length < 5) {
       setTrainFeedback({
         type: 'err',
-        text: 'Ingresa un tema/pregunta clave y una respuesta oficial completa.',
+        text: 'Ingresa palabras clave y una respuesta oficial completa.',
       });
       return;
     }
@@ -277,6 +317,7 @@ export function AsistenteParcelas({
         },
         body: JSON.stringify({
           action: 'train',
+          ...(editingMemoriaId ? { id: editingMemoriaId, aprobada: 1 } : {}),
           pregunta_clave: topic,
           respuesta_entrenada: answer,
         }),
@@ -285,18 +326,89 @@ export function AsistenteParcelas({
       if (!res.ok || !data.ok) {
         setTrainFeedback({ type: 'err', text: data.error || 'No se pudo guardar en D1.' });
       } else {
+        const wasEdit = Boolean(editingMemoriaId);
+        setEditingMemoriaId(null);
         setTrainTopic('');
         setTrainAnswer('');
         setTrainFeedback({
           type: 'ok',
-          text: 'Respuesta oficial guardada en asistente_memoria y activa para futuras consultas.',
+          text: wasEdit
+            ? 'Registro actualizado y validado en asistente_memoria.'
+            : 'Respuesta oficial guardada en asistente_memoria y activa para futuras consultas.',
         });
+        await fetchMemoriaList(verifiedAdminKey);
       }
     } catch {
       setTrainFeedback({ type: 'err', text: 'Error de conexión al guardar entrenamiento.' });
     } finally {
       setSavingTrain(false);
     }
+  };
+
+  const handleToggleMemoriaAprobada = async (item: MemoriaItem) => {
+    if (!verifiedAdminKey) return;
+    const nextAprobada = item.aprobada === 1 ? 0 : 1;
+    try {
+      const res = await fetch('/api/asistente', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'x-admin-key': verifiedAdminKey,
+        },
+        body: JSON.stringify({
+          action: 'train',
+          id: item.id,
+          pregunta_clave: item.pregunta_clave,
+          respuesta_entrenada: item.respuesta_entrenada,
+          aprobada: nextAprobada,
+        }),
+      });
+      if (res.ok) {
+        setMemoriaItems((prev) =>
+          prev.map((m) => (m.id === item.id ? { ...m, aprobada: nextAprobada } : m))
+        );
+      }
+    } catch {
+      setTrainFeedback({ type: 'err', text: 'No se pudo actualizar el estado de validación.' });
+    }
+  };
+
+  const handleDeleteMemoria = async (id: number) => {
+    if (!verifiedAdminKey) return;
+    try {
+      const res = await fetch('/api/asistente', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'x-admin-key': verifiedAdminKey,
+        },
+        body: JSON.stringify({ action: 'delete_memoria', id }),
+      });
+      if (res.ok) {
+        setMemoriaItems((prev) => prev.filter((m) => m.id !== id));
+        if (editingMemoriaId === id) {
+          setEditingMemoriaId(null);
+          setTrainTopic('');
+          setTrainAnswer('');
+        }
+        setTrainFeedback({ type: 'ok', text: 'Registro eliminado de asistente_memoria.' });
+      }
+    } catch {
+      setTrainFeedback({ type: 'err', text: 'No se pudo eliminar el registro.' });
+    }
+  };
+
+  const handlePromoteChatReplyToTraining = (msgIndex: number) => {
+    const assistantMsg = messages[msgIndex];
+    if (!assistantMsg || assistantMsg.role !== 'assistant') return;
+    const prevUserMsg = [...messages.slice(0, msgIndex)]
+      .reverse()
+      .find((m) => m.role === 'user');
+    setEditingMemoriaId(null);
+    setTrainTopic(prevUserMsg ? prevUserMsg.content : '');
+    setTrainAnswer(assistantMsg.content);
+    setTrainFeedback(null);
+    setTrainModeOpen(true);
   };
 
   return (
@@ -399,42 +511,136 @@ export function AsistenteParcelas({
                   </button>
                 </form>
               ) : (
-                <form onSubmit={(e) => void handleSaveTraining(e)} className="space-y-3">
-                  <div>
-                    <label className="block font-semibold text-stone-700 mb-1">
-                      Tema o pregunta clave
-                    </label>
-                    <input
-                      type="text"
-                      value={trainTopic}
-                      onChange={(e) => setTrainTopic(e.target.value)}
-                      placeholder="Ej. Financiamiento directo o pie mínimo"
-                      className="w-full px-3 py-2 rounded-lg border border-stone-300 bg-white text-stone-900 text-xs focus:outline-none focus:ring-2 focus:ring-[#2D6A4F]/40"
-                      required
-                    />
+                <div className="space-y-4">
+                  <form onSubmit={(e) => void handleSaveTraining(e)} className="space-y-3">
+                    {editingMemoriaId && (
+                      <div className="flex items-center justify-between text-[11px] bg-amber-50 border border-amber-200 text-amber-900 rounded-lg px-2.5 py-1.5">
+                        <span>Editando registro #{editingMemoriaId}</span>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setEditingMemoriaId(null);
+                            setTrainTopic('');
+                            setTrainAnswer('');
+                          }}
+                          className="font-semibold underline cursor-pointer"
+                        >
+                          Cancelar
+                        </button>
+                      </div>
+                    )}
+                    <div>
+                      <label className="block font-semibold text-stone-700 mb-1">
+                        Palabras o frases clave (separadas por coma)
+                      </label>
+                      <input
+                        type="text"
+                        value={trainTopic}
+                        onChange={(e) => setTrainTopic(e.target.value)}
+                        placeholder="Ej. pie minimo, financiamiento directo, cuotas"
+                        className="w-full px-3 py-2 rounded-lg border border-stone-300 bg-white text-stone-900 text-xs focus:outline-none focus:ring-2 focus:ring-[#2D6A4F]/40"
+                        required
+                      />
+                    </div>
+                    <div>
+                      <label className="block font-semibold text-stone-700 mb-1">
+                        Respuesta oficial
+                      </label>
+                      <textarea
+                        value={trainAnswer}
+                        onChange={(e) => setTrainAnswer(e.target.value)}
+                        rows={4}
+                        placeholder="Escribe la respuesta exacta que debe usar el asistente..."
+                        className="w-full px-3 py-2 rounded-lg border border-stone-300 bg-white text-stone-900 text-xs focus:outline-none focus:ring-2 focus:ring-[#2D6A4F]/40 resize-y"
+                        required
+                      />
+                    </div>
+                    <button
+                      type="submit"
+                      disabled={savingTrain}
+                      style={{ backgroundColor: safeColor }}
+                      className="w-full py-2 rounded-lg text-white font-semibold hover:opacity-95 disabled:opacity-60 cursor-pointer"
+                    >
+                      {savingTrain
+                        ? 'Guardando en D1...'
+                        : editingMemoriaId
+                        ? 'Actualizar respuesta oficial'
+                        : 'Guardar respuesta oficial'}
+                    </button>
+                  </form>
+
+                  <div className="pt-2 border-t border-stone-200 space-y-2">
+                    <div className="flex items-center justify-between">
+                      <p className="text-[11px] font-bold text-stone-700">
+                        Memoria oficial ({memoriaItems.length})
+                      </p>
+                      <button
+                        type="button"
+                        onClick={() => void fetchMemoriaList(verifiedAdminKey)}
+                        className="text-[10px] font-semibold text-[#2D6A4F] hover:underline cursor-pointer"
+                      >
+                        {loadingMemoria ? 'Actualizando...' : 'Refrescar'}
+                      </button>
+                    </div>
+                    {memoriaItems.length === 0 ? (
+                      <p className="text-[11px] text-stone-500">
+                        Sin entradas registradas aún.
+                      </p>
+                    ) : (
+                      <div className="space-y-2 max-h-48 overflow-y-auto pr-1">
+                        {memoriaItems.map((item) => (
+                          <div
+                            key={item.id}
+                            className="rounded-lg border border-stone-200 bg-white p-2.5 space-y-1.5"
+                          >
+                            <p className="font-semibold text-stone-800 line-clamp-1">
+                              {item.pregunta_clave}
+                            </p>
+                            <p className="text-[11px] text-stone-600 line-clamp-2">
+                              {item.respuesta_entrenada}
+                            </p>
+                            <div className="flex items-center justify-between gap-2 pt-1">
+                              <button
+                                type="button"
+                                onClick={() => void handleToggleMemoriaAprobada(item)}
+                                className={`text-[10px] font-semibold px-2 py-0.5 rounded-full border cursor-pointer ${
+                                  item.aprobada === 1
+                                    ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
+                                    : 'bg-stone-100 border-stone-200 text-stone-500'
+                                }`}
+                              >
+                                {item.aprobada === 1 ? 'Aprobada' : 'Pausada'}
+                              </button>
+                              <div className="flex items-center gap-1.5">
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setEditingMemoriaId(item.id);
+                                    setTrainTopic(item.pregunta_clave);
+                                    setTrainAnswer(item.respuesta_entrenada);
+                                    setTrainFeedback(null);
+                                  }}
+                                  aria-label={`Editar memoria ${item.id}`}
+                                  className="p-1 rounded text-stone-500 hover:text-stone-900 hover:bg-stone-100 cursor-pointer"
+                                >
+                                  <Pencil className="w-3.5 h-3.5" aria-hidden="true" />
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => void handleDeleteMemoria(item.id)}
+                                  aria-label={`Eliminar memoria ${item.id}`}
+                                  className="p-1 rounded text-rose-500 hover:text-rose-700 hover:bg-rose-50 cursor-pointer"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                                </button>
+                              </div>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    )}
                   </div>
-                  <div>
-                    <label className="block font-semibold text-stone-700 mb-1">
-                      Respuesta oficial
-                    </label>
-                    <textarea
-                      value={trainAnswer}
-                      onChange={(e) => setTrainAnswer(e.target.value)}
-                      rows={4}
-                      placeholder="Escribe la respuesta exacta que debe usar el asistente..."
-                      className="w-full px-3 py-2 rounded-lg border border-stone-300 bg-white text-stone-900 text-xs focus:outline-none focus:ring-2 focus:ring-[#2D6A4F]/40 resize-y"
-                      required
-                    />
-                  </div>
-                  <button
-                    type="submit"
-                    disabled={savingTrain}
-                    style={{ backgroundColor: safeColor }}
-                    className="w-full py-2 rounded-lg text-white font-semibold hover:opacity-95 disabled:opacity-60 cursor-pointer"
-                  >
-                    {savingTrain ? 'Guardando en D1...' : 'Guardar respuesta oficial'}
-                  </button>
-                </form>
+                </div>
               )}
 
               {trainFeedback && (
@@ -456,23 +662,53 @@ export function AsistenteParcelas({
             <>
               {/* Área de mensajes + botones rápidos Nivel 1 */}
               <div className="flex-1 overflow-y-auto px-3.5 py-3 space-y-3 bg-stone-50 text-xs">
-                {messages.map((msg) => (
-                  <div
-                    key={msg.id}
-                    className={`flex ${msg.role === 'user' ? 'justify-end' : 'justify-start'}`}
-                  >
+                {messages.map((msg, msgIdx) => {
+                  const layerLabel =
+                    msg.role === 'assistant' && msg.id !== 'welcome'
+                      ? msg.capa === 2
+                        ? 'Memoria oficial'
+                        : msg.capa === 3
+                        ? 'Asesor IA'
+                        : msg.isInstant
+                        ? 'Respuesta instantánea'
+                        : null
+                      : null;
+
+                  return (
                     <div
-                      style={msg.role === 'user' ? { backgroundColor: safeColor } : undefined}
-                      className={`max-w-[88%] rounded-2xl px-3.5 py-2.5 shadow-xs ${
-                        msg.role === 'user'
-                          ? 'text-white rounded-br-sm'
-                          : 'bg-white border border-stone-200 text-stone-700 rounded-bl-sm'
-                      }`}
+                      key={msg.id}
+                      className={`flex flex-col ${
+                        msg.role === 'user' ? 'items-end' : 'items-start'
+                      } gap-1`}
                     >
-                      <SafeFormattedText content={msg.content} isUser={msg.role === 'user'} />
+                      <div
+                        style={msg.role === 'user' ? { backgroundColor: safeColor } : undefined}
+                        className={`max-w-[88%] rounded-2xl px-3.5 py-2.5 shadow-xs ${
+                          msg.role === 'user'
+                            ? 'text-white rounded-br-sm'
+                            : 'bg-white border border-stone-200 text-stone-700 rounded-bl-sm'
+                        }`}
+                      >
+                        <SafeFormattedText content={msg.content} isUser={msg.role === 'user'} />
+                      </div>
+                      {(layerLabel || (verifiedAdminKey && msg.role === 'assistant' && msg.capa === 3)) && (
+                        <div className="flex items-center gap-2 px-1.5 text-[10px] text-stone-400">
+                          {layerLabel && <span>{layerLabel}</span>}
+                          {verifiedAdminKey && msg.role === 'assistant' && msg.capa === 3 && (
+                            <button
+                              type="button"
+                              onClick={() => handlePromoteChatReplyToTraining(msgIdx)}
+                              className="inline-flex items-center gap-1 text-[#2D6A4F] font-semibold hover:underline cursor-pointer"
+                            >
+                              <BookmarkPlus className="w-3 h-3" aria-hidden="true" />
+                              <span>Guardar en memoria</span>
+                            </button>
+                          )}
+                        </div>
+                      )}
                     </div>
-                  </div>
-                ))}
+                  );
+                })}
 
                 {/* 5 botones rápidos (Nivel 1: 0 ms sin fetch) */}
                 <div className="pt-1 space-y-1.5">

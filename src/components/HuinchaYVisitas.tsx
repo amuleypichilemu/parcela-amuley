@@ -73,26 +73,21 @@ interface HuinchaSuperiorProps {
 
 export function HuinchaSuperior({
   huincha,
-  brandColor = '#1B4332',
   onOpenModal,
 }: HuinchaSuperiorProps) {
   if (Number(huincha.activo) !== 1) return null;
-  const safeColor = /^#[0-9A-Fa-f]{6}$/.test(brandColor) ? brandColor : '#1B4332';
 
   return (
-    <div
-      style={{ backgroundColor: safeColor }}
-      className="w-full text-white px-4 py-2 text-xs sm:text-[13px] border-b border-white/15"
-    >
+    <div className="w-full bg-[#2D6A4F] text-white px-4 py-2 text-xs sm:text-[13px] border-b border-emerald-900/25">
       <div className="max-w-7xl mx-auto flex flex-wrap items-center justify-center gap-x-3 gap-y-1.5 text-center">
         <span className="inline-flex items-center gap-1.5 font-medium">
-          <CalendarDays className="w-3.5 h-3.5 shrink-0 text-emerald-200" aria-hidden="true" />
+          <CalendarDays className="w-3.5 h-3.5 shrink-0 text-amber-300" aria-hidden="true" />
           <span>{huincha.texto}</span>
         </span>
         <button
           type="button"
           onClick={onOpenModal}
-          className="px-3 py-1 rounded-full bg-white text-[#1B4332] hover:bg-emerald-50 font-bold text-[11px] sm:text-xs transition-colors cursor-pointer whitespace-nowrap"
+          className="px-3.5 py-1 rounded-full bg-amber-400 hover:bg-amber-300 text-stone-950 font-bold text-[11px] sm:text-xs shadow-xs transition-colors cursor-pointer whitespace-nowrap"
         >
           {huincha.cta_texto || 'Agendar visita'}
         </button>

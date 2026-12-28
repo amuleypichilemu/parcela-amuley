@@ -1080,12 +1080,11 @@ export default function App() {
 
   return (
     <div className="min-h-screen flex flex-col bg-[#FAFAF9] text-stone-900">
+      <TopMarqueeStrip text={config.marquee_text} />
       <HuinchaSuperior
         huincha={visitasHuincha}
-        brandColor={config.brand_color}
         onOpenModal={() => setVisitasModalOpen(true)}
       />
-      <TopMarqueeStrip text={config.marquee_text} />
 
       <header className="sticky top-3 z-40 w-[calc(100%-1rem)] sm:w-[calc(100%-2rem)] max-w-6xl mx-auto mt-3 rounded-full backdrop-blur-xl bg-white/85 border border-white/60 shadow-lg text-stone-900">
         <div className="px-3.5 sm:px-6 h-14 sm:h-16 flex items-center justify-between gap-2 sm:gap-4">
