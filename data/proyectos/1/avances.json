@@ -1,0 +1,29 @@
+[
+  {
+    "id": "1",
+    "titulo": "Estacado topográfico de deslindes",
+    "fecha": "Diciembre 2026",
+    "descripcion": "Marcación perimetral georreferenciada con estacas visibles en vértices de las primeras etapas.",
+    "imagen_url": "/src/assets/images/avance_estacado_topografico_1797446044111.jpg",
+    "orden": 1,
+    "updated_at": "2026-12-16T00:00:00.000Z"
+  },
+  {
+    "id": "2",
+    "titulo": "Compactación de servidumbre interior de 10 m",
+    "fecha": "Noviembre 2026",
+    "descripcion": "Perfilado, estabilización con maicillo compactado y cunetas de evacuación pluvial en ruta central.",
+    "imagen_url": "/src/assets/images/avance_camino_servidumbre_1797446043159.jpg",
+    "orden": 2,
+    "updated_at": "2026-11-20T00:00:00.000Z"
+  },
+  {
+    "id": "3",
+    "titulo": "Portón de acceso",
+    "fecha": "Octubre 2026",
+    "descripcion": "Instalación de pilares de piedra, portón metálico y madera para acceso controlado de propietarios.",
+    "imagen_url": "/src/assets/images/avance_porton_acceso_1797446043227.jpg",
+    "orden": 3,
+    "updated_at": "2026-10-15T00:00:00.000Z"
+  }
+]

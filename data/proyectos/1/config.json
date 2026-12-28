@@ -1,0 +1,90 @@
+{
+  "id": 1,
+  "slug": "amuley-pichilemu",
+  "dominio_personalizado": "",
+  "comuna": "Pichilemu",
+  "region": "O'Higgins",
+  "sector": "Alto Ramírez",
+  "activo": true,
+  "brand_name": "Parcelas Amuley",
+  "brand_subtitle": "Alto Ramírez, Pichilemu · Rol Propio",
+  "brand_color": "#2D6A4F",
+  "whatsapp_number": "56987654321",
+  "project_desc": "Selecciona cualquier parcela en el mapa satelital para ver su precio en tiempo real, topografía, recorrido 360°, trayectoria solar y costos llave en mano.",
+  "project_legal": "Rol propio individual, listas para escriturar.",
+  "marquee_text": "Preventa Exclusiva · Parcelas desde 5.000 m² · Rol Propio Individual · Alto Ramírez, Pichilemu",
+  "hero_image_url": "/src/assets/images/hero_pichilemu_coast_1797440650210.jpg",
+  "conectividad_image_url": "/src/assets/images/parcela_vista_mar_1797440652100.jpg",
+  "centro_lat": -34.415,
+  "centro_lng": -71.9857,
+  "cost_escritura": 690000,
+  "cost_agua": 3500000,
+  "cost_fosa": 1800000,
+  "cost_cerco": 3480000,
+  "pozo_profundidad_base_m": 25,
+  "pozo_factor_gradiente": 0.75,
+  "pozo_costo_metro_clp": 120000,
+  "cierre_costo_metro_clp": 12000,
+  "puntos_interes": [
+    {
+      "id": "poi_1",
+      "nombre": "Centro de Pichilemu y servicios",
+      "distancia_km": 14.5,
+      "tiempo_min": 18,
+      "descripcion": "Supermercados, comercio local y playa principal La Puntilla."
+    },
+    {
+      "id": "poi_2",
+      "nombre": "Punta de Lobos",
+      "distancia_km": 17.2,
+      "tiempo_min": 22,
+      "descripcion": "Santuario costero, miradores de acantilado y zona de surf."
+    },
+    {
+      "id": "poi_3",
+      "nombre": "Laguna de Cáhuil y Barrancas",
+      "distancia_km": 15.8,
+      "tiempo_min": 20,
+      "descripcion": "Salinas artesanales, estero navegable y ruta costera hacia Bucalemu."
+    }
+  ],
+  "compra_tranquilidad": {
+    "pilares": [
+      {
+        "numero": "01.",
+        "titulo": "Rol propio individual SII",
+        "detalle": "Cada parcela cuenta con su propio rol de avalúo asignado e inscripción independiente en el Conservador de Bienes Raíces de Pichilemu."
+      },
+      {
+        "numero": "02.",
+        "titulo": "Estacado topográfico en terreno",
+        "detalle": "Deslindes marcados físicamente con estacas visibles para verificar vértices exactos y polígono real durante tu recorrido."
+      },
+      {
+        "numero": "03.",
+        "titulo": "Documentación SAG al día",
+        "detalle": "Subdivisión predial aprobada, plano archivado y carpeta legal disponible para revisión previa de tu abogado o notaría."
+      },
+      {
+        "numero": "04.",
+        "titulo": "Atención directa sin comisiones",
+        "detalle": "Trato directo con el equipo del proyecto en Pichilemu, sin recargos de corretaje ni intermediarios."
+      }
+    ],
+    "modalidad1": {
+      "titulo": "Pago al Contado con descuento",
+      "subtitulo": "Modalidad 01 · Escritura rápida",
+      "descripcion": "Accede a un descuento preferencial sobre el valor lista cerrando compra directa. Reserva tu parcela con $500.000 (descontables del precio total) y firma escritura en notaría de Pichilemu o Santiago.",
+      "tag_izq": "Reserva: $500.000",
+      "tag_der": "Plazo escritura: 15 a 30 días"
+    },
+    "modalidad2": {
+      "titulo": "Crédito Directo · Pie + Cuotas",
+      "subtitulo": "Modalidad 02 · Financiamiento",
+      "descripcion": "Financiamiento directo con el proyecto sin evaluación bancaria. Pie desde el 40% al firmar promesa y saldo pactado en cuotas fijas en UF de hasta 36 meses.",
+      "tag_izq": "Pie mínimo: 40%",
+      "tag_der": "Cuotas directas: hasta 36 meses"
+    }
+  },
+  "videos_promocionales": []
+}
