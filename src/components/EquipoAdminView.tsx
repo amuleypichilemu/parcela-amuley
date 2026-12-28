@@ -34,6 +34,7 @@ import { NuevaParcelacionModal } from './NuevaParcelacionModal';
 import { PdfSurfacesImporterCard } from './PdfSurfacesImporterCard';
 import { VideosYouTubeTab } from './VideosYouTubeTab';
 import { PostventaTab } from './PostventaTab';
+import { AdminVisitasPanel } from './AdminVisitasPanel';
 import { VentaExpedienteModal } from './VentaExpedienteModal';
 import { DEFAULT_COMPRA_TRANQUILIDAD, DEFAULT_PUNTOS_INTERES } from '../data/fallbackProyecto';
 import type {
@@ -196,6 +197,7 @@ export function EquipoAdminView({
     | 'consultas'
     | 'manual'
     | 'postventa'
+    | 'visitas'
   >('lotes');
   const [iaTargetLote, setIaTargetLote] = useState<string | null>(null);
   const [ventaModalLote, setVentaModalLote] = useState<LoteRecord | null>(null);
@@ -1841,6 +1843,7 @@ export function EquipoAdminView({
                 ['consultas', 'Leads y Referidos'],
                 ['manual', '📘 Manual Operativo'],
                 ['postventa', '🗂️ Postventa y Escrituras'],
+                ['visitas', '📅 Visitas y Huincha'],
               ] as const
             ).map(([id, label]) => (
               <button
@@ -4510,6 +4513,8 @@ export function EquipoAdminView({
               onRefreshLotes={() => {}}
             />
           )}
+
+          {activeTab === 'visitas' && <AdminVisitasPanel />}
 
           {activeTab === 'manual' && (
             <ManualOperativoTab

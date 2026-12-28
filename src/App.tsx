@@ -23,6 +23,8 @@ import { QuickGuideModal } from './components/QuickGuideModal';
 import { TopMarqueeStrip } from './components/TopMarqueeStrip';
 import { VideosSection } from './components/VideosSection';
 import { Visor360Modal } from './components/Visor360Modal';
+import { AsistenteParcelas } from './components/AsistenteParcelas';
+import { HuinchaSuperior, HuinchaYVisitas, useVisitasPublicas } from './components/HuinchaYVisitas';
 import { WhatsAppLeadModal } from './components/WhatsAppLeadModal';
 import { useOnlineStatus } from './hooks/usePWAInstall';
 import {
@@ -160,6 +162,9 @@ export default function App() {
   const [quickGuideOpen, setQuickGuideOpen] = useState(false);
   const [adminAuthModalOpen, setAdminAuthModalOpen] = useState(false);
   const [offlineModalOpen, setOfflineModalOpen] = useState(false);
+  const [visitasModalOpen, setVisitasModalOpen] = useState(false);
+  const { huincha: visitasHuincha, fechas: visitasFechas, reload: reloadVisitas } =
+    useVisitasPublicas();
   const [mapPopupOpen, setMapPopupOpen] = useState(false);
   const [isMapFullscreen, setIsMapFullscreen] = useState(false);
   const [focusLoteTrigger, setFocusLoteTrigger] = useState(0);
@@ -1075,6 +1080,11 @@ export default function App() {
 
   return (
     <div className="min-h-screen flex flex-col bg-[#FAFAF9] text-stone-900">
+      <HuinchaSuperior
+        huincha={visitasHuincha}
+        brandColor={config.brand_color}
+        onOpenModal={() => setVisitasModalOpen(true)}
+      />
       <TopMarqueeStrip text={config.marquee_text} />
 
       <header className="sticky top-3 z-40 w-[calc(100%-1rem)] sm:w-[calc(100%-2rem)] max-w-6xl mx-auto mt-3 rounded-full backdrop-blur-xl bg-white/85 border border-white/60 shadow-lg text-stone-900">
@@ -1732,6 +1742,20 @@ export default function App() {
           setAdminAuthModalOpen(false);
           setViewMode('admin');
         }}
+      />
+      <HuinchaYVisitas
+        fechas={visitasFechas}
+        modalOpen={visitasModalOpen}
+        brandColor={config.brand_color}
+        onOpenModal={() => setVisitasModalOpen(true)}
+        onCloseModal={() => setVisitasModalOpen(false)}
+        onRegistered={reloadVisitas}
+      />
+
+      <AsistenteParcelas
+        brandName={config.brand_name}
+        brandColor={config.brand_color}
+        onOpenVisitasModal={() => setVisitasModalOpen(true)}
       />
     </div>
   );
