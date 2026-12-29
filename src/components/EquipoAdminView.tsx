@@ -4514,7 +4514,7 @@ export function EquipoAdminView({
             />
           )}
 
-          {activeTab === 'visitas' && <AdminVisitasPanel />}
+          {activeTab === 'visitas' && <AdminVisitasPanel authToken={authToken} />}
 
           {activeTab === 'manual' && (
             <ManualOperativoTab

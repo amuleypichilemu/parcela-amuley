@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   CalendarPlus,
   Check,
@@ -74,11 +74,36 @@ function escapeCsvCell(raw: unknown): string {
   return `"${neutralized.replace(/"/g, '""')}"`;
 }
 
-export function AdminVisitasPanel() {
+interface AdminVisitasPanelProps {
+  authToken?: string | null;
+}
+
+interface AdminCreds {
+  bearer?: string | null;
+  key?: string | null;
+}
+
+function buildAuthHeaders(creds: AdminCreds, includeJson = false): Record<string, string> {
+  const headers: Record<string, string> = {};
+  if (includeJson) headers['Content-Type'] = 'application/json';
+  if (creds.key) headers['x-admin-key'] = creds.key;
+  else if (creds.bearer) headers['Authorization'] = `Bearer ${creds.bearer}`;
+  return headers;
+}
+
+export function AdminVisitasPanel({ authToken = null }: AdminVisitasPanelProps) {
   const [adminKeyInput, setAdminKeyInput] = useState('');
   const [adminKey, setAdminKey] = useState<string | null>(null);
+  const [bearerDisabled, setBearerDisabled] = useState(false);
   const [authLoading, setAuthLoading] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
+
+  const activeBearer = authToken && !bearerDisabled ? authToken : null;
+  const activeCreds = useMemo<AdminCreds | null>(() => {
+    if (adminKey) return { key: adminKey };
+    if (activeBearer) return { bearer: activeBearer };
+    return null;
+  }, [adminKey, activeBearer]);
 
   const [loadingData, setLoadingData] = useState(false);
   const [statusMsg, setStatusMsg] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
@@ -130,11 +155,11 @@ export function AdminVisitasPanel() {
     return inscritos;
   }, [inscritos, activeFilter]);
 
-  const loadAdminData = useCallback(async (keyToUse: string) => {
+  const loadAdminData = useCallback(async (creds: AdminCreds) => {
     setLoadingData(true);
     try {
       const res = await fetch('/api/visitas?admin=1', {
-        headers: { 'x-admin-key': keyToUse },
+        headers: buildAuthHeaders(creds),
         cache: 'no-store',
       });
       const data = (await res.json()) as {
@@ -146,7 +171,8 @@ export function AdminVisitasPanel() {
       if (!res.ok) {
         setStatusMsg({ type: 'err', text: data.error || 'No se pudieron cargar los datos.' });
         if (res.status === 401) {
-          setAdminKey(null);
+          if (creds.key) setAdminKey(null);
+          if (creds.bearer) setBearerDisabled(true);
         }
         return;
       }
@@ -164,6 +190,16 @@ export function AdminVisitasPanel() {
     }
   }, []);
 
+  useEffect(() => {
+    setBearerDisabled(false);
+  }, [authToken]);
+
+  useEffect(() => {
+    if (activeBearer && !adminKey) {
+      void loadAdminData({ bearer: activeBearer });
+    }
+  }, [activeBearer, adminKey, loadAdminData]);
+
   const handleAuth = async (e: React.FormEvent) => {
     e.preventDefault();
     const key = adminKeyInput.trim();
@@ -173,10 +209,7 @@ export function AdminVisitasPanel() {
     try {
       const res = await fetch('/api/asistente', {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'x-admin-key': key,
-        },
+        headers: buildAuthHeaders({ key }, true),
         body: JSON.stringify({ action: 'verify_admin' }),
       });
       const data = (await res.json()) as { ok?: boolean; error?: string };
@@ -187,7 +220,7 @@ export function AdminVisitasPanel() {
       setAdminKey(key);
       setAdminKeyInput('');
       setStatusMsg(null);
-      await loadAdminData(key);
+      await loadAdminData({ key });
     } catch {
       setAuthError('Error de conexión validando clave.');
     } finally {
@@ -197,16 +230,13 @@ export function AdminVisitasPanel() {
 
   const handleSaveHuincha = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!adminKey) return;
+    if (!activeCreds) return;
     setSavingHuincha(true);
     setStatusMsg(null);
     try {
       const res = await fetch('/api/visitas', {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'x-admin-key': adminKey,
-        },
+        headers: buildAuthHeaders(activeCreds, true),
         body: JSON.stringify({
           action: 'update_huincha',
           activo: huinchaActivo ? 1 : 0,
@@ -234,16 +264,13 @@ export function AdminVisitasPanel() {
 
   const handleCreateFecha = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!adminKey) return;
+    if (!activeCreds) return;
     setCreatingFecha(true);
     setStatusMsg(null);
     try {
       const res = await fetch('/api/visitas', {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'x-admin-key': adminKey,
-        },
+        headers: buildAuthHeaders(activeCreds, true),
         body: JSON.stringify({
           action: 'create_fecha',
           fecha_texto: nuevaFechaTexto.trim(),
@@ -258,7 +285,7 @@ export function AdminVisitasPanel() {
       setNuevaFechaTexto('');
       setNuevaFechaCupos('12');
       setStatusMsg({ type: 'ok', text: 'Nueva jornada creada y publicada.' });
-      await loadAdminData(adminKey);
+      await loadAdminData(activeCreds);
     } catch {
       setStatusMsg({ type: 'err', text: 'Error de red creando fecha.' });
     } finally {
@@ -267,16 +294,13 @@ export function AdminVisitasPanel() {
   };
 
   const handleToggleFecha = async (item: VisitaFechaItem) => {
-    if (!adminKey) return;
+    if (!activeCreds) return;
     setStatusMsg(null);
     try {
       const nextActiva = item.activa === 1 ? 0 : 1;
       const res = await fetch('/api/visitas', {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'x-admin-key': adminKey,
-        },
+        headers: buildAuthHeaders(activeCreds, true),
         body: JSON.stringify({
           action: 'toggle_fecha',
           id: item.id,
@@ -295,16 +319,13 @@ export function AdminVisitasPanel() {
   };
 
   const handleToggleAsistencia = async (item: InscritoItem) => {
-    if (!adminKey) return;
+    if (!activeCreds) return;
     const nextAsistio = item.asistio === 1 ? 0 : 1;
     setInscritos((prev) => prev.map((r) => (r.id === item.id ? { ...r, asistio: nextAsistio } : r)));
     try {
       const res = await fetch('/api/visitas', {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'x-admin-key': adminKey,
-        },
+        headers: buildAuthHeaders(activeCreds, true),
         body: JSON.stringify({
           action: 'toggle_asistencia',
           id: item.id,
@@ -328,16 +349,13 @@ export function AdminVisitasPanel() {
 
   const handleCreateManual = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!adminKey) return;
+    if (!activeCreds) return;
     setSavingManual(true);
     setStatusMsg(null);
     try {
       const res = await fetch('/api/visitas', {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'x-admin-key': adminKey,
-        },
+        headers: buildAuthHeaders(activeCreds, true),
         body: JSON.stringify({
           action: 'create_contacto_manual',
           nombre: manualNombre.trim(),
@@ -363,7 +381,7 @@ export function AdminVisitasPanel() {
       setManualAvisar(true);
       setShowManualForm(false);
       setStatusMsg({ type: 'ok', text: 'Contacto manual guardado en la Base General.' });
-      await loadAdminData(adminKey);
+      await loadAdminData(activeCreds);
     } catch {
       setStatusMsg({ type: 'err', text: 'Error de red guardando contacto manual.' });
     } finally {
@@ -372,7 +390,7 @@ export function AdminVisitasPanel() {
   };
 
   const handleToggleProximoProyecto = async (item: InscritoItem) => {
-    if (!adminKey) return;
+    if (!activeCreds) return;
     const nextVal = item.avisar_proximo_proyecto === 1 ? 0 : 1;
     setInscritos((prev) =>
       prev.map((r) => (r.id === item.id ? { ...r, avisar_proximo_proyecto: nextVal } : r))
@@ -380,10 +398,7 @@ export function AdminVisitasPanel() {
     try {
       const res = await fetch('/api/visitas', {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'x-admin-key': adminKey,
-        },
+        headers: buildAuthHeaders(activeCreds, true),
         body: JSON.stringify({
           action: 'update_contacto_crm',
           id: item.id,
@@ -415,16 +430,13 @@ export function AdminVisitasPanel() {
   };
 
   const handleSaveNote = async (item: InscritoItem) => {
-    if (!adminKey) return;
+    if (!activeCreds) return;
     setSavingNoteId(item.id);
     setStatusMsg(null);
     try {
       const res = await fetch('/api/visitas', {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'x-admin-key': adminKey,
-        },
+        headers: buildAuthHeaders(activeCreds, true),
         body: JSON.stringify({
           action: 'update_contacto_crm',
           id: item.id,
@@ -513,7 +525,7 @@ export function AdminVisitasPanel() {
     URL.revokeObjectURL(url);
   };
 
-  if (!adminKey) {
+  if (!activeCreds) {
     return (
       <div className="max-w-md mx-auto rounded-xl border border-zinc-200 bg-white p-6 shadow-xs space-y-4">
         <div className="flex items-center gap-3">
@@ -571,7 +583,7 @@ export function AdminVisitasPanel() {
         <div className="flex items-center gap-2">
           <button
             type="button"
-            onClick={() => void loadAdminData(adminKey)}
+            onClick={() => void loadAdminData(activeCreds)}
             disabled={loadingData}
             className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-zinc-200 bg-white hover:bg-zinc-50 text-xs font-semibold text-zinc-700 cursor-pointer"
           >
@@ -582,6 +594,7 @@ export function AdminVisitasPanel() {
             type="button"
             onClick={() => {
               setAdminKey(null);
+              if (authToken) setBearerDisabled(true);
               setInscritos([]);
               setFechas([]);
             }}

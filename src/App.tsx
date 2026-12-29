@@ -668,12 +668,15 @@ export default function App() {
       }),
     });
     const data = (await res.json()) as { lote?: LoteRecord; error?: string };
-    if (!res.ok || !data.lote) {
+    if (!res.ok || !data.lote || !data.lote.numero_lote) {
       throw new Error(data.error || 'Error al actualizar el lote.');
     }
     const [normalizedUpdated] = normalizeLotesList([data.lote]);
+    const targetNumero = normalizeNumeroLote(normalizedUpdated.numero_lote);
     setLotes((prev) =>
-      prev.map((l) => (l.numero_lote === normalizedUpdated.numero_lote ? normalizedUpdated : l))
+      prev.map((l) =>
+        normalizeNumeroLote(l.numero_lote) === targetNumero ? normalizedUpdated : l
+      )
     );
   };
 
