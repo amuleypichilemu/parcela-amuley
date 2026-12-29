@@ -31,15 +31,18 @@ CREATE TABLE IF NOT EXISTS visitas_fechas (
 
 CREATE TABLE IF NOT EXISTS visitas_inscritos (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
-  fecha_id INTEGER NOT NULL,
+  fecha_id INTEGER NOT NULL DEFAULT 0,
   nombre TEXT NOT NULL,
   contacto TEXT NOT NULL,
   interes_superficie TEXT NOT NULL,
   asistio INTEGER NOT NULL DEFAULT 0,
+  avisar_proximo_proyecto INTEGER NOT NULL DEFAULT 0,
+  origen_contacto TEXT NOT NULL DEFAULT 'WEB_VISITA',
+  presupuesto_o_zona TEXT NOT NULL DEFAULT '',
   notas TEXT NOT NULL DEFAULT '',
-  created_at TEXT NOT NULL DEFAULT (datetime('now')),
-  FOREIGN KEY (fecha_id) REFERENCES visitas_fechas(id)
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
 
 CREATE INDEX IF NOT EXISTS idx_visitas_inscritos_fecha ON visitas_inscritos(fecha_id);
+CREATE INDEX IF NOT EXISTS idx_visitas_inscritos_proximo ON visitas_inscritos(avisar_proximo_proyecto);
 CREATE INDEX IF NOT EXISTS idx_asistente_memoria_aprobada ON asistente_memoria(aprobada);

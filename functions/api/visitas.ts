@@ -28,6 +28,8 @@ interface PagesContext {
 }
 
 const VALID_INTERES = new Set(['5.000 m²', '1 Hectárea', 'Ambas']);
+const VALID_INTERES_CRM = new Set(['5.000 m²', '1 Hectárea', 'Ambas', 'Otro']);
+const VALID_ORIGEN_CRM = new Set(['WHATSAPP', 'TERRENO', 'LLAMADA', 'REFERIDO']);
 
 function jsonResponse(body: Record<string, unknown>, status = 200): Response {
   return new Response(JSON.stringify(body), {
@@ -106,17 +108,32 @@ async function ensureVisitasSchema(db: D1Database): Promise<void> {
     .prepare(
       `CREATE TABLE IF NOT EXISTS visitas_inscritos (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
-        fecha_id INTEGER NOT NULL,
+        fecha_id INTEGER NOT NULL DEFAULT 0,
         nombre TEXT NOT NULL,
         contacto TEXT NOT NULL,
         interes_superficie TEXT NOT NULL,
         asistio INTEGER NOT NULL DEFAULT 0,
+        avisar_proximo_proyecto INTEGER NOT NULL DEFAULT 0,
+        origen_contacto TEXT NOT NULL DEFAULT 'WEB_VISITA',
+        presupuesto_o_zona TEXT NOT NULL DEFAULT '',
         notas TEXT NOT NULL DEFAULT '',
-        created_at TEXT NOT NULL DEFAULT (datetime('now')),
-        FOREIGN KEY (fecha_id) REFERENCES visitas_fechas(id)
+        created_at TEXT NOT NULL DEFAULT (datetime('now'))
       )`
     )
     .run();
+
+  const crmMigrations = [
+    `ALTER TABLE visitas_inscritos ADD COLUMN avisar_proximo_proyecto INTEGER NOT NULL DEFAULT 0`,
+    `ALTER TABLE visitas_inscritos ADD COLUMN origen_contacto TEXT NOT NULL DEFAULT 'WEB_VISITA'`,
+    `ALTER TABLE visitas_inscritos ADD COLUMN presupuesto_o_zona TEXT NOT NULL DEFAULT ''`,
+  ];
+  for (const sql of crmMigrations) {
+    try {
+      await db.prepare(sql).run();
+    } catch {
+      // Columna ya existe en producción
+    }
+  }
 }
 
 export async function onRequestGet(context: PagesContext): Promise<Response> {
@@ -201,8 +218,12 @@ export async function onRequestGet(context: PagesContext): Promise<Response> {
 
     const inscritosRes = await env.DB.prepare(
       `SELECT i.id, i.fecha_id, i.nombre, i.contacto, i.interes_superficie,
-              i.asistio, i.notas, i.created_at,
-              COALESCE(f.fecha_texto, 'Jornada eliminada') AS fecha_texto
+              i.asistio, i.avisar_proximo_proyecto, i.origen_contacto,
+              i.presupuesto_o_zona, i.notas, i.created_at,
+              CASE
+                WHEN i.fecha_id = 0 THEN 'Base General / Contacto Directo'
+                ELSE COALESCE(f.fecha_texto, 'Jornada eliminada')
+              END AS fecha_texto
        FROM visitas_inscritos i
        LEFT JOIN visitas_fechas f ON f.id = i.fecha_id
        ORDER BY i.id DESC`
@@ -210,12 +231,18 @@ export async function onRequestGet(context: PagesContext): Promise<Response> {
 
     const inscritos = (inscritosRes.results || []).map((r) => ({
       id: Number(r.id),
-      fecha_id: Number(r.fecha_id),
-      fecha_texto: String(r.fecha_texto || ''),
+      fecha_id: Number(r.fecha_id ?? 0),
+      fecha_texto: String(
+        r.fecha_texto ||
+          (Number(r.fecha_id ?? 0) === 0 ? 'Base General / Contacto Directo' : 'Jornada eliminada')
+      ),
       nombre: String(r.nombre || ''),
       contacto: String(r.contacto || ''),
       interes_superficie: String(r.interes_superficie || ''),
       asistio: Number(r.asistio ?? 0) === 1 ? 1 : 0,
+      avisar_proximo_proyecto: Number(r.avisar_proximo_proyecto ?? 0) === 1 ? 1 : 0,
+      origen_contacto: String(r.origen_contacto || 'WEB_VISITA').trim() || 'WEB_VISITA',
+      presupuesto_o_zona: String(r.presupuesto_o_zona || ''),
       notas: String(r.notas || ''),
       created_at: String(r.created_at || ''),
     }));
@@ -292,8 +319,8 @@ export async function onRequestPost(context: PagesContext): Promise<Response> {
       }
 
       const insertRes = await env.DB.prepare(
-        `INSERT INTO visitas_inscritos (fecha_id, nombre, contacto, interes_superficie, asistio, notas)
-         VALUES (?, ?, ?, ?, 0, ?)`
+        `INSERT INTO visitas_inscritos (fecha_id, nombre, contacto, interes_superficie, asistio, avisar_proximo_proyecto, origen_contacto, presupuesto_o_zona, notas)
+         VALUES (?, ?, ?, ?, 0, 0, 'WEB_VISITA', '', ?)`
       )
         .bind(fechaId, nombre, contacto, interes, notas)
         .run();
@@ -389,6 +416,116 @@ export async function onRequestPost(context: PagesContext): Promise<Response> {
         .run();
 
       return jsonResponse({ ok: true, id, asistio });
+    }
+
+    if (action === 'create_contacto_manual') {
+      const nombre = String(body?.nombre || '').trim().slice(0, 120);
+      const contacto = String(body?.contacto || '').trim().slice(0, 160);
+      const interesRaw = String(body?.interes_superficie || 'Otro').trim();
+      const origenRaw = String(body?.origen_contacto || 'WHATSAPP').trim().toUpperCase();
+      const avisarProximo =
+        Number(body?.avisar_proximo_proyecto) === 1 || body?.avisar_proximo_proyecto === true
+          ? 1
+          : 0;
+      const presupuestoOZona = String(body?.presupuesto_o_zona || '').trim().slice(0, 200);
+      const notas = String(body?.notas || '').trim().slice(0, 600);
+
+      if (nombre.length < 2) {
+        return jsonResponse({ error: 'Ingresa el nombre del contacto.' }, 400);
+      }
+      if (contacto.length < 5) {
+        return jsonResponse({ error: 'Ingresa un WhatsApp o correo válido.' }, 400);
+      }
+      if (!VALID_INTERES_CRM.has(interesRaw)) {
+        return jsonResponse(
+          { error: 'Selecciona un interés válido: 5.000 m², 1 Hectárea, Ambas u Otro.' },
+          400
+        );
+      }
+      if (!VALID_ORIGEN_CRM.has(origenRaw)) {
+        return jsonResponse(
+          { error: 'Selecciona un origen válido: WHATSAPP, TERRENO, LLAMADA o REFERIDO.' },
+          400
+        );
+      }
+
+      const insertRes = await env.DB.prepare(
+        `INSERT INTO visitas_inscritos
+           (fecha_id, nombre, contacto, interes_superficie, asistio, avisar_proximo_proyecto, origen_contacto, presupuesto_o_zona, notas)
+         VALUES (0, ?, ?, ?, 0, ?, ?, ?, ?)`
+      )
+        .bind(nombre, contacto, interesRaw, avisarProximo, origenRaw, presupuestoOZona, notas)
+        .run();
+
+      return jsonResponse({
+        ok: true,
+        id: insertRes?.meta?.last_row_id ?? null,
+        fecha_id: 0,
+        fecha_texto: 'Base General / Contacto Directo',
+        nombre,
+        contacto,
+        interes_superficie: interesRaw,
+        asistio: 0,
+        avisar_proximo_proyecto: avisarProximo,
+        origen_contacto: origenRaw,
+        presupuesto_o_zona: presupuestoOZona,
+        notas,
+      });
+    }
+
+    if (action === 'update_contacto_crm') {
+      const id = Number(body?.id);
+      if (!Number.isInteger(id) || id <= 0) {
+        return jsonResponse({ error: 'ID de contacto inválido.' }, 400);
+      }
+
+      const sets: string[] = [];
+      const values: unknown[] = [];
+
+      if (Object.prototype.hasOwnProperty.call(body, 'avisar_proximo_proyecto')) {
+        const val =
+          Number(body?.avisar_proximo_proyecto) === 1 || body?.avisar_proximo_proyecto === true
+            ? 1
+            : 0;
+        sets.push('avisar_proximo_proyecto = ?');
+        values.push(val);
+      }
+      if (Object.prototype.hasOwnProperty.call(body, 'presupuesto_o_zona')) {
+        sets.push('presupuesto_o_zona = ?');
+        values.push(String(body?.presupuesto_o_zona ?? '').trim().slice(0, 200));
+      }
+      if (Object.prototype.hasOwnProperty.call(body, 'notas')) {
+        sets.push('notas = ?');
+        values.push(String(body?.notas ?? '').trim().slice(0, 600));
+      }
+
+      if (sets.length === 0) {
+        return jsonResponse({ error: 'No se enviaron campos CRM para actualizar.' }, 400);
+      }
+
+      values.push(id);
+      await env.DB.prepare(`UPDATE visitas_inscritos SET ${sets.join(', ')} WHERE id = ?`)
+        .bind(...values)
+        .run();
+
+      const updated = await env.DB.prepare(
+        `SELECT id, avisar_proximo_proyecto, presupuesto_o_zona, notas
+         FROM visitas_inscritos WHERE id = ? LIMIT 1`
+      )
+        .bind(id)
+        .first<Record<string, unknown>>();
+
+      if (!updated) {
+        return jsonResponse({ error: 'Contacto no encontrado.' }, 404);
+      }
+
+      return jsonResponse({
+        ok: true,
+        id: Number(updated.id),
+        avisar_proximo_proyecto: Number(updated.avisar_proximo_proyecto ?? 0) === 1 ? 1 : 0,
+        presupuesto_o_zona: String(updated.presupuesto_o_zona || ''),
+        notas: String(updated.notas || ''),
+      });
     }
 
     return jsonResponse({ error: 'Acción no reconocida.' }, 400);
