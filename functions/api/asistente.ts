@@ -1,5 +1,7 @@
 // Cloudflare Pages Function: Asistente Virtual Híbrido Territorial (POST /api/asistente)
 
+import { extractBearerToken, verifySessionToken } from '../_utils/auth.js';
+
 interface D1Result<T = Record<string, unknown>> {
   results?: T[];
   meta?: { last_row_id?: number; changes?: number };
@@ -26,6 +28,7 @@ interface AsistenteEnv {
   GEMINI_API_KEY?: string;
   PARCELAS_ADMIN_KEY?: string;
   ADMIN_PASSCODE?: string;
+  SESSION_SECRET?: string;
 }
 
 interface PagesContext {
@@ -68,8 +71,31 @@ function getConfiguredAdminSecret(env: AsistenteEnv): string {
   return String(raw).trim();
 }
 
-function checkAdminAuth(request: Request, env: AsistenteEnv): { ok: boolean; status: number; error?: string } {
+async function checkAdminAuth(
+  request: Request,
+  env: AsistenteEnv
+): Promise<{ ok: boolean; status: number; error?: string }> {
+  const bearerToken = extractBearerToken(request);
+  if (bearerToken) {
+    try {
+      const session = await verifySessionToken(bearerToken, env);
+      if (session) {
+        return { ok: true, status: 200 };
+      }
+    } catch {
+      // Continuar verificando x-admin-key como respaldo
+    }
+  }
+
   const expected = getConfiguredAdminSecret(env);
+  const provided = String(request.headers.get('x-admin-key') || '').trim();
+  if (expected && provided && timingSafeEqualString(provided, expected)) {
+    return { ok: true, status: 200 };
+  }
+
+  if (bearerToken) {
+    return { ok: false, status: 401, error: 'Sesión administrativa inválida o expirada.' };
+  }
   if (!expected) {
     return {
       ok: false,
@@ -77,11 +103,7 @@ function checkAdminAuth(request: Request, env: AsistenteEnv): { ok: boolean; sta
       error: 'Clave administrativa no configurada en el servidor (PARCELAS_ADMIN_KEY o ADMIN_PASSCODE).',
     };
   }
-  const provided = String(request.headers.get('x-admin-key') || '').trim();
-  if (!provided || !timingSafeEqualString(provided, expected)) {
-    return { ok: false, status: 401, error: 'Clave de administrador inválida.' };
-  }
-  return { ok: true, status: 200 };
+  return { ok: false, status: 401, error: 'Clave de administrador inválida.' };
 }
 
 async function ensureMemoriaTable(db: D1Database): Promise<void> {
@@ -346,7 +368,7 @@ export async function onRequestPost(context: PagesContext): Promise<Response> {
 
   // a) verify_admin
   if (action === 'verify_admin') {
-    const auth = checkAdminAuth(request, env);
+    const auth = await checkAdminAuth(request, env);
     if (!auth.ok) {
       return jsonResponse({ ok: false, error: auth.error }, auth.status);
     }
@@ -363,9 +385,9 @@ export async function onRequestPost(context: PagesContext): Promise<Response> {
     // Continuar con manejo por consulta
   }
 
-  // b) train (protegido por x-admin-key)
+  // b) train (protegido por Bearer token o x-admin-key)
   if (action === 'train') {
-    const auth = checkAdminAuth(request, env);
+    const auth = await checkAdminAuth(request, env);
     if (!auth.ok) {
       return jsonResponse({ ok: false, error: auth.error }, auth.status);
     }
@@ -424,9 +446,9 @@ export async function onRequestPost(context: PagesContext): Promise<Response> {
     }
   }
 
-  // b2) list_memoria (protegido por x-admin-key)
+  // b2) list_memoria (protegido por Bearer token o x-admin-key)
   if (action === 'list_memoria') {
-    const auth = checkAdminAuth(request, env);
+    const auth = await checkAdminAuth(request, env);
     if (!auth.ok) {
       return jsonResponse({ ok: false, error: auth.error }, auth.status);
     }
@@ -451,9 +473,9 @@ export async function onRequestPost(context: PagesContext): Promise<Response> {
     }
   }
 
-  // b3) delete_memoria (protegido por x-admin-key)
+  // b3) delete_memoria (protegido por Bearer token o x-admin-key)
   if (action === 'delete_memoria') {
-    const auth = checkAdminAuth(request, env);
+    const auth = await checkAdminAuth(request, env);
     if (!auth.ok) {
       return jsonResponse({ ok: false, error: auth.error }, auth.status);
     }

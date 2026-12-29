@@ -1,5 +1,7 @@
 // Cloudflare Pages Function: Huincha Superior y Agendamiento de Visitas a Terreno (/api/visitas)
 
+import { extractBearerToken, verifySessionToken } from '../_utils/auth.js';
+
 interface D1Result<T = Record<string, unknown>> {
   results?: T[];
   meta?: { last_row_id?: number; changes?: number };
@@ -20,6 +22,7 @@ interface VisitasEnv {
   DB?: D1Database;
   PARCELAS_ADMIN_KEY?: string;
   ADMIN_PASSCODE?: string;
+  SESSION_SECRET?: string;
 }
 
 interface PagesContext {
@@ -56,8 +59,31 @@ function timingSafeEqualString(a: string, b: string): boolean {
   return diff === 0;
 }
 
-function checkAdminAuth(request: Request, env: VisitasEnv): { ok: boolean; status: number; error?: string } {
+async function checkAdminAuth(
+  request: Request,
+  env: VisitasEnv
+): Promise<{ ok: boolean; status: number; error?: string }> {
+  const bearerToken = extractBearerToken(request);
+  if (bearerToken) {
+    try {
+      const session = await verifySessionToken(bearerToken, env);
+      if (session) {
+        return { ok: true, status: 200 };
+      }
+    } catch {
+      // Continuar verificando x-admin-key como respaldo
+    }
+  }
+
   const expected = String(env.PARCELAS_ADMIN_KEY || env.ADMIN_PASSCODE || '').trim();
+  const provided = String(request.headers.get('x-admin-key') || '').trim();
+  if (expected && provided && timingSafeEqualString(provided, expected)) {
+    return { ok: true, status: 200 };
+  }
+
+  if (bearerToken) {
+    return { ok: false, status: 401, error: 'Sesión administrativa inválida o expirada.' };
+  }
   if (!expected) {
     return {
       ok: false,
@@ -65,11 +91,7 @@ function checkAdminAuth(request: Request, env: VisitasEnv): { ok: boolean; statu
       error: 'Clave administrativa no configurada en el servidor (PARCELAS_ADMIN_KEY o ADMIN_PASSCODE).',
     };
   }
-  const provided = String(request.headers.get('x-admin-key') || '').trim();
-  if (!provided || !timingSafeEqualString(provided, expected)) {
-    return { ok: false, status: 401, error: 'Clave de administrador inválida.' };
-  }
-  return { ok: true, status: 200 };
+  return { ok: false, status: 401, error: 'Clave de administrador inválida.' };
 }
 
 async function ensureVisitasSchema(db: D1Database): Promise<void> {
@@ -148,7 +170,7 @@ export async function onRequestGet(context: PagesContext): Promise<Response> {
     const isAdminQuery = url.searchParams.get('admin') === '1';
 
     if (isAdminQuery) {
-      const auth = checkAdminAuth(request, env);
+      const auth = await checkAdminAuth(request, env);
       if (!auth.ok) {
         return jsonResponse({ error: auth.error }, auth.status);
       }
@@ -333,8 +355,8 @@ export async function onRequestPost(context: PagesContext): Promise<Response> {
       });
     }
 
-    // Acciones administrativas protegidas por x-admin-key
-    const auth = checkAdminAuth(request, env);
+    // Acciones administrativas protegidas por Bearer token o x-admin-key
+    const auth = await checkAdminAuth(request, env);
     if (!auth.ok) {
       return jsonResponse({ ok: false, error: auth.error }, auth.status);
     }

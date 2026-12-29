@@ -195,9 +195,12 @@ export async function onRequestPost(context) {
     }
 
     let current = await env.DB.prepare(
-      `SELECT * FROM parcelas WHERE CAST(proyecto_id AS TEXT) = CAST(? AS TEXT) AND numero_lote = ? LIMIT 1`
+      `SELECT * FROM parcelas
+       WHERE TRIM(numero_lote) = TRIM(?)
+         AND (CAST(proyecto_id AS TEXT) = CAST(? AS TEXT) OR (? = 1 AND proyecto_id IS NULL))
+       LIMIT 1`
     )
-      .bind(proyectoId, numeroLote)
+      .bind(numeroLote, proyectoId, proyectoId)
       .first();
 
     if (!current && proyectoId === 1) {
@@ -208,7 +211,7 @@ export async function onRequestPost(context) {
         .first();
       if (!hasAnyForMain) {
         current = await env.DB.prepare(
-          `SELECT * FROM parcelas WHERE numero_lote = ? LIMIT 1`
+          `SELECT * FROM parcelas WHERE TRIM(numero_lote) = TRIM(?) LIMIT 1`
         )
           .bind(numeroLote)
           .first();
@@ -313,13 +316,15 @@ export async function onRequestPost(context) {
 
     await env.DB.prepare(
       `UPDATE parcelas
-       SET rol_sii = ?, estado = ?, precio_clp = ?, precio_uf = ?, precio_modo_master = ?, superficie_m2 = ?,
+       SET proyecto_id = ?, rol_sii = ?, estado = ?, precio_clp = ?, precio_uf = ?, precio_modo_master = ?, superficie_m2 = ?,
            superficie_util_m2 = ?, superficie_servidumbre_m2 = ?,
            orientacion = ?, topografia = ?, cota_min_m = ?, cota_max_m = ?,
            pendiente_pct = ?, vista_360_url = ?, notas = ?, fecha_reserva = ?, updated_at = ?
-       WHERE CAST(proyecto_id AS TEXT) = CAST(? AS TEXT) AND numero_lote = ?`
+       WHERE TRIM(numero_lote) = TRIM(?)
+         AND (CAST(proyecto_id AS TEXT) = CAST(? AS TEXT) OR (? = 1 AND proyecto_id IS NULL))`
     )
       .bind(
+        proyectoId,
         rolSii,
         estado,
         Math.round(precioClp),
@@ -337,8 +342,9 @@ export async function onRequestPost(context) {
         notas,
         nextFechaReserva,
         now,
+        numeroLote,
         proyectoId,
-        numeroLote
+        proyectoId
       )
       .run();
 
@@ -347,27 +353,37 @@ export async function onRequestPost(context) {
               superficie_util_m2, superficie_servidumbre_m2,
               orientacion, topografia, cota_min_m, cota_max_m, pendiente_pct,
               rol_propio, vista_360_url, notas, fecha_reserva, updated_at
-       FROM parcelas WHERE CAST(proyecto_id AS TEXT) = CAST(? AS TEXT) AND numero_lote = ? LIMIT 1`
+       FROM parcelas
+       WHERE TRIM(numero_lote) = TRIM(?)
+         AND (CAST(proyecto_id AS TEXT) = CAST(? AS TEXT) OR (? = 1 AND proyecto_id IS NULL))
+       LIMIT 1`
     )
-      .bind(proyectoId, numeroLote)
+      .bind(numeroLote, proyectoId, proyectoId)
       .first();
+
+    if (!updated || !updated.numero_lote) {
+      return jsonResponse(
+        { error: 'No se pudo confirmar la actualización de la parcela en D1.' },
+        500
+      );
+    }
 
     return jsonResponse({
       ok: true,
       proyecto_id: proyectoId,
       lote: {
         ...updated,
-        precio_modo_master: updated?.precio_modo_master || 'uf',
-        superficie_m2: round2(Number(updated?.superficie_m2 ?? superficieM2)),
-        superficie_util_m2: Math.max(0, round2(Number(updated?.superficie_util_m2 ?? utilM2))),
+        precio_modo_master: updated.precio_modo_master || 'uf',
+        superficie_m2: round2(Number(updated.superficie_m2 ?? superficieM2)),
+        superficie_util_m2: Math.max(0, round2(Number(updated.superficie_util_m2 ?? utilM2))),
         superficie_servidumbre_m2: Math.max(
           0,
-          round2(Number(updated?.superficie_servidumbre_m2 ?? servidumbreM2))
+          round2(Number(updated.superficie_servidumbre_m2 ?? servidumbreM2))
         ),
-        rol_propio: Boolean(updated?.rol_propio),
+        rol_propio: Boolean(updated.rol_propio),
         fecha_reserva:
-          updated?.estado === 'Reservado'
-            ? updated?.fecha_reserva || updated?.updated_at || now
+          updated.estado === 'Reservado'
+            ? updated.fecha_reserva || updated.updated_at || now
             : null,
       },
     });
@@ -380,9 +396,10 @@ export async function onRequestPost(context) {
     }
 
     let existingRows = await env.DB.prepare(
-      `SELECT numero_lote FROM parcelas WHERE CAST(proyecto_id AS TEXT) = CAST(? AS TEXT)`
+      `SELECT numero_lote FROM parcelas
+       WHERE (CAST(proyecto_id AS TEXT) = CAST(? AS TEXT) OR (? = 1 AND proyecto_id IS NULL))`
     )
-      .bind(proyectoId)
+      .bind(proyectoId, proyectoId)
       .all();
     if (proyectoId === 1 && (!existingRows.results || existingRows.results.length === 0)) {
       const fallbackExisting = await env.DB.prepare(`SELECT numero_lote FROM parcelas`).all();
@@ -536,11 +553,14 @@ export async function onRequestPost(context) {
       }
 
       if (setClauses.length > 0) {
-        setClauses.push('updated_at = ?');
-        bindings.push(now, proyectoId, canonicalNum);
+        setClauses.push('proyecto_id = ?', 'updated_at = ?');
+        bindings.push(proyectoId, now, canonicalNum, proyectoId, proyectoId);
         statements.push(
           env.DB.prepare(
-            `UPDATE parcelas SET ${setClauses.join(', ')} WHERE CAST(proyecto_id AS TEXT) = CAST(? AS TEXT) AND numero_lote = ?`
+            `UPDATE parcelas
+             SET ${setClauses.join(', ')}
+             WHERE TRIM(numero_lote) = TRIM(?)
+               AND (CAST(proyecto_id AS TEXT) = CAST(? AS TEXT) OR (? = 1 AND proyecto_id IS NULL))`
           ).bind(...bindings)
         );
       }
@@ -553,10 +573,10 @@ export async function onRequestPost(context) {
     let all = await env.DB.prepare(
       `SELECT *
        FROM parcelas
-       WHERE CAST(proyecto_id AS TEXT) = CAST(? AS TEXT)
+       WHERE (CAST(proyecto_id AS TEXT) = CAST(? AS TEXT) OR (? = 1 AND proyecto_id IS NULL))
        ORDER BY CAST(numero_lote AS INTEGER) ASC, numero_lote ASC`
     )
-      .bind(proyectoId)
+      .bind(proyectoId, proyectoId)
       .all();
     if (proyectoId === 1 && (!all.results || all.results.length === 0)) {
       const fallbackAll = await env.DB.prepare(
