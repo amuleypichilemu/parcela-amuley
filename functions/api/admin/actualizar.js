@@ -314,6 +314,13 @@ export async function onRequestPost(context) {
       }
     }
 
+    const hasReservadaPorEmail = Object.prototype.hasOwnProperty.call(
+      current,
+      'reservada_por_email'
+    );
+    const clearReservaExtraSql =
+      estado === 'Disponible' && hasReservadaPorEmail ? ', reservada_por_email = NULL' : '';
+
     const rowPk = current.id;
     const hasRowPk = rowPk !== undefined && rowPk !== null;
     const whereClause = hasRowPk ? 'WHERE id = ?' : 'WHERE TRIM(numero_lote) = TRIM(?)';
@@ -323,14 +330,13 @@ export async function onRequestPost(context) {
     try {
       await env.DB.prepare(
         `UPDATE parcelas
-         SET proyecto_id = ?, rol_sii = ?, estado = ?, precio_clp = ?, precio_uf = ?, precio_modo_master = ?, superficie_m2 = ?,
+         SET rol_sii = ?, estado = ?, precio_clp = ?, precio_uf = ?, precio_modo_master = ?, superficie_m2 = ?,
              superficie_util_m2 = ?, superficie_servidumbre_m2 = ?,
              orientacion = ?, topografia = ?, cota_min_m = ?, cota_max_m = ?,
-             pendiente_pct = ?, vista_360_url = ?, notas = ?, fecha_reserva = ?, updated_at = ?
+             pendiente_pct = ?, vista_360_url = ?, notas = ?, fecha_reserva = ?${clearReservaExtraSql}, updated_at = ?
          ${whereClause}`
       )
         .bind(
-          proyectoId,
           rolSii,
           estado,
           Math.round(precioClp),
@@ -346,7 +352,7 @@ export async function onRequestPost(context) {
           Math.round(pendientePct * 10) / 10,
           vista360,
           notas,
-          nextFechaReserva,
+          estado === 'Disponible' ? null : nextFechaReserva,
           now,
           whereBind
         )
@@ -559,8 +565,8 @@ export async function onRequestPost(context) {
       }
 
       if (setClauses.length > 0) {
-        setClauses.push('proyecto_id = ?', 'updated_at = ?');
-        bindings.push(proyectoId, now, canonicalNum, proyectoId, proyectoId);
+        setClauses.push('updated_at = ?');
+        bindings.push(now, canonicalNum, proyectoId, proyectoId);
         statements.push(
           env.DB.prepare(
             `UPDATE parcelas
