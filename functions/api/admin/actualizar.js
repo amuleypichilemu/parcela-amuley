@@ -195,7 +195,7 @@ export async function onRequestPost(context) {
     }
 
     let current = await env.DB.prepare(
-      `SELECT rowid AS _rowid, * FROM parcelas
+      `SELECT * FROM parcelas
        WHERE TRIM(numero_lote) = TRIM(?)
          AND (CAST(proyecto_id AS TEXT) = CAST(? AS TEXT) OR (? = 1 AND proyecto_id IS NULL))
        LIMIT 1`
@@ -211,7 +211,7 @@ export async function onRequestPost(context) {
         .first();
       if (!hasAnyForMain) {
         current = await env.DB.prepare(
-          `SELECT rowid AS _rowid, * FROM parcelas WHERE TRIM(numero_lote) = TRIM(?) LIMIT 1`
+          `SELECT * FROM parcelas WHERE TRIM(numero_lote) = TRIM(?) LIMIT 1`
         )
           .bind(numeroLote)
           .first();
@@ -314,48 +314,58 @@ export async function onRequestPost(context) {
       }
     }
 
-    await env.DB.prepare(
-      `UPDATE parcelas
-       SET proyecto_id = ?, rol_sii = ?, estado = ?, precio_clp = ?, precio_uf = ?, precio_modo_master = ?, superficie_m2 = ?,
-           superficie_util_m2 = ?, superficie_servidumbre_m2 = ?,
-           orientacion = ?, topografia = ?, cota_min_m = ?, cota_max_m = ?,
-           pendiente_pct = ?, vista_360_url = ?, notas = ?, fecha_reserva = ?, updated_at = ?
-       WHERE rowid = ?`
-    )
-      .bind(
-        proyectoId,
-        rolSii,
-        estado,
-        Math.round(precioClp),
-        Math.round(precioUf * 100) / 100,
-        precioModoMaster,
-        round2(superficieM2),
-        Math.max(0, round2(utilM2)),
-        Math.max(0, round2(servidumbreM2)),
-        orientacion,
-        topografia,
-        Math.round(cotaMinM),
-        Math.round(cotaMaxM),
-        Math.round(pendientePct * 10) / 10,
-        vista360,
-        notas,
-        nextFechaReserva,
-        now,
-        current._rowid
-      )
-      .run();
+    const rowPk = current.id;
+    const hasRowPk = rowPk !== undefined && rowPk !== null;
+    const whereClause = hasRowPk ? 'WHERE id = ?' : 'WHERE TRIM(numero_lote) = TRIM(?)';
+    const whereBind = hasRowPk ? rowPk : String(current.numero_lote);
 
-    const updated = await env.DB.prepare(
-      `SELECT numero_lote, rol_sii, estado, precio_clp, precio_uf, precio_modo_master, superficie_m2,
-              superficie_util_m2, superficie_servidumbre_m2,
-              orientacion, topografia, cota_min_m, cota_max_m, pendiente_pct,
-              rol_propio, vista_360_url, notas, fecha_reserva, updated_at
-       FROM parcelas
-       WHERE rowid = ?
-       LIMIT 1`
-    )
-      .bind(current._rowid)
-      .first();
+    let updated = null;
+    try {
+      await env.DB.prepare(
+        `UPDATE parcelas
+         SET proyecto_id = ?, rol_sii = ?, estado = ?, precio_clp = ?, precio_uf = ?, precio_modo_master = ?, superficie_m2 = ?,
+             superficie_util_m2 = ?, superficie_servidumbre_m2 = ?,
+             orientacion = ?, topografia = ?, cota_min_m = ?, cota_max_m = ?,
+             pendiente_pct = ?, vista_360_url = ?, notas = ?, fecha_reserva = ?, updated_at = ?
+         ${whereClause}`
+      )
+        .bind(
+          proyectoId,
+          rolSii,
+          estado,
+          Math.round(precioClp),
+          Math.round(precioUf * 100) / 100,
+          precioModoMaster,
+          round2(superficieM2),
+          Math.max(0, round2(utilM2)),
+          Math.max(0, round2(servidumbreM2)),
+          orientacion,
+          topografia,
+          Math.round(cotaMinM),
+          Math.round(cotaMaxM),
+          Math.round(pendientePct * 10) / 10,
+          vista360,
+          notas,
+          nextFechaReserva,
+          now,
+          whereBind
+        )
+        .run();
+
+      updated = await env.DB.prepare(
+        `SELECT numero_lote, rol_sii, estado, precio_clp, precio_uf, precio_modo_master, superficie_m2,
+                superficie_util_m2, superficie_servidumbre_m2,
+                orientacion, topografia, cota_min_m, cota_max_m, pendiente_pct,
+                rol_propio, vista_360_url, notas, fecha_reserva, updated_at
+         FROM parcelas
+         ${whereClause}
+         LIMIT 1`
+      )
+        .bind(whereBind)
+        .first();
+    } catch (err) {
+      return jsonResponse({ error: err?.message || String(err) }, 500);
+    }
 
     if (!updated || !updated.numero_lote) {
       return jsonResponse(
