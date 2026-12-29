@@ -62,6 +62,9 @@ import {
 } from './utils/offlinePack';
 import { matchesTipoParcela } from './utils/parcelFilters';
 import { captureReferralFromUrl } from './utils/referral';
+import { applyBrandTheme, resolveBrandTheme } from './utils/theme';
+
+export { applyBrandTheme };
 
 function readProyectoParamFromUrl(): string | null {
   if (typeof window === 'undefined') return null;
@@ -118,6 +121,10 @@ export default function App() {
   const [documentosLegales, setDocumentosLegales] = useState<DocumentoLegalRecord[]>([]);
   const [config, setConfig] = useState<ProjectConfig>(FALLBACK_CONFIG);
   const activeProyectoId = config.id ?? 1;
+
+  useEffect(() => {
+    applyBrandTheme(resolveBrandTheme(config));
+  }, [config]);
   const activeProyectoIdRef = useRef<number>(activeProyectoId);
   activeProyectoIdRef.current = activeProyectoId;
   const [selectedLoteNumber, setSelectedLoteNumber] = useState<string | null>('1');
@@ -738,6 +745,7 @@ export default function App() {
 
   const syncProyectoConfigInState = (savedCfg: ProjectConfig) => {
     setConfig(savedCfg);
+    applyBrandTheme(resolveBrandTheme(savedCfg));
     setAvailableProyectos((prev) =>
       prev.map((p) =>
         p.id === (savedCfg.id ?? activeProyectoId)
@@ -1082,7 +1090,13 @@ export default function App() {
   const activePublicProjects = availableProyectos.filter((p) => p.activo !== false);
 
   return (
-    <div className="min-h-screen flex flex-col bg-[#FAFAF9] text-stone-900">
+    <div
+      className="min-h-screen flex flex-col"
+      style={{
+        backgroundColor: 'var(--brand-bg, #FAFAF9)',
+        color: 'var(--brand-text, #18181B)',
+      }}
+    >
       <TopMarqueeStrip text={config.marquee_text} />
       <HuinchaSuperior
         huincha={visitasHuincha}

@@ -95,7 +95,8 @@ function SafeFormattedText({ content, isUser }: { content: string; isUser: boole
           return (
             <div key={`li-${idx}`} className="flex items-start gap-2 pl-0.5">
               <span
-                className="mt-1.5 w-1.5 h-1.5 rounded-full bg-[#2D6A4F] shrink-0"
+                className="mt-1.5 w-1.5 h-1.5 rounded-full shrink-0"
+                style={{ backgroundColor: 'var(--brand-primary, #2D6A4F)' }}
                 aria-hidden="true"
               />
               <span className="flex-1">{renderBoldSegments(itemText, `li-${idx}`)}</span>
@@ -420,8 +421,8 @@ export function AsistenteParcelas({
         >
           {/* Cabecera */}
           <div
-            style={{ backgroundColor: safeColor }}
-            className="px-4 py-3 text-white flex items-center justify-between gap-2 shrink-0"
+            style={{ backgroundColor: `var(--chat-header-bg, ${safeColor})` }}
+            className="px-4 py-3 text-white flex items-center justify-between gap-2 shrink-0 transition-colors"
           >
             <div className="flex items-center gap-2.5 min-w-0">
               <span className="w-8 h-8 rounded-full bg-white/15 flex items-center justify-center shrink-0">
@@ -504,7 +505,7 @@ export function AsistenteParcelas({
                   <button
                     type="submit"
                     disabled={verifyingKey}
-                    style={{ backgroundColor: safeColor }}
+                    style={{ backgroundColor: `var(--chat-header-bg, ${safeColor})` }}
                     className="w-full py-2 rounded-lg text-white font-semibold hover:opacity-95 disabled:opacity-60 cursor-pointer"
                   >
                     {verifyingKey ? 'Validando...' : 'Desbloquear entrenamiento'}
@@ -558,7 +559,7 @@ export function AsistenteParcelas({
                     <button
                       type="submit"
                       disabled={savingTrain}
-                      style={{ backgroundColor: safeColor }}
+                      style={{ backgroundColor: `var(--chat-header-bg, ${safeColor})` }}
                       className="w-full py-2 rounded-lg text-white font-semibold hover:opacity-95 disabled:opacity-60 cursor-pointer"
                     >
                       {savingTrain
@@ -682,7 +683,11 @@ export function AsistenteParcelas({
                       } gap-1`}
                     >
                       <div
-                        style={msg.role === 'user' ? { backgroundColor: safeColor } : undefined}
+                        style={
+                          msg.role === 'user'
+                            ? { backgroundColor: `var(--chat-header-bg, ${safeColor})` }
+                            : undefined
+                        }
                         className={`max-w-[88%] rounded-2xl px-3.5 py-2.5 shadow-xs ${
                           msg.role === 'user'
                             ? 'text-white rounded-br-sm'
@@ -763,7 +768,7 @@ export function AsistenteParcelas({
                   type="submit"
                   disabled={sending || !input.trim()}
                   aria-label="Enviar mensaje"
-                  style={{ backgroundColor: safeColor }}
+                  style={{ backgroundColor: `var(--chat-header-bg, ${safeColor})` }}
                   className="w-9 h-9 rounded-full text-white flex items-center justify-center shrink-0 hover:opacity-95 disabled:opacity-45 transition-opacity cursor-pointer"
                 >
                   <Send className="w-4 h-4" aria-hidden="true" />
@@ -779,7 +784,7 @@ export function AsistenteParcelas({
         type="button"
         onClick={() => setOpen((prev) => !prev)}
         aria-label={open ? 'Cerrar asistente virtual' : 'Abrir asistente virtual'}
-        style={{ backgroundColor: safeColor }}
+        style={{ backgroundColor: `var(--chat-header-bg, ${safeColor})` }}
         className="fixed right-4 bottom-[84px] md:bottom-[20px] z-50 inline-flex items-center gap-2 px-4 py-3 rounded-full text-white text-xs sm:text-sm font-semibold shadow-xl border border-white/25 hover:opacity-95 active:scale-[0.98] transition-all cursor-pointer"
       >
         {open ? (

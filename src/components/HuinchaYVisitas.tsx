@@ -78,16 +78,30 @@ export function HuinchaSuperior({
   if (Number(huincha.activo) !== 1) return null;
 
   return (
-    <div className="w-full bg-[#2D6A4F] text-white px-4 py-2 text-xs sm:text-[13px] border-b border-emerald-900/25">
+    <div
+      className="w-full px-4 py-2 text-xs sm:text-[13px] border-b border-black/15 transition-colors"
+      style={{
+        backgroundColor: 'var(--huincha-bg, #2D6A4F)',
+        color: 'var(--huincha-text, #FFFFFF)',
+      }}
+    >
       <div className="max-w-7xl mx-auto flex flex-wrap items-center justify-center gap-x-3 gap-y-1.5 text-center">
         <span className="inline-flex items-center gap-1.5 font-medium">
-          <CalendarDays className="w-3.5 h-3.5 shrink-0 text-amber-300" aria-hidden="true" />
+          <CalendarDays
+            className="w-3.5 h-3.5 shrink-0"
+            style={{ color: 'var(--huincha-btn-bg, #FBBF24)' }}
+            aria-hidden="true"
+          />
           <span>{huincha.texto}</span>
         </span>
         <button
           type="button"
           onClick={onOpenModal}
-          className="px-3.5 py-1 rounded-full bg-amber-400 hover:bg-amber-300 text-stone-950 font-bold text-[11px] sm:text-xs shadow-xs transition-colors cursor-pointer whitespace-nowrap"
+          style={{
+            backgroundColor: 'var(--huincha-btn-bg, #FBBF24)',
+            color: 'var(--huincha-btn-text, #18181B)',
+          }}
+          className="px-3.5 py-1 rounded-full hover:opacity-90 font-bold text-[11px] sm:text-xs shadow-xs transition-opacity cursor-pointer whitespace-nowrap"
         >
           {huincha.cta_texto || 'Agendar visita'}
         </button>
@@ -186,9 +200,18 @@ export function HuinchaYVisitas({
         <button
           type="button"
           onClick={onOpenModal}
-          className="fixed left-4 bottom-[84px] md:bottom-[20px] z-40 inline-flex items-center gap-2 px-4 py-3 rounded-full bg-white text-[#1B4332] border border-emerald-200 shadow-xl hover:bg-emerald-50 active:scale-[0.98] text-xs sm:text-sm font-bold transition-all cursor-pointer"
+          style={{
+            backgroundColor: 'var(--visitas-btn-bg, #FFFFFF)',
+            color: 'var(--visitas-btn-text, #2D6A4F)',
+            borderColor: 'color-mix(in srgb, var(--visitas-btn-text, #2D6A4F) 28%, transparent)',
+          }}
+          className="fixed left-4 bottom-[84px] md:bottom-[20px] z-40 inline-flex items-center gap-2 px-4 py-3 rounded-full border shadow-xl hover:opacity-95 active:scale-[0.98] text-xs sm:text-sm font-bold transition-all cursor-pointer"
         >
-          <CalendarDays className="w-4 h-4 shrink-0 text-[#2D6A4F]" aria-hidden="true" />
+          <CalendarDays
+            className="w-4 h-4 shrink-0"
+            style={{ color: 'var(--visitas-btn-text, #2D6A4F)' }}
+            aria-hidden="true"
+          />
           <span>Visitas a Terreno</span>
         </button>
       )}
@@ -207,7 +230,7 @@ export function HuinchaYVisitas({
             onClick={(e) => e.stopPropagation()}
           >
             <div
-              style={{ backgroundColor: safeColor }}
+              style={{ backgroundColor: `var(--brand-primary, ${safeColor})` }}
               className="px-5 py-4 text-white flex items-start justify-between gap-3"
             >
               <div>
@@ -258,7 +281,7 @@ export function HuinchaYVisitas({
                   <button
                     type="button"
                     onClick={onCloseModal}
-                    style={{ backgroundColor: safeColor }}
+                    style={{ backgroundColor: `var(--brand-primary, ${safeColor})` }}
                     className="px-5 py-2.5 rounded-lg text-white text-xs font-bold hover:opacity-95 cursor-pointer"
                   >
                     Volver al plano
@@ -365,7 +388,7 @@ export function HuinchaYVisitas({
                   <button
                     type="submit"
                     disabled={submitting}
-                    style={{ backgroundColor: safeColor }}
+                    style={{ backgroundColor: `var(--brand-primary, ${safeColor})` }}
                     className="w-full py-2.5 rounded-xl text-white font-bold text-sm hover:opacity-95 disabled:opacity-60 transition-opacity flex items-center justify-center gap-2 cursor-pointer"
                   >
                     <Users className="w-4 h-4" aria-hidden="true" />

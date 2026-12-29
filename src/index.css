@@ -2,8 +2,22 @@
 
 @layer base {
   :root {
+    --brand-primary: #2D6A4F;
     --brand-color: #2D6A4F;
     --brand-dark: #1B4332;
+    --brand-accent: #D97706;
+    --brand-bg: #FAFAF9;
+    --brand-surface: #FFFFFF;
+    --brand-text: #18181B;
+    --marquee-bg: #18181B;
+    --marquee-text: #FFFFFF;
+    --huincha-bg: #2D6A4F;
+    --huincha-text: #FFFFFF;
+    --huincha-btn-bg: #FBBF24;
+    --huincha-btn-text: #18181B;
+    --chat-header-bg: #2D6A4F;
+    --visitas-btn-bg: #FFFFFF;
+    --visitas-btn-text: #2D6A4F;
     --color-disponible: #22C55E;
     --color-reservada: #EAB308;
     --color-vendida: #EF4444;

@@ -35,6 +35,7 @@ import { PdfSurfacesImporterCard } from './PdfSurfacesImporterCard';
 import { VideosYouTubeTab } from './VideosYouTubeTab';
 import { PostventaTab } from './PostventaTab';
 import { AdminVisitasPanel } from './AdminVisitasPanel';
+import { ColoresTemaTab } from './admin/ColoresTemaTab';
 import { VentaExpedienteModal } from './VentaExpedienteModal';
 import { DEFAULT_COMPRA_TRANQUILIDAD, DEFAULT_PUNTOS_INTERES } from '../data/fallbackProyecto';
 import type {
@@ -194,6 +195,7 @@ export function EquipoAdminView({
     | 'editor'
     | 'geojson'
     | 'config'
+    | 'colores'
     | 'consultas'
     | 'manual'
     | 'postventa'
@@ -1840,6 +1842,7 @@ export function EquipoAdminView({
                 ['editor', 'Editor Manual de Plano'],
                 ['geojson', 'Polígonos GeoJSON'],
                 ['config', 'Marca y Llave en Mano'],
+                ['colores', '🎨 Colores y Tema'],
                 ['consultas', 'Leads y Referidos'],
                 ['manual', '📘 Manual Operativo'],
                 ['postventa', '🗂️ Postventa y Escrituras'],
@@ -4515,6 +4518,10 @@ export function EquipoAdminView({
           )}
 
           {activeTab === 'visitas' && <AdminVisitasPanel authToken={authToken} />}
+
+          {activeTab === 'colores' && (
+            <ColoresTemaTab config={config} onSaveConfig={onSaveConfig} />
+          )}
 
           {activeTab === 'manual' && (
             <ManualOperativoTab

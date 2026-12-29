@@ -132,6 +132,31 @@ export interface CreateProjectPayload {
   whatsapp_number?: string;
 }
 
+export interface BrandThemeConfig {
+  brand_primary: string;
+  brand_accent: string;
+  brand_bg: string;
+  brand_surface: string;
+  brand_text: string;
+  marquee_bg: string;
+  marquee_text: string;
+  huincha_bg: string;
+  huincha_text: string;
+  huincha_btn_bg: string;
+  huincha_btn_text: string;
+  chat_header_bg: string;
+  visitas_btn_bg: string;
+  visitas_btn_text: string;
+  color_disponible?: string;
+  color_reservada?: string;
+  color_vendida?: string;
+}
+
+export interface ProjectConfigJson {
+  tema?: Partial<BrandThemeConfig>;
+  [key: string]: unknown;
+}
+
 export interface ProjectConfig {
   id?: number;
   slug?: string;
@@ -166,6 +191,7 @@ export interface ProjectConfig {
   compra_tranquilidad?: CompraTranquilidadConfig;
   contenido_web?: WebContentConfig;
   videos_promocionales?: VideoPromocional[];
+  config_json?: ProjectConfigJson;
 }
 
 export interface ParcelaFeatureProperties {
