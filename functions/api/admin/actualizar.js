@@ -860,6 +860,8 @@ export async function onRequestPost(context) {
       'brand_bg',
       'brand_surface',
       'brand_text',
+      'brand_btn_text',
+      'header_bg',
       'marquee_bg',
       'marquee_text',
       'huincha_bg',

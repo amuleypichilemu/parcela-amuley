@@ -3145,6 +3145,315 @@ async function startServer() {
     }
   });
 
+  // Gestión de temas predefinidos y personalizados (/api/admin/temas) - espejo local de D1
+  const TEMAS_DB_PATH = path.join(DATA_DIR, 'temas.json');
+  const LOCAL_HEX_RE = /^#[0-9A-Fa-f]{6}$/;
+  const LOCAL_DEFAULT_COLORS: Record<string, string> = {
+    brand_primary: '#2D6A4F',
+    brand_accent: '#D97706',
+    brand_bg: '#FAFAF9',
+    brand_surface: '#FFFFFF',
+    brand_text: '#18181B',
+    brand_btn_text: '#FFFFFF',
+    header_bg: '#FFFFFF',
+    marquee_bg: '#18181B',
+    marquee_text: '#FFFFFF',
+    huincha_bg: '#2D6A4F',
+    huincha_text: '#FFFFFF',
+    huincha_btn_bg: '#FBBF24',
+    huincha_btn_text: '#18181B',
+    chat_header_bg: '#2D6A4F',
+    visitas_btn_bg: '#FFFFFF',
+    visitas_btn_text: '#2D6A4F',
+    color_disponible: '#22C55E',
+    color_reservada: '#EAB308',
+    color_vendida: '#EF4444',
+  };
+  const LOCAL_PRESET_TEMAS = [
+    {
+      id: 'bosque_costero',
+      nombre: 'Bosque Costero',
+      descripcion: 'Verde bosque clásico con acento ámbar dorado',
+      es_personalizado: false,
+      config: { ...LOCAL_DEFAULT_COLORS },
+    },
+    {
+      id: 'pacifico_azul',
+      nombre: 'Pacífico Azul',
+      descripcion: 'Azul marino costero y detalles arena cálida',
+      es_personalizado: false,
+      config: {
+        brand_primary: '#0F4C5C',
+        brand_accent: '#E07A5F',
+        brand_bg: '#F8FAFC',
+        brand_surface: '#FFFFFF',
+        brand_text: '#0F172A',
+        brand_btn_text: '#FFFFFF',
+        header_bg: '#FFFFFF',
+        marquee_bg: '#0B2E38',
+        marquee_text: '#F8FAFC',
+        huincha_bg: '#0F4C5C',
+        huincha_text: '#FFFFFF',
+        huincha_btn_bg: '#F4A261',
+        huincha_btn_text: '#0F172A',
+        chat_header_bg: '#0F4C5C',
+        visitas_btn_bg: '#FFFFFF',
+        visitas_btn_text: '#0F4C5C',
+        color_disponible: '#16A34A',
+        color_reservada: '#F59E0B',
+        color_vendida: '#DC2626',
+      },
+    },
+    {
+      id: 'terracota_secano',
+      nombre: 'Terracota Secano',
+      descripcion: 'Tonos tierra y greda inspirados en Pañul',
+      es_personalizado: false,
+      config: {
+        brand_primary: '#9A3412',
+        brand_accent: '#CA8A04',
+        brand_bg: '#FAF7F2',
+        brand_surface: '#FFFFFF',
+        brand_text: '#292524',
+        brand_btn_text: '#FFFFFF',
+        header_bg: '#FFFDF9',
+        marquee_bg: '#292524',
+        marquee_text: '#FEF3C7',
+        huincha_bg: '#7C2D12',
+        huincha_text: '#FFFFFF',
+        huincha_btn_bg: '#FACC15',
+        huincha_btn_text: '#1C1917',
+        chat_header_bg: '#9A3412',
+        visitas_btn_bg: '#FFFBEB',
+        visitas_btn_text: '#7C2D12',
+        color_disponible: '#22C55E',
+        color_reservada: '#EAB308',
+        color_vendida: '#EF4444',
+      },
+    },
+    {
+      id: 'grafito_editorial',
+      nombre: 'Grafito Editorial',
+      descripcion: 'Estilo sobrio oscuro con acentos bronce',
+      es_personalizado: false,
+      config: {
+        brand_primary: '#18181B',
+        brand_accent: '#B45309',
+        brand_bg: '#F4F4F5',
+        brand_surface: '#FFFFFF',
+        brand_text: '#09090B',
+        brand_btn_text: '#FFFFFF',
+        header_bg: '#FAFAFA',
+        marquee_bg: '#09090B',
+        marquee_text: '#F4F4F5',
+        huincha_bg: '#27272A',
+        huincha_text: '#FFFFFF',
+        huincha_btn_bg: '#F59E0B',
+        huincha_btn_text: '#09090B',
+        chat_header_bg: '#18181B',
+        visitas_btn_bg: '#FFFFFF',
+        visitas_btn_text: '#18181B',
+        color_disponible: '#10B981',
+        color_reservada: '#F59E0B',
+        color_vendida: '#E11D48',
+      },
+    },
+  ];
+
+  const sanitizeLocalTemaConfig = (raw: Record<string, unknown>) => {
+    const out: Record<string, string> = {};
+    for (const key of Object.keys(LOCAL_DEFAULT_COLORS)) {
+      const val = raw[key];
+      out[key] =
+        typeof val === 'string' && LOCAL_HEX_RE.test(val.trim())
+          ? val.trim().toUpperCase()
+          : LOCAL_DEFAULT_COLORS[key];
+    }
+    const rawImg = raw.imagen_fondo_url ?? raw.hero_image_url;
+    if (typeof rawImg === 'string') {
+      const t = rawImg.trim().slice(0, 500);
+      if (t.startsWith('/') && !t.startsWith('//')) {
+        out.imagen_fondo_url = t;
+      } else {
+        try {
+          const u = new URL(t);
+          if (u.protocol === 'https:' || u.protocol === 'http:') out.imagen_fondo_url = u.toString();
+        } catch {
+          // ignorar URL inválida
+        }
+      }
+    }
+    if (typeof raw.texto_marquee === 'string' && raw.texto_marquee.trim()) {
+      out.texto_marquee = raw.texto_marquee.trim().slice(0, 240);
+    }
+    return out;
+  };
+
+  const readLocalTemas = () => {
+    ensureStorage();
+    if (!fs.existsSync(TEMAS_DB_PATH)) {
+      const now = new Date().toISOString();
+      const seeded = LOCAL_PRESET_TEMAS.map((p) => ({ ...p, created_at: now, updated_at: now }));
+      fs.writeFileSync(TEMAS_DB_PATH, JSON.stringify(seeded, null, 2), 'utf-8');
+      return seeded;
+    }
+    try {
+      const parsed = JSON.parse(fs.readFileSync(TEMAS_DB_PATH, 'utf-8')) as Array<Record<string, unknown>>;
+      const custom = parsed.filter((t) => Boolean(t.es_personalizado));
+      const now = new Date().toISOString();
+      return [
+        ...LOCAL_PRESET_TEMAS.map((p) => ({ ...p, created_at: now, updated_at: now })),
+        ...custom,
+      ];
+    } catch {
+      const now = new Date().toISOString();
+      return LOCAL_PRESET_TEMAS.map((p) => ({ ...p, created_at: now, updated_at: now }));
+    }
+  };
+
+  app.get('/api/admin/temas', (req, res) => {
+    const user = getBearerUser(req);
+    if (!user) {
+      res.status(401).json({ error: 'Sesión administrativa requerida.' });
+      return;
+    }
+    res.json({ ok: true, temas: readLocalTemas() });
+  });
+
+  app.post('/api/admin/temas', (req, res) => {
+    const user = getBearerUser(req);
+    if (!user) {
+      res.status(401).json({ error: 'Sesión administrativa requerida.' });
+      return;
+    }
+    const body = (req.body || {}) as Record<string, unknown>;
+    const nombre = String(body.nombre || '').trim().slice(0, 60);
+    if (nombre.length < 2) {
+      res.status(400).json({ error: 'Ingresa un nombre válido para el nuevo tema (mínimo 2 caracteres).' });
+      return;
+    }
+    const descripcion = String(body.descripcion || '').trim().slice(0, 140);
+    const rawConfig = body.config ?? body.config_json ?? body.colores ?? body.theme;
+    if (!rawConfig || typeof rawConfig !== 'object' || Array.isArray(rawConfig)) {
+      res.status(400).json({ error: 'La configuración de colores del tema es obligatoria.' });
+      return;
+    }
+    const temas = readLocalTemas();
+    if (temas.some((t) => String(t.nombre || '').trim().toLowerCase() === nombre.toLowerCase())) {
+      res.status(409).json({ error: `Ya existe un tema registrado con el nombre "${nombre}".` });
+      return;
+    }
+    const slug =
+      nombre
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, '_')
+        .replace(/^_+|_+$/g, '')
+        .slice(0, 32) || 'tema';
+    const newId = `custom_${slug}_${crypto.randomBytes(4).toString('hex')}`;
+    const now = new Date().toISOString();
+    const newTema = {
+      id: newId,
+      nombre,
+      descripcion,
+      es_personalizado: true,
+      config: sanitizeLocalTemaConfig(rawConfig as Record<string, unknown>),
+      created_at: now,
+      updated_at: now,
+    };
+    const nextList = [...temas, newTema];
+    fs.writeFileSync(TEMAS_DB_PATH, JSON.stringify(nextList, null, 2), 'utf-8');
+    res.status(201).json({ ok: true, tema: newTema });
+  });
+
+  app.put('/api/admin/temas', (req, res) => {
+    const user = getBearerUser(req);
+    if (!user) {
+      res.status(401).json({ error: 'Sesión administrativa requerida.' });
+      return;
+    }
+    const body = (req.body || {}) as Record<string, unknown>;
+    const targetId = String(body.id || '').trim();
+    if (!targetId) {
+      res.status(400).json({ error: 'Especifica el identificador del tema a editar.' });
+      return;
+    }
+    const nombre = String(body.nombre || '').trim().slice(0, 60);
+    if (nombre.length < 2) {
+      res.status(400).json({ error: 'Ingresa un nombre válido para el tema (mínimo 2 caracteres).' });
+      return;
+    }
+    const descripcion = String(body.descripcion || '').trim().slice(0, 140);
+    const rawConfig = body.config ?? body.config_json ?? body.colores ?? body.theme;
+    if (!rawConfig || typeof rawConfig !== 'object' || Array.isArray(rawConfig)) {
+      res.status(400).json({ error: 'La configuración de colores del tema es obligatoria.' });
+      return;
+    }
+    const temas = readLocalTemas();
+    const idx = temas.findIndex((t) => String(t.id) === targetId);
+    if (idx === -1) {
+      res.status(404).json({ error: 'Tema no encontrado.' });
+      return;
+    }
+    if (!temas[idx].es_personalizado) {
+      res.status(403).json({
+        error:
+          'Los temas predefinidos del sistema están protegidos y no se pueden editar. Usa "Guardar como tema nuevo".',
+      });
+      return;
+    }
+    if (
+      temas.some(
+        (t) =>
+          String(t.id) !== targetId &&
+          String(t.nombre || '').trim().toLowerCase() === nombre.toLowerCase()
+      )
+    ) {
+      res.status(409).json({ error: `Ya existe otro tema registrado con el nombre "${nombre}".` });
+      return;
+    }
+    const updatedTema = {
+      ...temas[idx],
+      nombre,
+      descripcion,
+      config: sanitizeLocalTemaConfig(rawConfig as Record<string, unknown>),
+      updated_at: new Date().toISOString(),
+    };
+    const nextList = [...temas];
+    nextList[idx] = updatedTema;
+    fs.writeFileSync(TEMAS_DB_PATH, JSON.stringify(nextList, null, 2), 'utf-8');
+    res.json({ ok: true, tema: updatedTema });
+  });
+
+  app.delete('/api/admin/temas', (req, res) => {
+    const user = getBearerUser(req);
+    if (!user) {
+      res.status(401).json({ error: 'Sesión administrativa requerida.' });
+      return;
+    }
+    const targetId = String(req.query.id ?? (req.body as Record<string, unknown>)?.id ?? '').trim();
+    if (!targetId) {
+      res.status(400).json({ error: 'Especifica el identificador del tema a eliminar.' });
+      return;
+    }
+    const temas = readLocalTemas();
+    const found = temas.find((t) => String(t.id) === targetId);
+    if (!found) {
+      res.status(404).json({ error: 'Tema no encontrado.' });
+      return;
+    }
+    if (!found.es_personalizado) {
+      res.status(403).json({
+        error: 'Los temas predefinidos del sistema están protegidos y no se pueden eliminar.',
+      });
+      return;
+    }
+    const nextList = temas.filter((t) => String(t.id) !== targetId);
+    fs.writeFileSync(TEMAS_DB_PATH, JSON.stringify(nextList, null, 2), 'utf-8');
+    res.json({ ok: true, deleted_id: targetId });
+  });
+
   if (process.env.NODE_ENV !== 'production') {
     const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
