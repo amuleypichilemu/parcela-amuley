@@ -195,7 +195,7 @@ export async function onRequestPost(context) {
     }
 
     let current = await env.DB.prepare(
-      `SELECT * FROM parcelas
+      `SELECT rowid AS _rowid, * FROM parcelas
        WHERE TRIM(numero_lote) = TRIM(?)
          AND (CAST(proyecto_id AS TEXT) = CAST(? AS TEXT) OR (? = 1 AND proyecto_id IS NULL))
        LIMIT 1`
@@ -211,7 +211,7 @@ export async function onRequestPost(context) {
         .first();
       if (!hasAnyForMain) {
         current = await env.DB.prepare(
-          `SELECT * FROM parcelas WHERE TRIM(numero_lote) = TRIM(?) LIMIT 1`
+          `SELECT rowid AS _rowid, * FROM parcelas WHERE TRIM(numero_lote) = TRIM(?) LIMIT 1`
         )
           .bind(numeroLote)
           .first();
@@ -320,8 +320,7 @@ export async function onRequestPost(context) {
            superficie_util_m2 = ?, superficie_servidumbre_m2 = ?,
            orientacion = ?, topografia = ?, cota_min_m = ?, cota_max_m = ?,
            pendiente_pct = ?, vista_360_url = ?, notas = ?, fecha_reserva = ?, updated_at = ?
-       WHERE TRIM(numero_lote) = TRIM(?)
-         AND (CAST(proyecto_id AS TEXT) = CAST(? AS TEXT) OR (? = 1 AND proyecto_id IS NULL))`
+       WHERE rowid = ?`
     )
       .bind(
         proyectoId,
@@ -342,9 +341,7 @@ export async function onRequestPost(context) {
         notas,
         nextFechaReserva,
         now,
-        numeroLote,
-        proyectoId,
-        proyectoId
+        current._rowid
       )
       .run();
 
@@ -354,11 +351,10 @@ export async function onRequestPost(context) {
               orientacion, topografia, cota_min_m, cota_max_m, pendiente_pct,
               rol_propio, vista_360_url, notas, fecha_reserva, updated_at
        FROM parcelas
-       WHERE TRIM(numero_lote) = TRIM(?)
-         AND (CAST(proyecto_id AS TEXT) = CAST(? AS TEXT) OR (? = 1 AND proyecto_id IS NULL))
+       WHERE rowid = ?
        LIMIT 1`
     )
-      .bind(numeroLote, proyectoId, proyectoId)
+      .bind(current._rowid)
       .first();
 
     if (!updated || !updated.numero_lote) {
