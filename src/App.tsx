@@ -120,11 +120,13 @@ export default function App() {
   const [avances, setAvances] = useState<AvanceObraRecord[]>(FALLBACK_AVANCES);
   const [documentosLegales, setDocumentosLegales] = useState<DocumentoLegalRecord[]>([]);
   const [config, setConfig] = useState<ProjectConfig>(FALLBACK_CONFIG);
+  const [configLoaded, setConfigLoaded] = useState(false);
   const activeProyectoId = config.id ?? 1;
 
   useEffect(() => {
+    if (!configLoaded) return;
     applyBrandTheme(resolveBrandTheme(config));
-  }, [config]);
+  }, [config, configLoaded]);
   const activeProyectoIdRef = useRef<number>(activeProyectoId);
   activeProyectoIdRef.current = activeProyectoId;
   const [selectedLoteNumber, setSelectedLoteNumber] = useState<string | null>('1');
@@ -195,7 +197,9 @@ export default function App() {
     if (!cached) return false;
     const normLotes = normalizeLotesList(cached.proyecto.lotes);
     const normGeo = normalizeGeoJsonCollection(cached.proyecto.geojson);
+    applyBrandTheme(resolveBrandTheme(cached.proyecto.config));
     setConfig(cached.proyecto.config);
+    setConfigLoaded(true);
     setLotes(normLotes);
     setAvances(cached.proyecto.avances);
     setDocumentosLegales(cached.proyecto.documentos_legales || []);
@@ -228,7 +232,9 @@ export default function App() {
     } catch {
       // Usar respaldo embebido
     }
+    applyBrandTheme(resolveBrandTheme(FALLBACK_CONFIG));
     setConfig(FALLBACK_CONFIG);
+    setConfigLoaded(true);
     const normFallbackLotes = normalizeLotesList(FALLBACK_LOTES);
     setLotes(normFallbackLotes);
     setAvances(FALLBACK_AVANCES);
@@ -334,7 +340,10 @@ export default function App() {
           setPrefilledInquiryMsg(null);
         }
 
-        setConfig({ ...nextConfig, id: resolvedId });
+        const nextCfgWithId = { ...nextConfig, id: resolvedId };
+        applyBrandTheme(resolveBrandTheme(nextCfgWithId));
+        setConfig(nextCfgWithId);
+        setConfigLoaded(true);
         if (Array.isArray(data.proyectos)) {
           setAvailableProyectos(data.proyectos);
         }
@@ -391,6 +400,7 @@ export default function App() {
         }
       } finally {
         setLoading(false);
+        setConfigLoaded(true);
       }
     },
     [activeProyectoParam, authToken, hydrateFromOfflineCache, loadFallbackData]
@@ -1089,6 +1099,48 @@ export default function App() {
   const showPublicProjectSwitcher = shouldShowPublicProjectSwitcher(availableProyectos);
   const activePublicProjects = availableProyectos.filter((p) => p.activo !== false);
 
+  // Carga limpia sin parpadeos (FOUC): pantalla neutra hasta recibir configuración real desde D1
+  if (!configLoaded) {
+    return (
+      <div
+        className="min-h-screen flex flex-col bg-[#F4F4F5] text-zinc-900"
+        aria-busy="true"
+        aria-label="Cargando proyecto..."
+      >
+        <div className="h-8 w-full bg-zinc-200/90 animate-pulse" />
+        <div className="mx-auto mt-4 w-[calc(100%-2rem)] max-w-6xl h-16 rounded-full bg-white/90 border border-zinc-200/80 shadow-xs px-6 flex items-center justify-between">
+          <div className="flex items-center gap-3">
+            <div className="w-9 h-9 rounded-full bg-zinc-200 animate-pulse" />
+            <div className="w-32 h-4 rounded bg-zinc-200 animate-pulse" />
+          </div>
+          <div className="hidden md:flex items-center gap-6">
+            <div className="w-14 h-3 rounded bg-zinc-200 animate-pulse" />
+            <div className="w-14 h-3 rounded bg-zinc-200 animate-pulse" />
+            <div className="w-16 h-3 rounded bg-zinc-200 animate-pulse" />
+            <div className="w-16 h-3 rounded bg-zinc-200 animate-pulse" />
+          </div>
+          <div className="w-24 h-8 rounded-full bg-zinc-200 animate-pulse" />
+        </div>
+        <div className="flex-1 flex flex-col items-center justify-center px-6 py-16 gap-5">
+          <div className="w-40 h-6 rounded-full bg-zinc-200 animate-pulse" />
+          <div className="w-16 h-16 rounded-full bg-zinc-200 animate-pulse" />
+          <div className="w-full max-w-xl h-12 rounded-xl bg-zinc-200 animate-pulse" />
+          <div className="w-full max-w-md h-5 rounded-lg bg-zinc-200/80 animate-pulse" />
+          <div className="flex items-center gap-3 pt-2">
+            <div className="w-48 h-11 rounded-xl bg-zinc-300/80 animate-pulse" />
+            <div className="w-48 h-11 rounded-xl bg-zinc-200 animate-pulse" />
+          </div>
+        </div>
+        <div className="max-w-6xl w-full mx-auto px-6 pb-8 grid grid-cols-2 lg:grid-cols-4 gap-4">
+          <div className="h-20 rounded-2xl bg-white border border-zinc-200/70 animate-pulse" />
+          <div className="h-20 rounded-2xl bg-white border border-zinc-200/70 animate-pulse" />
+          <div className="h-20 rounded-2xl bg-white border border-zinc-200/70 animate-pulse" />
+          <div className="h-20 rounded-2xl bg-white border border-zinc-200/70 animate-pulse" />
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div
       className="min-h-screen flex flex-col"
@@ -1103,7 +1155,13 @@ export default function App() {
         onOpenModal={() => setVisitasModalOpen(true)}
       />
 
-      <header className="sticky top-3 z-40 w-[calc(100%-1rem)] sm:w-[calc(100%-2rem)] max-w-6xl mx-auto mt-3 rounded-full backdrop-blur-xl bg-white/85 border border-white/60 shadow-lg text-stone-900">
+      <header
+        className="sticky top-3 z-40 w-[calc(100%-1rem)] sm:w-[calc(100%-2rem)] max-w-6xl mx-auto mt-3 rounded-full backdrop-blur-xl border border-black/10 shadow-lg"
+        style={{
+          backgroundColor: 'color-mix(in srgb, var(--header-bg, #FFFFFF) 90%, transparent)',
+          color: 'var(--brand-text, #18181B)',
+        }}
+      >
         <div className="px-3.5 sm:px-6 h-14 sm:h-16 flex items-center justify-between gap-2 sm:gap-4">
           <div className="inline-flex items-center gap-1.5 sm:gap-3 shrink-0">
             <span

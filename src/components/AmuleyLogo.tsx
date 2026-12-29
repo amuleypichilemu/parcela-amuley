@@ -66,8 +66,11 @@ export function AmuleyLogo({
         role="img"
         aria-label={alt || label}
         title={label}
-        style={{ backgroundColor: safeColor }}
-        className={`${className} rounded-full flex items-center justify-center text-white font-display font-bold tracking-tight border-2 border-white/80 shadow-md ring-1 ring-black/15 select-none overflow-hidden`}
+        style={{
+          backgroundColor: `var(--brand-primary, ${safeColor})`,
+          color: 'var(--brand-btn-text, #FFFFFF)',
+        }}
+        className={`${className} rounded-full flex items-center justify-center font-display font-bold tracking-tight border-2 border-white/80 shadow-md ring-1 ring-black/15 select-none overflow-hidden`}
       >
         <span className="text-[0.85em] leading-none scale-95">{initials}</span>
       </div>

@@ -163,7 +163,13 @@ export function ParcelTableSection({
           </div>
         </div>
 
-        <div className="rounded-2xl border border-stone-200/70 bg-white overflow-hidden shadow-[0_6px_28px_rgba(0,0,0,0.03)]">
+        <div
+          className="rounded-2xl border border-black/10 overflow-hidden shadow-[0_6px_28px_rgba(0,0,0,0.03)]"
+          style={{
+            backgroundColor: 'var(--brand-surface, #FFFFFF)',
+            color: 'var(--brand-text, #18181B)',
+          }}
+        >
           <div className="overflow-x-auto">
             <table className="w-full text-left border-collapse">
               <thead>
@@ -278,7 +284,8 @@ export function ParcelTableSection({
                               e.stopPropagation();
                               onSelectLoteAndFocusMap(lote.numero_lote);
                             }}
-                            className="text-xs font-semibold text-[#2D6A4F] hover:underline underline-offset-4 whitespace-nowrap cursor-pointer"
+                            className="text-xs font-semibold hover:underline underline-offset-4 whitespace-nowrap cursor-pointer"
+                            style={{ color: 'var(--brand-primary, #2D6A4F)' }}
                           >
                             Ver en mapa
                           </button>

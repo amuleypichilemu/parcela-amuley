@@ -118,19 +118,30 @@ export function ContactSection({ lotes, preselectedLote, prefilledMessage, confi
 
           <div className="lg:col-span-7">
             {submitted ? (
-              <div className="rounded-2xl border border-stone-200/70 bg-white p-8 space-y-3 shadow-[0_8px_30px_rgba(0,0,0,0.03)]">
-                <div className="inline-flex items-center gap-2 text-stone-900 font-display font-semibold text-lg">
-                  <CheckCircle2 className="w-5 h-5 text-[#2D6A4F]" aria-hidden="true" />
+              <div
+                className="rounded-2xl border border-black/10 p-8 space-y-3 shadow-[0_8px_30px_rgba(0,0,0,0.03)]"
+                style={{
+                  backgroundColor: 'var(--brand-surface, #FFFFFF)',
+                  color: 'var(--brand-text, #18181B)',
+                }}
+              >
+                <div className="inline-flex items-center gap-2 font-display font-semibold text-lg">
+                  <CheckCircle2
+                    className="w-5 h-5"
+                    style={{ color: 'var(--brand-primary, #2D6A4F)' }}
+                    aria-hidden="true"
+                  />
                   <span>Solicitud registrada correctamente</span>
                 </div>
-                <p className="text-sm text-stone-600 leading-relaxed">
+                <p className="text-sm opacity-75 leading-relaxed">
                   Hemos recibido tu interés por el Lote {numeroLote}. Te contactaremos a la
                   brevedad con la carpeta técnica y horarios disponibles para visitar terreno.
                 </p>
                 <button
                   type="button"
                   onClick={() => setSubmitted(false)}
-                  className="mt-2 text-xs font-semibold text-[#2D6A4F] underline underline-offset-4 cursor-pointer"
+                  className="mt-2 text-xs font-semibold underline underline-offset-4 cursor-pointer"
+                  style={{ color: 'var(--brand-primary, #2D6A4F)' }}
                 >
                   Enviar otra consulta
                 </button>
@@ -138,7 +149,11 @@ export function ContactSection({ lotes, preselectedLote, prefilledMessage, confi
             ) : (
               <form
                 onSubmit={handleSubmit}
-                className="rounded-2xl border border-stone-200/70 bg-white p-7 lg:p-8 space-y-5 shadow-[0_8px_30px_rgba(0,0,0,0.03)]"
+                className="rounded-2xl border border-black/10 p-7 lg:p-8 space-y-5 shadow-[0_8px_30px_rgba(0,0,0,0.03)]"
+                style={{
+                  backgroundColor: 'var(--brand-surface, #FFFFFF)',
+                  color: 'var(--brand-text, #18181B)',
+                }}
               >
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   <div>
@@ -240,7 +255,11 @@ export function ContactSection({ lotes, preselectedLote, prefilledMessage, confi
                 <button
                   type="submit"
                   disabled={submitting}
-                  className="inline-flex items-center gap-2 px-5 py-3 text-sm font-semibold text-white bg-[#2D6A4F] hover:bg-[#1B4332] disabled:opacity-60 rounded-xl transition-colors cursor-pointer shadow-xs"
+                  style={{
+                    backgroundColor: 'var(--brand-primary, #2D6A4F)',
+                    color: 'var(--brand-btn-text, #FFFFFF)',
+                  }}
+                  className="inline-flex items-center gap-2 px-5 py-3 text-sm font-semibold disabled:opacity-60 rounded-xl transition-opacity hover:opacity-90 cursor-pointer shadow-xs"
                 >
                   <Send className="w-4 h-4" aria-hidden="true" />
                   <span>{submitting ? 'Enviando solicitud...' : 'Solicitar Visita y Ficha'}</span>

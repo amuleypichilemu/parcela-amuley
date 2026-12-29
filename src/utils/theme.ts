@@ -6,6 +6,8 @@ export const DEFAULT_BRAND_THEME: Required<BrandThemeConfig> = {
   brand_bg: '#FAFAF9',
   brand_surface: '#FFFFFF',
   brand_text: '#18181B',
+  brand_btn_text: '#FFFFFF',
+  header_bg: '#FFFFFF',
   marquee_bg: '#18181B',
   marquee_text: '#FFFFFF',
   huincha_bg: '#2D6A4F',
@@ -27,6 +29,21 @@ export interface ThemePreset {
   theme: Required<BrandThemeConfig>;
 }
 
+export interface SavedThemeConfig extends BrandThemeConfig {
+  imagen_fondo_url?: string;
+  texto_marquee?: string;
+}
+
+export interface SavedThemeItem {
+  id: string;
+  nombre: string;
+  descripcion: string;
+  es_personalizado: boolean;
+  config: SavedThemeConfig;
+  created_at?: string;
+  updated_at?: string;
+}
+
 export const THEME_PRESETS: ThemePreset[] = [
   {
     id: 'bosque_costero',
@@ -44,6 +61,8 @@ export const THEME_PRESETS: ThemePreset[] = [
       brand_bg: '#F8FAFC',
       brand_surface: '#FFFFFF',
       brand_text: '#0F172A',
+      brand_btn_text: '#FFFFFF',
+      header_bg: '#FFFFFF',
       marquee_bg: '#0B2E38',
       marquee_text: '#F8FAFC',
       huincha_bg: '#0F4C5C',
@@ -68,6 +87,8 @@ export const THEME_PRESETS: ThemePreset[] = [
       brand_bg: '#FAF7F2',
       brand_surface: '#FFFFFF',
       brand_text: '#292524',
+      brand_btn_text: '#FFFFFF',
+      header_bg: '#FFFDF9',
       marquee_bg: '#292524',
       marquee_text: '#FEF3C7',
       huincha_bg: '#7C2D12',
@@ -92,6 +113,8 @@ export const THEME_PRESETS: ThemePreset[] = [
       brand_bg: '#F4F4F5',
       brand_surface: '#FFFFFF',
       brand_text: '#09090B',
+      brand_btn_text: '#FFFFFF',
+      header_bg: '#FAFAFA',
       marquee_bg: '#09090B',
       marquee_text: '#F4F4F5',
       huincha_bg: '#27272A',
@@ -107,6 +130,16 @@ export const THEME_PRESETS: ThemePreset[] = [
     },
   },
 ];
+
+export function toFallbackPresetThemes(): SavedThemeItem[] {
+  return THEME_PRESETS.map((preset) => ({
+    id: preset.id,
+    nombre: preset.nombre,
+    descripcion: preset.descripcion,
+    es_personalizado: false,
+    config: { ...preset.theme },
+  }));
+}
 
 export function isValidHexColor(value: unknown): value is string {
   return typeof value === 'string' && /^#[0-9A-Fa-f]{6}$/.test(value.trim());
@@ -142,6 +175,8 @@ export function normalizeBrandTheme(
     brand_bg: pick(raw?.brand_bg, DEFAULT_BRAND_THEME.brand_bg),
     brand_surface: pick(raw?.brand_surface, DEFAULT_BRAND_THEME.brand_surface),
     brand_text: pick(raw?.brand_text, DEFAULT_BRAND_THEME.brand_text),
+    brand_btn_text: pick(raw?.brand_btn_text, DEFAULT_BRAND_THEME.brand_btn_text),
+    header_bg: pick(raw?.header_bg, DEFAULT_BRAND_THEME.header_bg),
     marquee_bg: pick(raw?.marquee_bg, DEFAULT_BRAND_THEME.marquee_bg),
     marquee_text: pick(raw?.marquee_text, DEFAULT_BRAND_THEME.marquee_text),
     huincha_bg: pick(raw?.huincha_bg, safePrimary),
@@ -175,6 +210,8 @@ export function applyBrandTheme(theme: Partial<BrandThemeConfig> | null | undefi
   root.setProperty('--brand-bg', normalized.brand_bg);
   root.setProperty('--brand-surface', normalized.brand_surface);
   root.setProperty('--brand-text', normalized.brand_text);
+  root.setProperty('--brand-btn-text', normalized.brand_btn_text);
+  root.setProperty('--header-bg', normalized.header_bg);
 
   // Cinta Móvil Superior (Marquee)
   root.setProperty('--marquee-bg', normalized.marquee_bg);
@@ -195,4 +232,10 @@ export function applyBrandTheme(theme: Partial<BrandThemeConfig> | null | undefi
   root.setProperty('--color-disponible', normalized.color_disponible);
   root.setProperty('--color-reservada', normalized.color_reservada);
   root.setProperty('--color-vendida', normalized.color_vendida);
+
+  // Actualizar meta theme-color para barra del navegador móvil
+  const metaTheme = document.querySelector('meta[name="theme-color"]');
+  if (metaTheme) {
+    metaTheme.setAttribute('content', normalized.brand_primary);
+  }
 }

@@ -4520,7 +4520,11 @@ export function EquipoAdminView({
           {activeTab === 'visitas' && <AdminVisitasPanel authToken={authToken} />}
 
           {activeTab === 'colores' && (
-            <ColoresTemaTab config={config} onSaveConfig={onSaveConfig} />
+            <ColoresTemaTab
+              config={config}
+              authToken={authToken}
+              onSaveConfig={onSaveConfig}
+            />
           )}
 
           {activeTab === 'manual' && (

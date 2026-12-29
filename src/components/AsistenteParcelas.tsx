@@ -421,8 +421,11 @@ export function AsistenteParcelas({
         >
           {/* Cabecera */}
           <div
-            style={{ backgroundColor: `var(--chat-header-bg, ${safeColor})` }}
-            className="px-4 py-3 text-white flex items-center justify-between gap-2 shrink-0 transition-colors"
+            style={{
+              backgroundColor: `var(--chat-header-bg, ${safeColor})`,
+              color: 'var(--brand-btn-text, #FFFFFF)',
+            }}
+            className="px-4 py-3 flex items-center justify-between gap-2 shrink-0 transition-colors"
           >
             <div className="flex items-center gap-2.5 min-w-0">
               <span className="w-8 h-8 rounded-full bg-white/15 flex items-center justify-center shrink-0">
@@ -505,8 +508,11 @@ export function AsistenteParcelas({
                   <button
                     type="submit"
                     disabled={verifyingKey}
-                    style={{ backgroundColor: `var(--chat-header-bg, ${safeColor})` }}
-                    className="w-full py-2 rounded-lg text-white font-semibold hover:opacity-95 disabled:opacity-60 cursor-pointer"
+                    style={{
+                      backgroundColor: `var(--chat-header-bg, ${safeColor})`,
+                      color: 'var(--brand-btn-text, #FFFFFF)',
+                    }}
+                    className="w-full py-2 rounded-lg font-semibold hover:opacity-95 disabled:opacity-60 cursor-pointer"
                   >
                     {verifyingKey ? 'Validando...' : 'Desbloquear entrenamiento'}
                   </button>
@@ -559,8 +565,11 @@ export function AsistenteParcelas({
                     <button
                       type="submit"
                       disabled={savingTrain}
-                      style={{ backgroundColor: `var(--chat-header-bg, ${safeColor})` }}
-                      className="w-full py-2 rounded-lg text-white font-semibold hover:opacity-95 disabled:opacity-60 cursor-pointer"
+                      style={{
+                        backgroundColor: `var(--chat-header-bg, ${safeColor})`,
+                        color: 'var(--brand-btn-text, #FFFFFF)',
+                      }}
+                      className="w-full py-2 rounded-lg font-semibold hover:opacity-95 disabled:opacity-60 cursor-pointer"
                     >
                       {savingTrain
                         ? 'Guardando en D1...'
@@ -685,12 +694,15 @@ export function AsistenteParcelas({
                       <div
                         style={
                           msg.role === 'user'
-                            ? { backgroundColor: `var(--chat-header-bg, ${safeColor})` }
+                            ? {
+                                backgroundColor: `var(--chat-header-bg, ${safeColor})`,
+                                color: 'var(--brand-btn-text, #FFFFFF)',
+                              }
                             : undefined
                         }
                         className={`max-w-[88%] rounded-2xl px-3.5 py-2.5 shadow-xs ${
                           msg.role === 'user'
-                            ? 'text-white rounded-br-sm'
+                            ? 'rounded-br-sm'
                             : 'bg-white border border-stone-200 text-stone-700 rounded-bl-sm'
                         }`}
                       >
@@ -703,7 +715,8 @@ export function AsistenteParcelas({
                             <button
                               type="button"
                               onClick={() => handlePromoteChatReplyToTraining(msgIdx)}
-                              className="inline-flex items-center gap-1 text-[#2D6A4F] font-semibold hover:underline cursor-pointer"
+                              className="inline-flex items-center gap-1 font-semibold hover:underline cursor-pointer"
+                              style={{ color: 'var(--brand-primary, #2D6A4F)' }}
                             >
                               <BookmarkPlus className="w-3 h-3" aria-hidden="true" />
                               <span>Guardar en memoria</span>
@@ -768,8 +781,11 @@ export function AsistenteParcelas({
                   type="submit"
                   disabled={sending || !input.trim()}
                   aria-label="Enviar mensaje"
-                  style={{ backgroundColor: `var(--chat-header-bg, ${safeColor})` }}
-                  className="w-9 h-9 rounded-full text-white flex items-center justify-center shrink-0 hover:opacity-95 disabled:opacity-45 transition-opacity cursor-pointer"
+                  style={{
+                    backgroundColor: `var(--chat-header-bg, ${safeColor})`,
+                    color: 'var(--brand-btn-text, #FFFFFF)',
+                  }}
+                  className="w-9 h-9 rounded-full flex items-center justify-center shrink-0 hover:opacity-95 disabled:opacity-45 transition-opacity cursor-pointer"
                 >
                   <Send className="w-4 h-4" aria-hidden="true" />
                 </button>
@@ -784,8 +800,11 @@ export function AsistenteParcelas({
         type="button"
         onClick={() => setOpen((prev) => !prev)}
         aria-label={open ? 'Cerrar asistente virtual' : 'Abrir asistente virtual'}
-        style={{ backgroundColor: `var(--chat-header-bg, ${safeColor})` }}
-        className="fixed right-4 bottom-[84px] md:bottom-[20px] z-50 inline-flex items-center gap-2 px-4 py-3 rounded-full text-white text-xs sm:text-sm font-semibold shadow-xl border border-white/25 hover:opacity-95 active:scale-[0.98] transition-all cursor-pointer"
+        style={{
+          backgroundColor: `var(--chat-header-bg, ${safeColor})`,
+          color: 'var(--brand-btn-text, #FFFFFF)',
+        }}
+        className="fixed right-4 bottom-[84px] md:bottom-[20px] z-50 inline-flex items-center gap-2 px-4 py-3 rounded-full text-xs sm:text-sm font-semibold shadow-xl border border-white/25 hover:opacity-95 active:scale-[0.98] transition-all cursor-pointer"
       >
         {open ? (
           <X className="w-4 h-4 shrink-0" aria-hidden="true" />

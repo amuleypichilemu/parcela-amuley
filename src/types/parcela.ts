@@ -138,6 +138,8 @@ export interface BrandThemeConfig {
   brand_bg: string;
   brand_surface: string;
   brand_text: string;
+  brand_btn_text?: string;
+  header_bg?: string;
   marquee_bg: string;
   marquee_text: string;
   huincha_bg: string;

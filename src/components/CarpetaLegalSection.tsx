@@ -109,7 +109,8 @@ export function CarpetaLegalSection({
             <button
               type="button"
               onClick={() => handleTriggerAction('general')}
-              className="text-xs sm:text-sm font-semibold text-[#2D6A4F] hover:underline underline-offset-4 whitespace-nowrap cursor-pointer"
+              className="text-xs sm:text-sm font-semibold hover:underline underline-offset-4 whitespace-nowrap cursor-pointer"
+              style={{ color: 'var(--brand-primary, #2D6A4F)' }}
             >
               Solicitar antecedentes por WhatsApp / correo
             </button>
@@ -140,11 +141,13 @@ export function CarpetaLegalSection({
               : validity.state === 'valid'
               ? {
                   label: validity.badgeLabel,
-                  classes: 'bg-stone-100 text-[#2D6A4F] border-stone-200/80',
+                  classes: 'bg-stone-100 border-stone-200/80',
+                  accentColor: 'var(--brand-primary, #2D6A4F)',
                 }
               : {
                   label: slot.validityLabel,
-                  classes: 'bg-stone-100 text-[#2D6A4F] border-stone-200/80',
+                  classes: 'bg-stone-100 border-stone-200/80',
+                  accentColor: 'var(--brand-primary, #2D6A4F)',
                 };
 
             return (
@@ -159,6 +162,11 @@ export function CarpetaLegalSection({
                     </span>
                     <span
                       className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full border text-[11px] font-medium ${statusBadge.classes}`}
+                      style={
+                        'accentColor' in statusBadge && statusBadge.accentColor
+                          ? { color: statusBadge.accentColor }
+                          : undefined
+                      }
                     >
                       {hasFile ? (
                         <CheckCircle2 className="w-3 h-3 shrink-0" aria-hidden="true" />
@@ -192,7 +200,11 @@ export function CarpetaLegalSection({
                     <button
                       type="button"
                       onClick={() => handleTriggerAction(slot.id, doc.archivo_url)}
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white bg-[#2D6A4F] hover:bg-[#1B4332] rounded-xl transition-colors shrink-0 cursor-pointer"
+                      style={{
+                        backgroundColor: 'var(--brand-primary, #2D6A4F)',
+                        color: 'var(--brand-btn-text, #FFFFFF)',
+                      }}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-xl transition-opacity hover:opacity-90 shrink-0 cursor-pointer"
                     >
                       <FileText className="w-3.5 h-3.5" aria-hidden="true" />
                       <span>Ver PDF</span>
@@ -202,7 +214,8 @@ export function CarpetaLegalSection({
                     <button
                       type="button"
                       onClick={() => handleTriggerAction(slot.id)}
-                      className="text-xs font-semibold text-[#2D6A4F] hover:underline shrink-0 cursor-pointer"
+                      className="text-xs font-semibold hover:underline shrink-0 cursor-pointer"
+                      style={{ color: 'var(--brand-primary, #2D6A4F)' }}
                     >
                       Solicitar copia →
                     </button>

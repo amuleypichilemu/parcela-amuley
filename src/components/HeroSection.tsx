@@ -95,7 +95,11 @@ export function HeroSection({
         />
       ) : (
         <div
-          className="absolute inset-0 bg-gradient-to-br from-[#1B4332] via-[#2D6A4F] to-[#0F2419] flex items-center justify-center"
+          className="absolute inset-0 flex items-center justify-center"
+          style={{
+            background:
+              'linear-gradient(135deg, var(--brand-dark, #1B4332), var(--brand-primary, #2D6A4F), #0F172A)',
+          }}
           aria-hidden="true"
         >
           <Trees className="w-24 h-24 text-white/15" />
@@ -115,7 +119,10 @@ export function HeroSection({
 
       <div className="relative z-10 flex-1 flex items-center">
         <div className="max-w-5xl mx-auto px-6 py-16 sm:py-20 w-full text-center flex flex-col items-center gap-6">
-          <p className="text-xs sm:text-sm font-medium tracking-wide text-emerald-200">
+          <p
+            className="text-xs sm:text-sm font-semibold tracking-wide px-3 py-1 rounded-full border border-white/20 bg-black/25 backdrop-blur-xs"
+            style={{ color: 'var(--brand-accent, #FBBF24)' }}
+          >
             {dynamicLocationBadge}
           </p>
 
@@ -143,7 +150,11 @@ export function HeroSection({
             <button
               type="button"
               onClick={onScrollToMasterplan}
-              className="inline-flex items-center justify-center gap-2 px-6 py-3.5 text-sm font-semibold text-white bg-[#2D6A4F] hover:bg-[#1B4332] rounded-xl shadow-md transition-all duration-200 hover:scale-[1.03] active:scale-[0.96] whitespace-nowrap shrink-0 cursor-pointer"
+              style={{
+                backgroundColor: 'var(--brand-primary, #2D6A4F)',
+                color: 'var(--brand-btn-text, #FFFFFF)',
+              }}
+              className="inline-flex items-center justify-center gap-2 px-6 py-3.5 text-sm font-semibold rounded-xl shadow-md transition-all duration-200 hover:opacity-95 hover:scale-[1.03] active:scale-[0.96] whitespace-nowrap shrink-0 cursor-pointer"
             >
               <span>🗺️ Ver Masterplan Interactivo</span>
             </button>
@@ -173,9 +184,8 @@ export function HeroSection({
               </p>
               {hito.detail && (
                 <p
-                  className={`text-[11px] mt-0.5 ${
-                    idx === 0 ? 'font-mono-nums text-emerald-200/90' : 'text-white/75'
-                  }`}
+                  className={`text-[11px] mt-0.5 ${idx === 0 ? 'font-mono-nums font-medium' : 'text-white/75'}`}
+                  style={idx === 0 ? { color: 'var(--brand-accent, #FBBF24)' } : undefined}
                 >
                   {hito.detail}
                 </p>
