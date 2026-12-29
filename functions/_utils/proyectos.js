@@ -173,6 +173,7 @@ export async function ensureMultiProyectoSchema(db) {
       ['compra_tranquilidad_json', `TEXT NOT NULL DEFAULT ''`],
       ['contenido_web_json', `TEXT NOT NULL DEFAULT ''`],
       ['videos_promocionales_json', `TEXT NOT NULL DEFAULT ''`],
+      ['config_json', `TEXT NOT NULL DEFAULT ''`],
     ];
     for (const [colName, colDef] of proyAlterCols) {
       if (!proyCols.has(colName)) {
@@ -628,6 +629,18 @@ export function formatProyectoConfigFromRow(proyectoRow) {
     }
   }
 
+  let parsedConfigJson = undefined;
+  if (typeof proyectoRow.config_json === 'string' && proyectoRow.config_json.trim()) {
+    try {
+      const parsedCfg = JSON.parse(proyectoRow.config_json);
+      if (parsedCfg && typeof parsedCfg === 'object' && !Array.isArray(parsedCfg)) {
+        parsedConfigJson = parsedCfg;
+      }
+    } catch {
+      parsedConfigJson = undefined;
+    }
+  }
+
   const resolvedSlug = String(proyectoRow.slug || 'amuley').trim() || 'amuley';
   const resolvedComuna = String(proyectoRow.comuna ?? 'Pichilemu');
   const resolvedSector = String(proyectoRow.sector ?? (resolvedSlug === 'amuley' ? 'Alto Ramírez' : ''));
@@ -720,5 +733,6 @@ export function formatProyectoConfigFromRow(proyectoRow) {
     compra_tranquilidad: parsedCompraTranquilidad,
     contenido_web: parsedContenidoWeb,
     videos_promocionales: parsedVideosPromocionales,
+    ...(parsedConfigJson ? { config_json: parsedConfigJson } : {}),
   };
 }

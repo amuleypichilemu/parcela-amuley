@@ -854,52 +854,163 @@ export async function onRequestPost(context) {
     }
     const videosPromocionalesJson = JSON.stringify(nextVideosPromocionales);
 
-    await env.DB.prepare(
-      `UPDATE proyectos
-       SET brand_name = ?, brand_subtitle = ?, brand_color = ?, logo_url = ?, whatsapp_number = ?,
-           contact_email = ?, activo = ?,
-           project_desc = ?, project_legal = ?, marquee_text = ?, hero_image_url = ?,
-           conectividad_image_url = ?, dominio_personalizado = ?, comuna = ?, region = ?, sector = ?,
-           cost_escritura = ?, cost_agua = ?, cost_fosa = ?, cost_cerco = ?,
-           pozo_profundidad_base_m = ?, pozo_factor_gradiente = ?,
-           pozo_costo_metro_clp = ?, cierre_costo_metro_clp = ?,
-           puntos_interes_json = ?, compra_tranquilidad_json = ?,
-           contenido_web_json = ?, videos_promocionales_json = ?, updated_at = ?
-       WHERE CAST(id AS TEXT) = CAST(? AS TEXT)`
-    )
-      .bind(
-        brandName,
-        brandSubtitle,
-        brandColor,
-        rawLogoUrl,
-        whatsappNumber,
-        contactEmail,
-        activoFlag,
-        projectDesc,
-        projectLegal,
-        marqueeText,
-        rawHeroImage,
-        rawConectividadImage,
-        dominioPersonalizado ? dominioPersonalizado : null,
-        comuna,
-        region,
-        sector,
-        costEscritura,
-        costAgua,
-        costFosa,
-        costCerco,
-        pozoProfBaseM,
-        pozoFactorGradiente,
-        pozoCostoMetroClp,
-        cierreCostoMetroClp,
-        puntosInteresJson,
-        compraTranquilidadJson,
-        contenidoWebJson,
-        videosPromocionalesJson,
-        now,
-        proyectoId
+    const ALLOWED_THEME_KEYS = [
+      'brand_primary',
+      'brand_accent',
+      'brand_bg',
+      'brand_surface',
+      'brand_text',
+      'marquee_bg',
+      'marquee_text',
+      'huincha_bg',
+      'huincha_text',
+      'huincha_btn_bg',
+      'huincha_btn_text',
+      'chat_header_bg',
+      'visitas_btn_bg',
+      'visitas_btn_text',
+      'color_disponible',
+      'color_reservada',
+      'color_vendida',
+    ];
+    let existingConfigJson = {};
+    if (typeof current.config_json === 'string' && current.config_json.trim()) {
+      try {
+        const parsedExistingCfg = JSON.parse(current.config_json);
+        if (parsedExistingCfg && typeof parsedExistingCfg === 'object' && !Array.isArray(parsedExistingCfg)) {
+          existingConfigJson = parsedExistingCfg;
+        }
+      } catch {
+        existingConfigJson = {};
+      }
+    }
+    const nextConfigJson = { ...existingConfigJson };
+    if (body?.config_json && typeof body.config_json === 'object' && !Array.isArray(body.config_json)) {
+      const existingTema =
+        existingConfigJson.tema && typeof existingConfigJson.tema === 'object'
+          ? { ...existingConfigJson.tema }
+          : {};
+      if (body.config_json.tema && typeof body.config_json.tema === 'object') {
+        const sanitizedTema = { ...existingTema };
+        for (const key of ALLOWED_THEME_KEYS) {
+          const rawVal = body.config_json.tema[key];
+          if (typeof rawVal === 'string' && /^#[0-9A-Fa-f]{6}$/.test(rawVal.trim())) {
+            sanitizedTema[key] = rawVal.trim().toUpperCase();
+          }
+        }
+        nextConfigJson.tema = sanitizedTema;
+      }
+    }
+    const configJsonStr =
+      Object.keys(nextConfigJson).length > 0 ? JSON.stringify(nextConfigJson) : '';
+    const effectiveBrandColor =
+      nextConfigJson.tema &&
+      typeof nextConfigJson.tema.brand_primary === 'string' &&
+      /^#[0-9A-Fa-f]{6}$/.test(nextConfigJson.tema.brand_primary)
+        ? nextConfigJson.tema.brand_primary
+        : brandColor;
+
+    try {
+      await env.DB.prepare(
+        `UPDATE proyectos
+         SET brand_name = ?, brand_subtitle = ?, brand_color = ?, logo_url = ?, whatsapp_number = ?,
+             contact_email = ?, activo = ?,
+             project_desc = ?, project_legal = ?, marquee_text = ?, hero_image_url = ?,
+             conectividad_image_url = ?, dominio_personalizado = ?, comuna = ?, region = ?, sector = ?,
+             cost_escritura = ?, cost_agua = ?, cost_fosa = ?, cost_cerco = ?,
+             pozo_profundidad_base_m = ?, pozo_factor_gradiente = ?,
+             pozo_costo_metro_clp = ?, cierre_costo_metro_clp = ?,
+             puntos_interes_json = ?, compra_tranquilidad_json = ?,
+             contenido_web_json = ?, videos_promocionales_json = ?, config_json = ?, updated_at = ?
+         WHERE CAST(id AS TEXT) = CAST(? AS TEXT)`
       )
-      .run();
+        .bind(
+          brandName,
+          brandSubtitle,
+          effectiveBrandColor,
+          rawLogoUrl,
+          whatsappNumber,
+          contactEmail,
+          activoFlag,
+          projectDesc,
+          projectLegal,
+          marqueeText,
+          rawHeroImage,
+          rawConectividadImage,
+          dominioPersonalizado ? dominioPersonalizado : null,
+          comuna,
+          region,
+          sector,
+          costEscritura,
+          costAgua,
+          costFosa,
+          costCerco,
+          pozoProfBaseM,
+          pozoFactorGradiente,
+          pozoCostoMetroClp,
+          cierreCostoMetroClp,
+          puntosInteresJson,
+          compraTranquilidadJson,
+          contenidoWebJson,
+          videosPromocionalesJson,
+          configJsonStr,
+          now,
+          proyectoId
+        )
+        .run();
+    } catch (updateErr) {
+      const msg = String(updateErr?.message || updateErr || '').toLowerCase();
+      if (msg.includes('config_json')) {
+        await env.DB.prepare(
+          `UPDATE proyectos
+           SET brand_name = ?, brand_subtitle = ?, brand_color = ?, logo_url = ?, whatsapp_number = ?,
+               contact_email = ?, activo = ?,
+               project_desc = ?, project_legal = ?, marquee_text = ?, hero_image_url = ?,
+               conectividad_image_url = ?, dominio_personalizado = ?, comuna = ?, region = ?, sector = ?,
+               cost_escritura = ?, cost_agua = ?, cost_fosa = ?, cost_cerco = ?,
+               pozo_profundidad_base_m = ?, pozo_factor_gradiente = ?,
+               pozo_costo_metro_clp = ?, cierre_costo_metro_clp = ?,
+               puntos_interes_json = ?, compra_tranquilidad_json = ?,
+               contenido_web_json = ?, videos_promocionales_json = ?, updated_at = ?
+           WHERE CAST(id AS TEXT) = CAST(? AS TEXT)`
+        )
+          .bind(
+            brandName,
+            brandSubtitle,
+            effectiveBrandColor,
+            rawLogoUrl,
+            whatsappNumber,
+            contactEmail,
+            activoFlag,
+            projectDesc,
+            projectLegal,
+            marqueeText,
+            rawHeroImage,
+            rawConectividadImage,
+            dominioPersonalizado ? dominioPersonalizado : null,
+            comuna,
+            region,
+            sector,
+            costEscritura,
+            costAgua,
+            costFosa,
+            costCerco,
+            pozoProfBaseM,
+            pozoFactorGradiente,
+            pozoCostoMetroClp,
+            cierreCostoMetroClp,
+            puntosInteresJson,
+            compraTranquilidadJson,
+            contenidoWebJson,
+            videosPromocionalesJson,
+            now,
+            proyectoId
+          )
+          .run();
+      } else {
+        throw updateErr;
+      }
+    }
 
     const updatedRow = await env.DB.prepare(`SELECT * FROM proyectos WHERE CAST(id AS TEXT) = CAST(? AS TEXT) LIMIT 1`)
       .bind(proyectoId)
