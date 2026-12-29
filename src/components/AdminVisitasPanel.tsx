@@ -1,16 +1,23 @@
-import { useCallback, useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import {
   CalendarPlus,
+  Check,
   CheckCircle2,
   Download,
   Lock,
   Megaphone,
   PauseCircle,
+  Pencil,
   PlayCircle,
   RefreshCw,
+  Star,
+  UserPlus,
   Users,
+  X,
 } from 'lucide-react';
 import type { HuinchaConfig, VisitaFechaItem } from './HuinchaYVisitas';
+
+type ContactoFilter = 'todos' | 'asistieron' | 'vip';
 
 interface InscritoItem {
   id: number;
@@ -20,8 +27,44 @@ interface InscritoItem {
   contacto: string;
   interes_superficie: string;
   asistio: number;
+  avisar_proximo_proyecto: number;
+  origen_contacto: string;
+  presupuesto_o_zona: string;
   notas: string;
   created_at: string;
+}
+
+const ORIGEN_BADGE_MAP: Record<string, { label: string; className: string }> = {
+  WEB_VISITA: {
+    label: 'Web Visita',
+    className: 'bg-emerald-50 text-emerald-800 border-emerald-200',
+  },
+  WHATSAPP: {
+    label: 'WhatsApp',
+    className: 'bg-green-50 text-green-800 border-green-200',
+  },
+  TERRENO: {
+    label: 'Terreno',
+    className: 'bg-sky-50 text-sky-800 border-sky-200',
+  },
+  LLAMADA: {
+    label: 'Llamada',
+    className: 'bg-indigo-50 text-indigo-800 border-indigo-200',
+  },
+  REFERIDO: {
+    label: 'Referido',
+    className: 'bg-amber-50 text-amber-800 border-amber-200',
+  },
+};
+
+function getOrigenBadge(raw: string): { label: string; className: string } {
+  const key = String(raw || 'WEB_VISITA').trim().toUpperCase();
+  return (
+    ORIGEN_BADGE_MAP[key] || {
+      label: key || 'Web Visita',
+      className: 'bg-zinc-100 text-zinc-700 border-zinc-200',
+    }
+  );
 }
 
 function escapeCsvCell(raw: unknown): string {
@@ -54,8 +97,38 @@ export function AdminVisitasPanel() {
   const [nuevaFechaCupos, setNuevaFechaCupos] = useState('12');
   const [creatingFecha, setCreatingFecha] = useState(false);
 
-  // Inscritos state
+  // Inscritos / CRM state
   const [inscritos, setInscritos] = useState<InscritoItem[]>([]);
+  const [activeFilter, setActiveFilter] = useState<ContactoFilter>('todos');
+  const [showManualForm, setShowManualForm] = useState(false);
+  const [manualNombre, setManualNombre] = useState('');
+  const [manualContacto, setManualContacto] = useState('');
+  const [manualOrigen, setManualOrigen] = useState('WHATSAPP');
+  const [manualInteres, setManualInteres] = useState('5.000 m²');
+  const [manualZona, setManualZona] = useState('');
+  const [manualNotas, setManualNotas] = useState('');
+  const [manualAvisar, setManualAvisar] = useState(true);
+  const [savingManual, setSavingManual] = useState(false);
+
+  // Edición rápida de notas comerciales
+  const [editingNoteId, setEditingNoteId] = useState<number | null>(null);
+  const [editingNotaText, setEditingNotaText] = useState('');
+  const [editingZonaText, setEditingZonaText] = useState('');
+  const [savingNoteId, setSavingNoteId] = useState<number | null>(null);
+
+  const countAsistieron = useMemo(
+    () => inscritos.filter((r) => r.asistio === 1).length,
+    [inscritos]
+  );
+  const countVip = useMemo(
+    () => inscritos.filter((r) => r.avisar_proximo_proyecto === 1).length,
+    [inscritos]
+  );
+  const filteredInscritos = useMemo(() => {
+    if (activeFilter === 'asistieron') return inscritos.filter((r) => r.asistio === 1);
+    if (activeFilter === 'vip') return inscritos.filter((r) => r.avisar_proximo_proyecto === 1);
+    return inscritos;
+  }, [inscritos, activeFilter]);
 
   const loadAdminData = useCallback(async (keyToUse: string) => {
     setLoadingData(true);
@@ -253,34 +326,187 @@ export function AdminVisitasPanel() {
     }
   };
 
+  const handleCreateManual = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!adminKey) return;
+    setSavingManual(true);
+    setStatusMsg(null);
+    try {
+      const res = await fetch('/api/visitas', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'x-admin-key': adminKey,
+        },
+        body: JSON.stringify({
+          action: 'create_contacto_manual',
+          nombre: manualNombre.trim(),
+          contacto: manualContacto.trim(),
+          origen_contacto: manualOrigen,
+          interes_superficie: manualInteres,
+          presupuesto_o_zona: manualZona.trim(),
+          notas: manualNotas.trim(),
+          avisar_proximo_proyecto: manualAvisar ? 1 : 0,
+        }),
+      });
+      const data = (await res.json()) as { ok?: boolean; error?: string };
+      if (!res.ok || !data.ok) {
+        setStatusMsg({ type: 'err', text: data.error || 'No se pudo guardar el contacto.' });
+        return;
+      }
+      setManualNombre('');
+      setManualContacto('');
+      setManualOrigen('WHATSAPP');
+      setManualInteres('5.000 m²');
+      setManualZona('');
+      setManualNotas('');
+      setManualAvisar(true);
+      setShowManualForm(false);
+      setStatusMsg({ type: 'ok', text: 'Contacto manual guardado en la Base General.' });
+      await loadAdminData(adminKey);
+    } catch {
+      setStatusMsg({ type: 'err', text: 'Error de red guardando contacto manual.' });
+    } finally {
+      setSavingManual(false);
+    }
+  };
+
+  const handleToggleProximoProyecto = async (item: InscritoItem) => {
+    if (!adminKey) return;
+    const nextVal = item.avisar_proximo_proyecto === 1 ? 0 : 1;
+    setInscritos((prev) =>
+      prev.map((r) => (r.id === item.id ? { ...r, avisar_proximo_proyecto: nextVal } : r))
+    );
+    try {
+      const res = await fetch('/api/visitas', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'x-admin-key': adminKey,
+        },
+        body: JSON.stringify({
+          action: 'update_contacto_crm',
+          id: item.id,
+          avisar_proximo_proyecto: nextVal,
+        }),
+      });
+      if (!res.ok) {
+        setInscritos((prev) =>
+          prev.map((r) =>
+            r.id === item.id ? { ...r, avisar_proximo_proyecto: item.avisar_proximo_proyecto } : r
+          )
+        );
+        setStatusMsg({ type: 'err', text: 'No se pudo actualizar aviso de próximo proyecto.' });
+      }
+    } catch {
+      setInscritos((prev) =>
+        prev.map((r) =>
+          r.id === item.id ? { ...r, avisar_proximo_proyecto: item.avisar_proximo_proyecto } : r
+        )
+      );
+      setStatusMsg({ type: 'err', text: 'Error de red actualizando estado VIP.' });
+    }
+  };
+
+  const handleStartEditNote = (item: InscritoItem) => {
+    setEditingNoteId(item.id);
+    setEditingNotaText(item.notas || '');
+    setEditingZonaText(item.presupuesto_o_zona || '');
+  };
+
+  const handleSaveNote = async (item: InscritoItem) => {
+    if (!adminKey) return;
+    setSavingNoteId(item.id);
+    setStatusMsg(null);
+    try {
+      const res = await fetch('/api/visitas', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'x-admin-key': adminKey,
+        },
+        body: JSON.stringify({
+          action: 'update_contacto_crm',
+          id: item.id,
+          presupuesto_o_zona: editingZonaText.trim(),
+          notas: editingNotaText.trim(),
+        }),
+      });
+      const data = (await res.json()) as {
+        ok?: boolean;
+        presupuesto_o_zona?: string;
+        notas?: string;
+        error?: string;
+      };
+      if (!res.ok || !data.ok) {
+        setStatusMsg({ type: 'err', text: data.error || 'No se pudo guardar la nota.' });
+        return;
+      }
+      setInscritos((prev) =>
+        prev.map((r) =>
+          r.id === item.id
+            ? {
+                ...r,
+                presupuesto_o_zona: data.presupuesto_o_zona ?? editingZonaText.trim(),
+                notas: data.notas ?? editingNotaText.trim(),
+              }
+            : r
+        )
+      );
+      setEditingNoteId(null);
+    } catch {
+      setStatusMsg({ type: 'err', text: 'Error de red guardando la nota comercial.' });
+    } finally {
+      setSavingNoteId(null);
+    }
+  };
+
   const handleExportCsv = () => {
     const header = [
       'ID',
+      'Origen',
       'Jornada',
       'Nombre',
       'Contacto',
-      'Interés Superficie',
-      'Asistió',
-      'Notas',
-      'Fecha Registro',
+      'Interes',
+      'Asistio',
+      'Avisar_Proximo_Proyecto',
+      'Que_Busca_Notas',
+      'Fecha_Registro',
     ];
-    const rows = inscritos.map((r) => [
-      r.id,
-      r.fecha_texto,
-      r.nombre,
-      r.contacto,
-      r.interes_superficie,
-      r.asistio === 1 ? 'Sí' : 'No',
-      r.notas,
-      r.created_at,
-    ]);
+    const rows = filteredInscritos.map((r) => {
+      const notaCombinada = [
+        r.presupuesto_o_zona ? `[${r.presupuesto_o_zona}]` : '',
+        r.notas || '',
+      ]
+        .filter(Boolean)
+        .join(' ');
+      return [
+        r.id,
+        getOrigenBadge(r.origen_contacto).label,
+        r.fecha_texto,
+        r.nombre,
+        r.contacto,
+        r.interes_superficie,
+        r.asistio === 1 ? 'Sí' : 'No',
+        r.avisar_proximo_proyecto === 1 ? 'Sí' : 'No',
+        notaCombinada,
+        r.created_at,
+      ];
+    });
     const csvLines = [header, ...rows].map((cols) => cols.map(escapeCsvCell).join(';')).join('\r\n');
     const bom = '\uFEFF';
     const blob = new Blob([bom + csvLines], { type: 'text/csv;charset=utf-8;' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `visitas_inscritos_${new Date().toISOString().slice(0, 10)}.csv`;
+    const suffix =
+      activeFilter === 'vip'
+        ? '_vip_proximo'
+        : activeFilter === 'asistieron'
+          ? '_asistieron'
+          : '';
+    a.download = `contactos_crm${suffix}_${new Date().toISOString().slice(0, 10)}.csv`;
     document.body.appendChild(a);
     a.click();
     a.remove();
@@ -518,64 +744,327 @@ export function AdminVisitasPanel() {
         </div>
       </div>
 
-      {/* 3. Tabla de Inscritos + Export CSV UTF-8 BOM */}
+      {/* 3. Base de Contactos Centralizada (CRM) + Export CSV UTF-8 BOM */}
       <div className="rounded-xl border border-zinc-200 bg-white overflow-hidden shadow-xs">
-        <div className="px-5 py-4 border-b border-zinc-200 flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-2">
-            <Users className="w-4 h-4 text-[#2D6A4F]" aria-hidden="true" />
-            <h4 className="font-display text-sm font-bold text-zinc-900">
-              Inscritos ({inscritos.length})
-            </h4>
+        <div className="px-5 py-4 border-b border-zinc-200 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-2">
+              <Users className="w-4 h-4 text-[#2D6A4F]" aria-hidden="true" />
+              <h4 className="font-display text-sm font-bold text-zinc-900">
+                Base de Contactos CRM ({inscritos.length})
+              </h4>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setShowManualForm((prev) => !prev)}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#2D6A4F] hover:bg-[#1B4332] text-white text-xs font-bold cursor-pointer"
+              >
+                <UserPlus className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>{showManualForm ? 'Cerrar formulario' : '+ Nuevo Contacto Manual'}</span>
+              </button>
+              <button
+                type="button"
+                onClick={handleExportCsv}
+                disabled={filteredInscritos.length === 0}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-zinc-900 hover:bg-zinc-800 disabled:opacity-45 text-white text-xs font-semibold cursor-pointer"
+              >
+                <Download className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>Exportar CSV ({filteredInscritos.length})</span>
+              </button>
+            </div>
           </div>
-          <button
-            type="button"
-            onClick={handleExportCsv}
-            disabled={inscritos.length === 0}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-zinc-900 hover:bg-zinc-800 disabled:opacity-45 text-white text-xs font-semibold cursor-pointer"
-          >
-            <Download className="w-3.5 h-3.5" aria-hidden="true" />
-            <span>Descargar CSV (UTF-8)</span>
-          </button>
+
+          {/* Formulario rápido + Nuevo Contacto Manual */}
+          {showManualForm && (
+            <form
+              onSubmit={(e) => void handleCreateManual(e)}
+              className="rounded-lg border border-emerald-200 bg-emerald-50/40 p-4 space-y-3 text-xs"
+            >
+              <div className="grid grid-cols-1 md:grid-cols-4 gap-3">
+                <div>
+                  <label className="block font-semibold text-zinc-700 mb-1">Nombre *</label>
+                  <input
+                    type="text"
+                    value={manualNombre}
+                    onChange={(e) => setManualNombre(e.target.value)}
+                    placeholder="Nombre y apellido"
+                    className="w-full px-3 py-2 rounded-lg border border-zinc-300 bg-white text-xs focus:outline-none focus:ring-2 focus:ring-[#2D6A4F]/40"
+                    required
+                  />
+                </div>
+                <div>
+                  <label className="block font-semibold text-zinc-700 mb-1">WhatsApp / Correo *</label>
+                  <input
+                    type="text"
+                    value={manualContacto}
+                    onChange={(e) => setManualContacto(e.target.value)}
+                    placeholder="+56 9 ... o correo"
+                    className="w-full px-3 py-2 rounded-lg border border-zinc-300 bg-white text-xs focus:outline-none focus:ring-2 focus:ring-[#2D6A4F]/40"
+                    required
+                  />
+                </div>
+                <div>
+                  <label className="block font-semibold text-zinc-700 mb-1">Origen</label>
+                  <select
+                    value={manualOrigen}
+                    onChange={(e) => setManualOrigen(e.target.value)}
+                    className="w-full px-3 py-2 rounded-lg border border-zinc-300 bg-white text-xs focus:outline-none focus:ring-2 focus:ring-[#2D6A4F]/40"
+                  >
+                    <option value="WHATSAPP">WhatsApp</option>
+                    <option value="TERRENO">Terreno</option>
+                    <option value="LLAMADA">Llamada</option>
+                    <option value="REFERIDO">Referido</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block font-semibold text-zinc-700 mb-1">Superficie de interés</label>
+                  <select
+                    value={manualInteres}
+                    onChange={(e) => setManualInteres(e.target.value)}
+                    className="w-full px-3 py-2 rounded-lg border border-zinc-300 bg-white text-xs focus:outline-none focus:ring-2 focus:ring-[#2D6A4F]/40"
+                  >
+                    <option value="5.000 m²">5.000 m²</option>
+                    <option value="1 Hectárea">1 Hectárea</option>
+                    <option value="Ambas">Ambas</option>
+                    <option value="Otro">Otro</option>
+                  </select>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                <div>
+                  <label className="block font-semibold text-zinc-700 mb-1">
+                    Presupuesto / Zona (opcional)
+                  </label>
+                  <input
+                    type="text"
+                    value={manualZona}
+                    onChange={(e) => setManualZona(e.target.value)}
+                    placeholder="Ej. Hasta 1.500 UF · Pichilemu / Pañul"
+                    className="w-full px-3 py-2 rounded-lg border border-zinc-300 bg-white text-xs focus:outline-none focus:ring-2 focus:ring-[#2D6A4F]/40"
+                  />
+                </div>
+                <div className="md:col-span-2">
+                  <label className="block font-semibold text-zinc-700 mb-1">
+                    Nota / Qué busca
+                  </label>
+                  <input
+                    type="text"
+                    value={manualNotas}
+                    onChange={(e) => setManualNotas(e.target.value)}
+                    placeholder="Ej. Busca vista despejada o bosque para segunda vivienda, avisar lanzamiento."
+                    className="w-full px-3 py-2 rounded-lg border border-zinc-300 bg-white text-xs focus:outline-none focus:ring-2 focus:ring-[#2D6A4F]/40"
+                  />
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+                <label className="inline-flex items-center gap-2 cursor-pointer font-semibold text-zinc-800">
+                  <input
+                    type="checkbox"
+                    checked={manualAvisar}
+                    onChange={(e) => setManualAvisar(e.target.checked)}
+                    className="w-4 h-4 accent-amber-500 cursor-pointer"
+                  />
+                  <span>Avisar próximo proyecto</span>
+                </label>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setShowManualForm(false)}
+                    className="px-3 py-2 rounded-lg border border-zinc-300 bg-white hover:bg-zinc-50 text-zinc-700 font-semibold cursor-pointer"
+                  >
+                    Cancelar
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={savingManual}
+                    className="px-4 py-2 rounded-lg bg-[#2D6A4F] hover:bg-[#1B4332] disabled:opacity-60 text-white font-bold cursor-pointer"
+                  >
+                    {savingManual ? 'Guardando...' : 'Guardar contacto'}
+                  </button>
+                </div>
+              </div>
+            </form>
+          )}
+
+          {/* Filtros rápidos CRM */}
+          <div className="flex flex-wrap items-center gap-2 pt-1">
+            <button
+              type="button"
+              onClick={() => setActiveFilter('todos')}
+              className={`px-3 py-1.5 rounded-lg border text-xs font-semibold cursor-pointer ${
+                activeFilter === 'todos'
+                  ? 'bg-zinc-900 border-zinc-900 text-white'
+                  : 'bg-white border-zinc-200 text-zinc-700 hover:bg-zinc-50'
+              }`}
+            >
+              Todos ({inscritos.length})
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveFilter('asistieron')}
+              className={`px-3 py-1.5 rounded-lg border text-xs font-semibold cursor-pointer ${
+                activeFilter === 'asistieron'
+                  ? 'bg-[#2D6A4F] border-[#2D6A4F] text-white'
+                  : 'bg-white border-zinc-200 text-zinc-700 hover:bg-zinc-50'
+              }`}
+            >
+              Asistieron a Terreno ({countAsistieron})
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveFilter('vip')}
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border text-xs font-semibold cursor-pointer ${
+                activeFilter === 'vip'
+                  ? 'bg-amber-400 border-amber-500 text-stone-950 font-bold'
+                  : 'bg-white border-zinc-200 text-zinc-700 hover:bg-amber-50'
+              }`}
+            >
+              <Star className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>VIP Próximo Proyecto ({countVip})</span>
+            </button>
+          </div>
         </div>
 
         <div className="overflow-x-auto">
           <table className="w-full text-left text-xs">
             <thead className="bg-zinc-50 border-b border-zinc-200 text-zinc-600 uppercase text-[10px] tracking-wider">
               <tr>
-                <th className="px-4 py-3">Asistió</th>
-                <th className="px-4 py-3">Jornada</th>
-                <th className="px-4 py-3">Nombre</th>
-                <th className="px-4 py-3">Contacto</th>
-                <th className="px-4 py-3">Interés</th>
-                <th className="px-4 py-3">Registro</th>
+                <th className="px-3 py-3">Asistió</th>
+                <th className="px-3 py-3">Origen</th>
+                <th className="px-3 py-3">Jornada</th>
+                <th className="px-3 py-3">Nombre</th>
+                <th className="px-3 py-3">Contacto</th>
+                <th className="px-3 py-3">Interés</th>
+                <th className="px-3 py-3">Próximo Proyecto</th>
+                <th className="px-3 py-3 min-w-[210px]">Nota / Qué busca</th>
+                <th className="px-3 py-3">Registro</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-zinc-200">
-              {inscritos.length === 0 ? (
+              {filteredInscritos.length === 0 ? (
                 <tr>
-                  <td colSpan={6} className="px-4 py-6 text-center text-zinc-500">
-                    Todavía no hay personas inscritas en jornadas de visita.
+                  <td colSpan={9} className="px-4 py-6 text-center text-zinc-500">
+                    {inscritos.length === 0
+                      ? 'Todavía no hay contactos ni personas inscritas en jornadas de visita.'
+                      : 'No hay contactos que coincidan con este filtro.'}
                   </td>
                 </tr>
               ) : (
-                inscritos.map((r) => (
-                  <tr key={r.id} className="hover:bg-zinc-50/70">
-                    <td className="px-4 py-3">
-                      <input
-                        type="checkbox"
-                        checked={r.asistio === 1}
-                        onChange={() => void handleToggleAsistencia(r)}
-                        aria-label={`Marcar asistencia de ${r.nombre}`}
-                        className="w-4 h-4 accent-[#2D6A4F] cursor-pointer"
-                      />
-                    </td>
-                    <td className="px-4 py-3 font-medium text-zinc-800">{r.fecha_texto}</td>
-                    <td className="px-4 py-3 font-semibold text-zinc-900">{r.nombre}</td>
-                    <td className="px-4 py-3 text-zinc-700">{r.contacto}</td>
-                    <td className="px-4 py-3 text-zinc-700">{r.interes_superficie}</td>
-                    <td className="px-4 py-3 text-zinc-500 whitespace-nowrap">{r.created_at}</td>
-                  </tr>
-                ))
+                filteredInscritos.map((r) => {
+                  const badge = getOrigenBadge(r.origen_contacto);
+                  const isVip = r.avisar_proximo_proyecto === 1;
+                  const isEditing = editingNoteId === r.id;
+                  return (
+                    <tr key={r.id} className="hover:bg-zinc-50/70 align-top">
+                      <td className="px-3 py-3">
+                        <input
+                          type="checkbox"
+                          checked={r.asistio === 1}
+                          onChange={() => void handleToggleAsistencia(r)}
+                          aria-label={`Marcar asistencia de ${r.nombre}`}
+                          className="w-4 h-4 accent-[#2D6A4F] cursor-pointer"
+                        />
+                      </td>
+                      <td className="px-3 py-3 whitespace-nowrap">
+                        <span
+                          className={`inline-flex items-center px-2 py-0.5 rounded-md border text-[11px] font-semibold ${badge.className}`}
+                        >
+                          {badge.label}
+                        </span>
+                      </td>
+                      <td className="px-3 py-3 font-medium text-zinc-800">{r.fecha_texto}</td>
+                      <td className="px-3 py-3 font-semibold text-zinc-900">{r.nombre}</td>
+                      <td className="px-3 py-3 text-zinc-700 whitespace-nowrap">{r.contacto}</td>
+                      <td className="px-3 py-3 text-zinc-700 whitespace-nowrap">
+                        {r.interes_superficie}
+                      </td>
+                      <td className="px-3 py-3 whitespace-nowrap">
+                        <button
+                          type="button"
+                          onClick={() => void handleToggleProximoProyecto(r)}
+                          className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-md border text-[11px] cursor-pointer transition-colors ${
+                            isVip
+                              ? 'bg-amber-400 border-amber-500 text-stone-950 font-bold hover:bg-amber-300'
+                              : 'bg-white border-zinc-200 text-zinc-600 font-medium hover:bg-amber-50'
+                          }`}
+                        >
+                          <Star
+                            className={`w-3 h-3 ${isVip ? 'fill-stone-950' : ''}`}
+                            aria-hidden="true"
+                          />
+                          <span>{isVip ? 'Sí · Avisar' : 'Próximo Proyecto'}</span>
+                        </button>
+                      </td>
+                      <td className="px-3 py-3">
+                        {isEditing ? (
+                          <div className="space-y-1.5 min-w-[200px]">
+                            <input
+                              type="text"
+                              value={editingZonaText}
+                              onChange={(e) => setEditingZonaText(e.target.value)}
+                              placeholder="Presupuesto / zona"
+                              className="w-full px-2 py-1 rounded border border-zinc-300 text-[11px] focus:outline-none focus:ring-1 focus:ring-[#2D6A4F]"
+                            />
+                            <input
+                              type="text"
+                              value={editingNotaText}
+                              onChange={(e) => setEditingNotaText(e.target.value)}
+                              placeholder="Nota comercial / qué busca"
+                              className="w-full px-2 py-1 rounded border border-zinc-300 text-[11px] focus:outline-none focus:ring-1 focus:ring-[#2D6A4F]"
+                            />
+                            <div className="flex items-center gap-1.5">
+                              <button
+                                type="button"
+                                onClick={() => void handleSaveNote(r)}
+                                disabled={savingNoteId === r.id}
+                                className="inline-flex items-center gap-1 px-2 py-1 rounded bg-[#2D6A4F] hover:bg-[#1B4332] text-white text-[11px] font-semibold cursor-pointer disabled:opacity-60"
+                              >
+                                <Check className="w-3 h-3" aria-hidden="true" />
+                                <span>Guardar</span>
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setEditingNoteId(null)}
+                                className="inline-flex items-center gap-1 px-2 py-1 rounded border border-zinc-300 bg-white hover:bg-zinc-50 text-zinc-600 text-[11px] cursor-pointer"
+                              >
+                                <X className="w-3 h-3" aria-hidden="true" />
+                                <span>Cancelar</span>
+                              </button>
+                            </div>
+                          </div>
+                        ) : (
+                          <div className="flex items-start justify-between gap-2">
+                            <div className="space-y-0.5">
+                              {r.presupuesto_o_zona && (
+                                <p className="text-[11px] font-semibold text-zinc-800">
+                                  {r.presupuesto_o_zona}
+                                </p>
+                              )}
+                              <p className="text-[11px] text-zinc-600">
+                                {r.notas || (
+                                  <span className="italic text-zinc-400">Sin nota comercial</span>
+                                )}
+                              </p>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => handleStartEditNote(r)}
+                              title="Editar nota comercial"
+                              aria-label={`Editar nota de ${r.nombre}`}
+                              className="p-1 rounded border border-zinc-200 bg-white hover:bg-zinc-100 text-zinc-600 shrink-0 cursor-pointer"
+                            >
+                              <Pencil className="w-3 h-3" aria-hidden="true" />
+                            </button>
+                          </div>
+                        )}
+                      </td>
+                      <td className="px-3 py-3 text-zinc-500 whitespace-nowrap">{r.created_at}</td>
+                    </tr>
+                  );
+                })
               )}
             </tbody>
           </table>
