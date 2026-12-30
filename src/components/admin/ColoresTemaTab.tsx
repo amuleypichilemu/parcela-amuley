@@ -643,6 +643,7 @@ export function ColoresTemaTab({ config, authToken, onSaveConfig }: ColoresTemaT
       const normalized = normalizeBrandTheme(draft);
       const patch: Partial<ProjectConfig> = {
         brand_color: normalized.brand_primary,
+        theme_colors_json: normalized,
         config_json: {
           ...(config.config_json || {}),
           tema: normalized,

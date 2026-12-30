@@ -193,8 +193,30 @@ export function normalizeBrandTheme(
 }
 
 export function resolveBrandTheme(config?: Partial<ProjectConfig> | null): Required<BrandThemeConfig> {
-  const tema = config?.config_json?.tema;
-  return normalizeBrandTheme(tema, config?.brand_color);
+  const fromConfigJson =
+    config?.config_json?.tema && typeof config.config_json.tema === 'object'
+      ? config.config_json.tema
+      : {};
+
+  let fromThemeColorsJson: Partial<BrandThemeConfig> = {};
+  const rawThemeColors = config?.theme_colors_json;
+  if (typeof rawThemeColors === 'string' && rawThemeColors.trim()) {
+    try {
+      const parsed = JSON.parse(rawThemeColors);
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+        fromThemeColorsJson = parsed as Partial<BrandThemeConfig>;
+      }
+    } catch {
+      fromThemeColorsJson = {};
+    }
+  } else if (rawThemeColors && typeof rawThemeColors === 'object' && !Array.isArray(rawThemeColors)) {
+    fromThemeColorsJson = rawThemeColors;
+  }
+
+  return normalizeBrandTheme(
+    { ...fromConfigJson, ...fromThemeColorsJson },
+    config?.brand_color
+  );
 }
 
 export function applyBrandTheme(theme: Partial<BrandThemeConfig> | null | undefined): void {

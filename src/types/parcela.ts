@@ -194,6 +194,7 @@ export interface ProjectConfig {
   compra_tranquilidad?: CompraTranquilidadConfig;
   contenido_web?: WebContentConfig;
   videos_promocionales?: VideoPromocional[];
+  theme_colors_json?: string | Partial<BrandThemeConfig>;
   config_json?: ProjectConfigJson;
 }
 
