@@ -1071,38 +1071,93 @@ export async function onRequestPost(context) {
         existingConfigJson = {};
       }
     }
-    const nextConfigJson = { ...existingConfigJson };
-    if (body?.config_json && typeof body.config_json === 'object' && !Array.isArray(body.config_json)) {
-      const existingTema =
-        existingConfigJson.tema && typeof existingConfigJson.tema === 'object'
-          ? { ...existingConfigJson.tema }
-          : {};
-      if (body.config_json.tema && typeof body.config_json.tema === 'object') {
-        const sanitizedTema = { ...existingTema };
-        for (const key of ALLOWED_THEME_KEYS) {
-          const rawVal = body.config_json.tema[key];
-          if (typeof rawVal === 'string' && /^#[0-9A-Fa-f]{6}$/.test(rawVal.trim())) {
-            sanitizedTema[key] = rawVal.trim().toUpperCase();
-          }
+    let existingThemeColors = {};
+    if (typeof current.theme_colors_json === 'string' && current.theme_colors_json.trim()) {
+      try {
+        const parsedExistingTheme = JSON.parse(current.theme_colors_json);
+        if (parsedExistingTheme && typeof parsedExistingTheme === 'object' && !Array.isArray(parsedExistingTheme)) {
+          existingThemeColors = parsedExistingTheme;
         }
-        nextConfigJson.tema = sanitizedTema;
+      } catch {
+        existingThemeColors = {};
       }
+    } else if (existingConfigJson.tema && typeof existingConfigJson.tema === 'object') {
+      existingThemeColors = { ...existingConfigJson.tema };
     }
+
+    let incomingThemeObj = null;
+    if (typeof body?.theme_colors_json === 'string' && body.theme_colors_json.trim()) {
+      try {
+        const parsed = JSON.parse(body.theme_colors_json);
+        if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+          incomingThemeObj = parsed;
+        }
+      } catch {
+        return jsonResponse({ error: 'Formato inválido en theme_colors_json.' }, 400);
+      }
+    } else if (
+      body?.theme_colors_json &&
+      typeof body.theme_colors_json === 'object' &&
+      !Array.isArray(body.theme_colors_json)
+    ) {
+      incomingThemeObj = body.theme_colors_json;
+    }
+
+    const bodyCfgTema =
+      body?.config_json &&
+      typeof body.config_json === 'object' &&
+      !Array.isArray(body.config_json) &&
+      body.config_json.tema &&
+      typeof body.config_json.tema === 'object'
+        ? body.config_json.tema
+        : null;
+
+    const mergedRawTema =
+      incomingThemeObj || bodyCfgTema
+        ? { ...(bodyCfgTema || {}), ...(incomingThemeObj || {}) }
+        : null;
+
+    const nextConfigJson = { ...existingConfigJson };
+    let nextThemeColors = { ...existingThemeColors };
+    if (mergedRawTema) {
+      const sanitizedTema = { ...existingThemeColors };
+      for (const key of ALLOWED_THEME_KEYS) {
+        const rawVal = mergedRawTema[key];
+        if (typeof rawVal === 'string' && /^#[0-9A-Fa-f]{6}$/.test(rawVal.trim())) {
+          sanitizedTema[key] = rawVal.trim().toUpperCase();
+        }
+      }
+      nextThemeColors = sanitizedTema;
+      nextConfigJson.tema = sanitizedTema;
+    }
+    const themeColorsJsonStr =
+      Object.keys(nextThemeColors).length > 0 ? JSON.stringify(nextThemeColors) : '';
     const configJsonStr =
       Object.keys(nextConfigJson).length > 0 ? JSON.stringify(nextConfigJson) : '';
     const effectiveBrandColor =
-      nextConfigJson.tema &&
-      typeof nextConfigJson.tema.brand_primary === 'string' &&
-      /^#[0-9A-Fa-f]{6}$/.test(nextConfigJson.tema.brand_primary)
-        ? nextConfigJson.tema.brand_primary
+      nextThemeColors &&
+      typeof nextThemeColors.brand_primary === 'string' &&
+      /^#[0-9A-Fa-f]{6}$/.test(nextThemeColors.brand_primary)
+        ? nextThemeColors.brand_primary
         : brandColor;
 
     const previousHeroVideoUrl = String(current.hero_video_url || '').trim();
     const shouldCleanupOldHeroVideo =
       previousHeroVideoUrl && previousHeroVideoUrl !== rawHeroVideo;
 
-    try {
-      await env.DB.prepare(
+    const runProjectUpdate = async ({ includeConfigJson = true, includeThemeColorsJson = true } = {}) => {
+      const optionalSets = [];
+      const optionalBinds = [];
+      if (includeThemeColorsJson) {
+        optionalSets.push('theme_colors_json = ?');
+        optionalBinds.push(themeColorsJsonStr);
+      }
+      if (includeConfigJson) {
+        optionalSets.push('config_json = ?');
+        optionalBinds.push(configJsonStr);
+      }
+      const optionalSql = optionalSets.length > 0 ? `${optionalSets.join(', ')}, ` : '';
+      return env.DB.prepare(
         `UPDATE proyectos
          SET brand_name = ?, brand_subtitle = ?, brand_color = ?, logo_url = ?, whatsapp_number = ?,
              contact_email = ?, activo = ?,
@@ -1112,7 +1167,7 @@ export async function onRequestPost(context) {
              pozo_profundidad_base_m = ?, pozo_factor_gradiente = ?,
              pozo_costo_metro_clp = ?, cierre_costo_metro_clp = ?,
              puntos_interes_json = ?, compra_tranquilidad_json = ?,
-             contenido_web_json = ?, videos_promocionales_json = ?, config_json = ?, updated_at = ?
+             contenido_web_json = ?, videos_promocionales_json = ?, ${optionalSql}updated_at = ?
          WHERE id = ?`
       )
         .bind(
@@ -1145,61 +1200,24 @@ export async function onRequestPost(context) {
           compraTranquilidadJson,
           contenidoWebJson,
           videosPromocionalesJson,
-          configJsonStr,
+          ...optionalBinds,
           now,
           proyectoId
         )
         .run();
+    };
+
+    try {
+      await runProjectUpdate({ includeConfigJson: true, includeThemeColorsJson: true });
     } catch (updateErr) {
       const msg = String(updateErr?.message || updateErr || '').toLowerCase();
-      if (msg.includes('config_json')) {
-        await env.DB.prepare(
-          `UPDATE proyectos
-           SET brand_name = ?, brand_subtitle = ?, brand_color = ?, logo_url = ?, whatsapp_number = ?,
-               contact_email = ?, activo = ?,
-               project_desc = ?, project_legal = ?, marquee_text = ?, hero_image_url = ?, hero_video_url = ?,
-               conectividad_image_url = ?, dominio_personalizado = ?, comuna = ?, region = ?, sector = ?,
-               cost_escritura = ?, cost_agua = ?, cost_fosa = ?, cost_cerco = ?,
-               pozo_profundidad_base_m = ?, pozo_factor_gradiente = ?,
-               pozo_costo_metro_clp = ?, cierre_costo_metro_clp = ?,
-               puntos_interes_json = ?, compra_tranquilidad_json = ?,
-               contenido_web_json = ?, videos_promocionales_json = ?, updated_at = ?
-           WHERE id = ?`
-        )
-          .bind(
-            brandName,
-            brandSubtitle,
-            effectiveBrandColor,
-            rawLogoUrl,
-            whatsappNumber,
-            contactEmail,
-            activoFlag,
-            projectDesc,
-            projectLegal,
-            marqueeText,
-            rawHeroImage,
-            rawHeroVideo,
-            rawConectividadImage,
-            dominioPersonalizado ? dominioPersonalizado : null,
-            comuna,
-            region,
-            sector,
-            costEscritura,
-            costAgua,
-            costFosa,
-            costCerco,
-            pozoProfBaseM,
-            pozoFactorGradiente,
-            pozoCostoMetroClp,
-            cierreCostoMetroClp,
-            puntosInteresJson,
-            compraTranquilidadJson,
-            contenidoWebJson,
-            videosPromocionalesJson,
-            now,
-            proyectoId
-          )
-          .run();
+      const missingConfig = msg.includes('config_json');
+      const missingTheme = msg.includes('theme_colors_json');
+      if (missingConfig || missingTheme) {
+        await runProjectUpdate({
+          includeConfigJson: !missingConfig,
+          includeThemeColorsJson: !missingTheme,
+        });
       } else {
         throw updateErr;
       }
@@ -1220,10 +1238,14 @@ export async function onRequestPost(context) {
       .bind(proyectoId)
       .first();
 
+    if (!updatedRow) {
+      return jsonResponse({ error: 'No se pudo confirmar la actualización del proyecto en D1.' }, 500);
+    }
+
     return jsonResponse({
       ok: true,
       proyecto_id: proyectoId,
-      config: formatProyectoConfigFromRow(updatedRow || current),
+      config: formatProyectoConfigFromRow(updatedRow),
     });
   }
 

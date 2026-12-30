@@ -174,6 +174,7 @@ export async function ensureMultiProyectoSchema(db) {
       ['compra_tranquilidad_json', `TEXT NOT NULL DEFAULT ''`],
       ['contenido_web_json', `TEXT NOT NULL DEFAULT ''`],
       ['videos_promocionales_json', `TEXT NOT NULL DEFAULT ''`],
+      ['theme_colors_json', `TEXT NOT NULL DEFAULT ''`],
       ['config_json', `TEXT NOT NULL DEFAULT ''`],
     ];
     for (const [colName, colDef] of proyAlterCols) {
@@ -522,7 +523,7 @@ export async function resolveProyectoRow(db, { proyectoParam, proyectoIdParam, h
   if (rawIdStr) {
     const byId = await db
       .prepare(
-        `SELECT * FROM proyectos WHERE ${validIdCondition} AND (CAST(id AS TEXT) = CAST(? AS TEXT) OR LOWER(slug) = LOWER(?)) LIMIT 1`
+        `SELECT * FROM proyectos WHERE ${validIdCondition} AND (id = ? OR LOWER(slug) = LOWER(?)) LIMIT 1`
       )
       .bind(rawIdStr, rawIdStr)
       .first();
@@ -534,7 +535,7 @@ export async function resolveProyectoRow(db, { proyectoParam, proyectoIdParam, h
     const asInt = /^\d+$/.test(rawParam) ? parseInt(rawParam, 10) : -1;
     const byParam = await db
       .prepare(
-        `SELECT * FROM proyectos WHERE ${validIdCondition} AND (CAST(id AS TEXT) = CAST(? AS TEXT) OR LOWER(slug) = LOWER(?)) ${activeCondition} LIMIT 1`
+        `SELECT * FROM proyectos WHERE ${validIdCondition} AND (id = ? OR LOWER(slug) = LOWER(?)) ${activeCondition} LIMIT 1`
       )
       .bind(asInt, rawParam)
       .first();
@@ -642,6 +643,37 @@ export function formatProyectoConfigFromRow(proyectoRow) {
     }
   }
 
+  let parsedThemeColors = undefined;
+  if (typeof proyectoRow.theme_colors_json === 'string' && proyectoRow.theme_colors_json.trim()) {
+    try {
+      const parsedColors = JSON.parse(proyectoRow.theme_colors_json);
+      if (parsedColors && typeof parsedColors === 'object' && !Array.isArray(parsedColors)) {
+        parsedThemeColors = parsedColors;
+      }
+    } catch {
+      parsedThemeColors = undefined;
+    }
+  } else if (
+    proyectoRow.theme_colors_json &&
+    typeof proyectoRow.theme_colors_json === 'object' &&
+    !Array.isArray(proyectoRow.theme_colors_json)
+  ) {
+    parsedThemeColors = proyectoRow.theme_colors_json;
+  }
+
+  if (parsedThemeColors) {
+    const existingTema =
+      parsedConfigJson?.tema && typeof parsedConfigJson.tema === 'object'
+        ? parsedConfigJson.tema
+        : {};
+    parsedConfigJson = {
+      ...(parsedConfigJson || {}),
+      tema: { ...existingTema, ...parsedThemeColors },
+    };
+  } else if (parsedConfigJson?.tema && typeof parsedConfigJson.tema === 'object') {
+    parsedThemeColors = parsedConfigJson.tema;
+  }
+
   const resolvedSlug = String(proyectoRow.slug || 'amuley').trim() || 'amuley';
   const resolvedComuna = String(proyectoRow.comuna ?? 'Pichilemu');
   const resolvedSector = String(proyectoRow.sector ?? (resolvedSlug === 'amuley' ? 'Alto Ramírez' : ''));
@@ -736,6 +768,7 @@ export function formatProyectoConfigFromRow(proyectoRow) {
     compra_tranquilidad: parsedCompraTranquilidad,
     contenido_web: parsedContenidoWeb,
     videos_promocionales: parsedVideosPromocionales,
+    ...(parsedThemeColors ? { theme_colors_json: parsedThemeColors } : {}),
     ...(parsedConfigJson ? { config_json: parsedConfigJson } : {}),
   };
 }

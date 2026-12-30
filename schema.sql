@@ -68,6 +68,7 @@ CREATE TABLE IF NOT EXISTS proyectos (
   compra_tranquilidad_json TEXT NOT NULL DEFAULT '',
   contenido_web_json TEXT NOT NULL DEFAULT '',
   videos_promocionales_json TEXT NOT NULL DEFAULT '',
+  theme_colors_json TEXT NOT NULL DEFAULT '',
   geojson_key TEXT NOT NULL DEFAULT 'proyectos/1/plano.geojson',
   geojson_parcelas_url TEXT NOT NULL DEFAULT '/api/proyecto?media=proyectos%2F1%2Fplano.geojson',
   geojson_parcelas_json TEXT NOT NULL DEFAULT '',
