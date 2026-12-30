@@ -261,3 +261,109 @@ export function applyBrandTheme(theme: Partial<BrandThemeConfig> | null | undefi
     metaTheme.setAttribute('content', normalized.brand_primary);
   }
 }
+
+function getFaviconInitials(name?: string): string {
+  const words = String(name || '')
+    .trim()
+    .split(/\s+/)
+    .filter(
+      (w) =>
+        w.length > 0 &&
+        !['de', 'del', 'la', 'las', 'el', 'los', 'y'].includes(w.toLowerCase())
+    );
+  if (words.length === 0) return 'PR';
+  if (words.length === 1) return words[0].slice(0, 2).toUpperCase();
+  return `${words[0][0]}${words[1][0]}`.toUpperCase();
+}
+
+function escapeSvgText(text: string): string {
+  return text
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+function isSafeFaviconUrl(url: unknown): url is string {
+  if (typeof url !== 'string') return false;
+  const trimmed = url.trim();
+  if (!trimmed) return false;
+  if (trimmed.startsWith('/')) return !trimmed.startsWith('//');
+  if (/^https?:\/\//i.test(trimmed)) return true;
+  if (/^data:image\/(png|jpe?g|webp|svg\+xml|x-icon|vnd\.microsoft\.icon);/i.test(trimmed)) {
+    return true;
+  }
+  return false;
+}
+
+export function buildBrandFaviconDataUrl(
+  brandName?: string,
+  primaryColor?: string,
+  textColor?: string
+): string {
+  const bg = isValidHexColor(primaryColor)
+    ? primaryColor.trim().toUpperCase()
+    : DEFAULT_BRAND_THEME.brand_primary;
+  const fg = isValidHexColor(textColor)
+    ? textColor.trim().toUpperCase()
+    : DEFAULT_BRAND_THEME.brand_btn_text;
+  const initials = escapeSvgText(getFaviconInitials(brandName));
+
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" rx="16" fill="${bg}"/><text x="50%" y="53%" dominant-baseline="middle" text-anchor="middle" fill="${fg}" font-family="system-ui, -apple-system, sans-serif" font-size="28" font-weight="700" letter-spacing="1">${initials}</text></svg>`;
+  return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
+}
+
+export function applyDynamicFavicon(
+  config?: Partial<ProjectConfig> | null,
+  theme?: Partial<BrandThemeConfig> | null
+): string {
+  const rawLogo = typeof config?.logo_url === 'string' ? config.logo_url.trim() : '';
+  const hasCustomLogo = isSafeFaviconUrl(rawLogo);
+
+  const primary = isValidHexColor(theme?.brand_primary)
+    ? theme!.brand_primary.trim().toUpperCase()
+    : isValidHexColor(config?.brand_color)
+      ? config!.brand_color.trim().toUpperCase()
+      : DEFAULT_BRAND_THEME.brand_primary;
+
+  const textCol = isValidHexColor(theme?.brand_btn_text)
+    ? theme!.brand_btn_text.trim().toUpperCase()
+    : DEFAULT_BRAND_THEME.brand_btn_text;
+
+  const targetHref = hasCustomLogo
+    ? rawLogo
+    : buildBrandFaviconDataUrl(config?.brand_name, primary, textCol);
+
+  if (typeof document !== 'undefined' && document.head) {
+    const isSvg =
+      !hasCustomLogo ||
+      targetHref.toLowerCase().startsWith('data:image/svg+xml') ||
+      /\.svg(\?|#|$)/i.test(targetHref);
+
+    const upsertLink = (rel: string) => {
+      let link = document.querySelector<HTMLLinkElement>(`link[rel="${rel}"]`);
+      if (!link) {
+        link = document.createElement('link');
+        link.rel = rel;
+        document.head.appendChild(link);
+      }
+      if (rel === 'icon') {
+        if (isSvg) {
+          link.type = 'image/svg+xml';
+        } else {
+          link.removeAttribute('type');
+        }
+      }
+      if (link.getAttribute('href') !== targetHref) {
+        link.setAttribute('href', targetHref);
+      }
+    };
+
+    upsertLink('icon');
+    upsertLink('apple-touch-icon');
+  }
+
+  return targetHref;
+}
+

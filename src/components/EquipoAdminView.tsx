@@ -1679,12 +1679,22 @@ export function EquipoAdminView({
 
   return (
     <div className="min-h-screen bg-[#F8F9FA] text-zinc-900 amuley-print-reset-container">
-      <header className="bg-[#2D6A4F] text-white px-4 sm:px-6 min-h-14 py-2 flex flex-wrap items-center justify-between gap-3 sticky top-0 z-30 print:hidden amuley-print-hide">
+      <header
+        className="px-4 sm:px-6 min-h-14 py-2 flex flex-wrap items-center justify-between gap-3 sticky top-0 z-30 print:hidden amuley-print-hide shadow-xs"
+        style={{
+          backgroundColor: 'var(--brand-primary, #2D6A4F)',
+          color: 'var(--brand-btn-text, #FFFFFF)',
+        }}
+      >
         <div className="flex items-center gap-3 min-w-0">
           <button
             type="button"
             onClick={onBackToMap}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold bg-white/15 hover:bg-white/25 rounded-lg transition-colors whitespace-nowrap cursor-pointer"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg transition-colors whitespace-nowrap cursor-pointer hover:brightness-95"
+            style={{
+              backgroundColor: 'color-mix(in srgb, var(--brand-btn-text, #FFFFFF) 16%, transparent)',
+              color: 'var(--brand-btn-text, #FFFFFF)',
+            }}
           >
             <ArrowLeft className="w-3.5 h-3.5" aria-hidden="true" />
             <span>Volver al Plano Público</span>
@@ -1706,8 +1716,14 @@ export function EquipoAdminView({
         </div>
         {adminUser && (
           <div className="flex flex-wrap items-center gap-2.5 shrink-0">
-            <div className="inline-flex items-center gap-1.5 bg-white/12 border border-white/25 rounded-lg px-2 py-1">
-              <span className="text-[10px] font-semibold uppercase tracking-wider text-emerald-100 hidden md:inline">
+            <div
+              className="inline-flex items-center gap-1.5 border rounded-lg px-2 py-1"
+              style={{
+                backgroundColor: 'color-mix(in srgb, var(--brand-btn-text, #FFFFFF) 12%, transparent)',
+                borderColor: 'color-mix(in srgb, var(--brand-btn-text, #FFFFFF) 25%, transparent)',
+              }}
+            >
+              <span className="text-[10px] font-semibold uppercase tracking-wider opacity-80 hidden md:inline">
                 Editando:
               </span>
               <select
@@ -1715,7 +1731,8 @@ export function EquipoAdminView({
                 data-testid="admin-project-switcher"
                 value={config.slug || String(config.id ?? 1)}
                 onChange={(e) => onSelectProyecto?.(e.target.value)}
-                className="bg-transparent text-white text-xs font-semibold focus:outline-none cursor-pointer max-w-[190px] truncate"
+                className="bg-transparent text-xs font-semibold focus:outline-none cursor-pointer max-w-[190px] truncate"
+                style={{ color: 'var(--brand-btn-text, #FFFFFF)' }}
               >
                 {(adminProyectos.length > 0
                   ? adminProyectos
@@ -1750,20 +1767,29 @@ export function EquipoAdminView({
                 type="button"
                 data-testid="open-nueva-parcelacion-btn"
                 onClick={() => setNuevaParcelacionOpen(true)}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold bg-emerald-400/25 hover:bg-emerald-400/35 border border-emerald-200/50 text-white rounded-lg transition-colors whitespace-nowrap cursor-pointer"
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold border rounded-lg transition-colors whitespace-nowrap cursor-pointer hover:brightness-95"
+                style={{
+                  backgroundColor: 'color-mix(in srgb, var(--brand-accent, #D97706) 28%, transparent)',
+                  borderColor: 'color-mix(in srgb, var(--brand-btn-text, #FFFFFF) 38%, transparent)',
+                  color: 'var(--brand-btn-text, #FFFFFF)',
+                }}
               >
                 <Plus className="w-3.5 h-3.5" aria-hidden="true" />
                 <span>Nueva Parcelación</span>
               </button>
             )}
 
-            <span className="text-xs text-white/85 hidden xl:inline">
+            <span className="text-xs opacity-85 hidden xl:inline">
               {adminUser.nombre} ({adminUser.email})
             </span>
             <button
               type="button"
               onClick={onLogout}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold bg-white/15 hover:bg-white/25 rounded-lg transition-colors cursor-pointer"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg transition-colors cursor-pointer hover:brightness-95"
+              style={{
+                backgroundColor: 'color-mix(in srgb, var(--brand-btn-text, #FFFFFF) 16%, transparent)',
+                color: 'var(--brand-btn-text, #FFFFFF)',
+              }}
             >
               <LogOut className="w-3.5 h-3.5" aria-hidden="true" />
               <span>Salir</span>

@@ -86,14 +86,20 @@ export function ComparadorLotesModal({
         className="animate-spring-pop w-full max-w-6xl rounded-2xl bg-white border border-zinc-200 shadow-2xl overflow-hidden flex flex-col max-h-[90vh]"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="px-6 py-4 bg-[#2D6A4F] text-white flex items-center justify-between gap-4 shrink-0">
+        <div
+          className="px-6 py-4 flex items-center justify-between gap-4 shrink-0"
+          style={{
+            backgroundColor: 'var(--brand-primary, #2D6A4F)',
+            color: 'var(--brand-btn-text, #FFFFFF)',
+          }}
+        >
           <div className="flex items-center gap-2.5">
-            <Scale className="w-5 h-5 text-emerald-200" aria-hidden="true" />
+            <Scale className="w-5 h-5 opacity-90" aria-hidden="true" />
             <div>
               <h3 id="comparador-modal-title" className="font-display text-base font-bold">
                 Comparador de Parcelas Lado a Lado ({computedLotes.length}/6)
               </h3>
-              <p className="text-xs text-white/80">
+              <p className="text-xs opacity-80">
                 UF referencial: {formatCLP(activeUf)} · Dólar: {formatCLP(activeDolar)}
               </p>
             </div>

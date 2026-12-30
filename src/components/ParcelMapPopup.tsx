@@ -222,8 +222,8 @@ export function ParcelMapPopup({
         )}
 
         {/* Precio UF / CLP / USD (oculto si el lote está Vendido) */}
-        <div className="rounded-xl border border-stone-200/70 bg-stone-50/80 p-3.5 space-y-1">
-          {isVendido ? (
+        {isVendido ? (
+          <div className="rounded-xl border border-stone-200/70 bg-stone-50/80 p-3.5 space-y-1">
             <div className="flex items-center justify-between gap-2 py-0.5">
               <span className="text-[10px] uppercase tracking-wider text-stone-500 font-medium">
                 Estado comercial
@@ -232,28 +232,36 @@ export function ParcelMapPopup({
                 Vendido
               </span>
             </div>
-          ) : (
-            <>
-              <p className="text-[10px] uppercase tracking-wider text-stone-500 font-medium">
-                Valor de inversión
-              </p>
-              <div className="flex flex-wrap items-baseline justify-between gap-2 pt-0.5">
-                <span className="font-mono-nums tabular-nums text-2xl font-semibold tracking-tight text-stone-900">
-                  {formatCLP(effectiveClp)}
-                </span>
-                <span className="font-mono-nums tabular-nums text-sm font-semibold text-stone-700">
-                  {formatUF(effectiveUf)}
-                </span>
-              </div>
-              <p className="font-mono-nums tabular-nums text-xs text-stone-500">
-                ≈ {formatUSD(effectiveUsd)} USD{' '}
-                <span className="text-[11px] text-stone-400">
-                  (T/C ref. ${activeDolar.toLocaleString('es-CL')})
-                </span>
-              </p>
-            </>
-          )}
-        </div>
+          </div>
+        ) : (
+          <div
+            data-testid="parcel-price-box"
+            className="rounded-xl border p-3.5 space-y-1 shadow-xs"
+            style={{
+              backgroundColor: 'var(--brand-primary, #2D6A4F)',
+              color: 'var(--brand-btn-text, #FFFFFF)',
+              borderColor: 'color-mix(in srgb, var(--brand-primary, #2D6A4F) 80%, transparent)',
+            }}
+          >
+            <p className="text-[10px] uppercase tracking-wider opacity-80 font-medium">
+              Valor de inversión
+            </p>
+            <div className="flex flex-wrap items-baseline justify-between gap-2 pt-0.5">
+              <span className="font-mono-nums tabular-nums text-2xl font-semibold tracking-tight">
+                {formatCLP(effectiveClp)}
+              </span>
+              <span className="font-mono-nums tabular-nums text-sm font-semibold opacity-95">
+                {formatUF(effectiveUf)}
+              </span>
+            </div>
+            <p className="font-mono-nums tabular-nums text-xs opacity-85">
+              ≈ {formatUSD(effectiveUsd)} USD{' '}
+              <span className="text-[11px] opacity-75">
+                (T/C ref. ${activeDolar.toLocaleString('es-CL')})
+              </span>
+            </p>
+          </div>
+        )}
 
         {/* Superficies Total / Útil / Servidumbre */}
         <div className="grid grid-cols-3 gap-2 rounded-xl border border-stone-200/70 bg-stone-50/80 p-3 text-center">
@@ -344,7 +352,11 @@ export function ParcelMapPopup({
               <button
                 type="button"
                 onClick={onOpenComparator}
-                className="px-3 py-2 text-xs font-medium text-white bg-stone-900 hover:bg-stone-800 rounded-xl transition-all duration-200 hover:scale-[1.03] active:scale-[0.96] whitespace-nowrap cursor-pointer"
+                className="px-3 py-2 text-xs font-medium rounded-xl transition-all duration-200 hover:brightness-90 hover:scale-[1.03] active:scale-[0.96] whitespace-nowrap cursor-pointer"
+                style={{
+                  backgroundColor: 'var(--marquee-bg, #18181B)',
+                  color: 'var(--marquee-text, #FFFFFF)',
+                }}
               >
                 Comparador ({compareLoteNumbers.length})
               </button>

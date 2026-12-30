@@ -62,7 +62,7 @@ import {
 } from './utils/offlinePack';
 import { matchesTipoParcela } from './utils/parcelFilters';
 import { captureReferralFromUrl } from './utils/referral';
-import { applyBrandTheme, resolveBrandTheme } from './utils/theme';
+import { applyBrandTheme, applyDynamicFavicon, resolveBrandTheme } from './utils/theme';
 
 export { applyBrandTheme };
 
@@ -125,7 +125,9 @@ export default function App() {
 
   useEffect(() => {
     if (!configLoaded) return;
-    applyBrandTheme(resolveBrandTheme(config));
+    const themeColors = resolveBrandTheme(config);
+    applyBrandTheme(themeColors);
+    applyDynamicFavicon(config, themeColors);
   }, [config, configLoaded]);
   const activeProyectoIdRef = useRef<number>(activeProyectoId);
   activeProyectoIdRef.current = activeProyectoId;
@@ -197,7 +199,9 @@ export default function App() {
     if (!cached) return false;
     const normLotes = normalizeLotesList(cached.proyecto.lotes);
     const normGeo = normalizeGeoJsonCollection(cached.proyecto.geojson);
-    applyBrandTheme(resolveBrandTheme(cached.proyecto.config));
+    const cachedTheme = resolveBrandTheme(cached.proyecto.config);
+    applyBrandTheme(cachedTheme);
+    applyDynamicFavicon(cached.proyecto.config, cachedTheme);
     setConfig(cached.proyecto.config);
     setConfigLoaded(true);
     setLotes(normLotes);
@@ -232,7 +236,9 @@ export default function App() {
     } catch {
       // Usar respaldo embebido
     }
-    applyBrandTheme(resolveBrandTheme(FALLBACK_CONFIG));
+    const fallbackTheme = resolveBrandTheme(FALLBACK_CONFIG);
+    applyBrandTheme(fallbackTheme);
+    applyDynamicFavicon(FALLBACK_CONFIG, fallbackTheme);
     setConfig(FALLBACK_CONFIG);
     setConfigLoaded(true);
     const normFallbackLotes = normalizeLotesList(FALLBACK_LOTES);
@@ -341,7 +347,9 @@ export default function App() {
         }
 
         const nextCfgWithId = { ...nextConfig, id: resolvedId };
-        applyBrandTheme(resolveBrandTheme(nextCfgWithId));
+        const loadedTheme = resolveBrandTheme(nextCfgWithId);
+        applyBrandTheme(loadedTheme);
+        applyDynamicFavicon(nextCfgWithId, loadedTheme);
         setConfig(nextCfgWithId);
         setConfigLoaded(true);
         if (Array.isArray(data.proyectos)) {
@@ -755,7 +763,9 @@ export default function App() {
 
   const syncProyectoConfigInState = (savedCfg: ProjectConfig) => {
     setConfig(savedCfg);
-    applyBrandTheme(resolveBrandTheme(savedCfg));
+    const savedTheme = resolveBrandTheme(savedCfg);
+    applyBrandTheme(savedTheme);
+    applyDynamicFavicon(savedCfg, savedTheme);
     setAvailableProyectos((prev) =>
       prev.map((p) =>
         p.id === (savedCfg.id ?? activeProyectoId)
