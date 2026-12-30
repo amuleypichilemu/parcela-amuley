@@ -231,10 +231,11 @@ export async function onRequestPost(context) {
 
   let proyectoRow = null;
   if (rawTarget) {
+    const rawTargetNum = /^\d+$/.test(rawTarget) ? Number(rawTarget) : -1;
     proyectoRow = await env.DB.prepare(
-      `SELECT * FROM proyectos WHERE id = ? OR LOWER(slug) = LOWER(?) LIMIT 1`
+      `SELECT * FROM proyectos WHERE (id = ? OR id = ?) OR LOWER(slug) = LOWER(?) LIMIT 1`
     )
-      .bind(rawTarget, rawTarget)
+      .bind(rawTargetNum, rawTarget, rawTarget)
       .first();
   }
   if (!proyectoRow && (!rawTarget || rawTarget === '1' || rawTarget.toLowerCase() === 'amuley')) {
@@ -345,15 +346,15 @@ export async function onRequestPost(context) {
 
     const heroVideoUrl = `/api/proyecto?media=${encodeURIComponent(r2Key)}`;
     await env.DB.prepare(
-      `UPDATE proyectos SET hero_video_url = ?, updated_at = ? WHERE id = ?`
+      `UPDATE proyectos SET hero_video_url = ?, updated_at = ? WHERE (id = ? OR id = ?)`
     )
-      .bind(heroVideoUrl, now, proyectoId)
+      .bind(heroVideoUrl, now, proyectoId, String(proyectoId))
       .run();
 
     const updatedRow = await env.DB.prepare(
-      `SELECT * FROM proyectos WHERE id = ? LIMIT 1`
+      `SELECT * FROM proyectos WHERE (id = ? OR id = ?) LIMIT 1`
     )
-      .bind(proyectoId)
+      .bind(proyectoId, String(proyectoId))
       .first();
 
     return jsonResponse({
@@ -909,9 +910,9 @@ export async function onRequestPost(context) {
           return jsonResponse({ error: 'Dominio personalizado inválido.' }, 400);
         }
         const dupDom = await env.DB.prepare(
-          `SELECT id FROM proyectos WHERE LOWER(TRIM(dominio_personalizado)) = LOWER(?) AND id != ? LIMIT 1`
+          `SELECT id FROM proyectos WHERE LOWER(TRIM(dominio_personalizado)) = LOWER(?) AND id != ? AND id != ? LIMIT 1`
         )
-          .bind(cleanDom, proyectoId)
+          .bind(cleanDom, proyectoId, String(proyectoId))
           .first();
         if (dupDom) {
           return jsonResponse(
@@ -1168,7 +1169,7 @@ export async function onRequestPost(context) {
              pozo_costo_metro_clp = ?, cierre_costo_metro_clp = ?,
              puntos_interes_json = ?, compra_tranquilidad_json = ?,
              contenido_web_json = ?, videos_promocionales_json = ?, ${optionalSql}updated_at = ?
-         WHERE id = ?`
+         WHERE (id = ? OR id = ?)`
       )
         .bind(
           brandName,
@@ -1202,7 +1203,8 @@ export async function onRequestPost(context) {
           videosPromocionalesJson,
           ...optionalBinds,
           now,
-          proyectoId
+          proyectoId,
+          String(proyectoId)
         )
         .run();
     };
@@ -1234,8 +1236,8 @@ export async function onRequestPost(context) {
       }
     }
 
-    const updatedRow = await env.DB.prepare(`SELECT * FROM proyectos WHERE id = ? LIMIT 1`)
-      .bind(proyectoId)
+    const updatedRow = await env.DB.prepare(`SELECT * FROM proyectos WHERE (id = ? OR id = ?) LIMIT 1`)
+      .bind(proyectoId, String(proyectoId))
       .first();
 
     if (!updatedRow) {
@@ -1280,17 +1282,17 @@ export async function onRequestPost(context) {
     const logoUrl = `/api/proyecto?media=${encodeURIComponent(key)}&v=${Date.now()}`;
     try {
       await env.DB.prepare(
-        `UPDATE proyectos SET logo_url = ?, logo_data_url = '', updated_at = ? WHERE id = ?`
+        `UPDATE proyectos SET logo_url = ?, logo_data_url = '', updated_at = ? WHERE (id = ? OR id = ?)`
       )
-        .bind(logoUrl, now, proyectoId)
+        .bind(logoUrl, now, proyectoId, String(proyectoId))
         .run();
     } catch (updateErr) {
       const msg = String(updateErr?.message || updateErr || '').toLowerCase();
       if (msg.includes('logo_data_url')) {
         await env.DB.prepare(
-          `UPDATE proyectos SET logo_url = ?, updated_at = ? WHERE id = ?`
+          `UPDATE proyectos SET logo_url = ?, updated_at = ? WHERE (id = ? OR id = ?)`
         )
-          .bind(logoUrl, now, proyectoId)
+          .bind(logoUrl, now, proyectoId, String(proyectoId))
           .run();
       } else {
         throw updateErr;
@@ -1298,9 +1300,9 @@ export async function onRequestPost(context) {
     }
 
     const updatedRow = await env.DB.prepare(
-      `SELECT * FROM proyectos WHERE id = ? LIMIT 1`
+      `SELECT * FROM proyectos WHERE (id = ? OR id = ?) LIMIT 1`
     )
-      .bind(proyectoId)
+      .bind(proyectoId, String(proyectoId))
       .first();
 
     return jsonResponse({
@@ -1472,8 +1474,8 @@ export async function onRequestPost(context) {
           `UPDATE proyectos
            SET geojson_key = ?, geojson_parcelas_url = ?, geojson_parcelas_json = ?,
                centro_lat = ?, centro_lng = ?, updated_at = ?
-           WHERE id = ?`
-        ).bind(geojsonKey, geojsonUrl, serializedGeoJson, centroLat, centroLng, now, proyectoId),
+           WHERE (id = ? OR id = ?)`
+        ).bind(geojsonKey, geojsonUrl, serializedGeoJson, centroLat, centroLng, now, proyectoId, String(proyectoId)),
       ];
 
       for (const item of lotMetaList) {
