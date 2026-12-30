@@ -227,8 +227,15 @@ export function ComparadorLotesModal({
                       Precio en UF
                     </td>
                     {computedLotes.map(({ lote, uf }) => (
-                      <td key={lote.numero_lote} className="py-2.5 px-4 font-mono-nums font-bold text-sm text-[#2D6A4F]">
-                        {formatUF(uf)}
+                      <td
+                        key={lote.numero_lote}
+                        className={`py-2.5 px-4 text-sm ${
+                          lote.estado === 'Vendido'
+                            ? 'font-semibold text-zinc-500'
+                            : 'font-mono-nums font-bold text-[#2D6A4F]'
+                        }`}
+                      >
+                        {lote.estado === 'Vendido' ? 'Vendido' : formatUF(uf)}
                       </td>
                     ))}
                   </tr>
@@ -238,8 +245,15 @@ export function ComparadorLotesModal({
                       Precio en CLP
                     </td>
                     {computedLotes.map(({ lote, clp }) => (
-                      <td key={lote.numero_lote} className="py-2.5 px-4 font-mono-nums font-semibold text-zinc-900">
-                        {formatCLP(clp)}
+                      <td
+                        key={lote.numero_lote}
+                        className={`py-2.5 px-4 ${
+                          lote.estado === 'Vendido'
+                            ? 'font-semibold text-zinc-500'
+                            : 'font-mono-nums font-semibold text-zinc-900'
+                        }`}
+                      >
+                        {lote.estado === 'Vendido' ? 'Vendido' : formatCLP(clp)}
                       </td>
                     ))}
                   </tr>
@@ -249,8 +263,15 @@ export function ComparadorLotesModal({
                       Precio en USD
                     </td>
                     {computedLotes.map(({ lote, usd }) => (
-                      <td key={lote.numero_lote} className="py-2.5 px-4 font-mono-nums text-zinc-700">
-                        {formatUSD(usd)}
+                      <td
+                        key={lote.numero_lote}
+                        className={`py-2.5 px-4 ${
+                          lote.estado === 'Vendido'
+                            ? 'font-semibold text-zinc-500'
+                            : 'font-mono-nums text-zinc-700'
+                        }`}
+                      >
+                        {lote.estado === 'Vendido' ? 'Vendido' : formatUSD(usd)}
                       </td>
                     ))}
                   </tr>
@@ -260,12 +281,20 @@ export function ComparadorLotesModal({
                       Valor unitario (UF/m²)
                     </td>
                     {computedLotes.map(({ lote, ufPorM2 }) => (
-                      <td key={lote.numero_lote} className="py-2.5 px-4 font-mono-nums text-zinc-800">
-                        {ufPorM2.toLocaleString('es-CL', {
-                          minimumFractionDigits: 4,
-                          maximumFractionDigits: 4,
-                        })}{' '}
-                        UF/m²
+                      <td
+                        key={lote.numero_lote}
+                        className={`py-2.5 px-4 ${
+                          lote.estado === 'Vendido'
+                            ? 'font-semibold text-zinc-500'
+                            : 'font-mono-nums text-zinc-800'
+                        }`}
+                      >
+                        {lote.estado === 'Vendido'
+                          ? 'Vendido'
+                          : `${ufPorM2.toLocaleString('es-CL', {
+                              minimumFractionDigits: 4,
+                              maximumFractionDigits: 4,
+                            })} UF/m²`}
                       </td>
                     ))}
                   </tr>

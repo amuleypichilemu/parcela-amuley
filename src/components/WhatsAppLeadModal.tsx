@@ -29,7 +29,9 @@ export function WhatsAppLeadModal({
     setError(null);
     setSentUrl(null);
     setMensaje(
-      `Hola! Estoy viendo el plano de ${config.brand_name} y me interesa consultar por la Parcela #${lote.numero_lote} (${formatCLP(lote.precio_clp)}).`
+      lote.estado === 'Vendido'
+        ? `Hola! Estoy viendo el plano de ${config.brand_name} y veo que la Parcela #${lote.numero_lote} figura como Vendida. ¿Tienen opciones similares disponibles?`
+        : `Hola! Estoy viendo el plano de ${config.brand_name} y me interesa consultar por la Parcela #${lote.numero_lote} (${formatCLP(lote.precio_clp)}).`
     );
   }, [open, lote, config.brand_name]);
 
@@ -106,7 +108,8 @@ export function WhatsAppLeadModal({
         <div className="px-5 py-4 bg-[#2D6A4F] text-white flex items-center justify-between gap-4">
           <div>
             <p className="text-xs text-white/80">
-              Parcela #{lote.numero_lote} · {formatCLP(lote.precio_clp)}
+              Parcela #{lote.numero_lote} ·{' '}
+              {lote.estado === 'Vendido' ? 'Vendido' : formatCLP(lote.precio_clp)}
             </p>
             <h3 id="wa-modal-title" className="font-display text-base font-bold">
               Consultar / Reservar por WhatsApp

@@ -20,6 +20,7 @@ import {
   Unlock,
   Upload,
   UserPlus,
+  Video,
   X,
 } from 'lucide-react';
 import { AmuleyLogo } from './AmuleyLogo';
@@ -698,6 +699,12 @@ export function EquipoAdminView({
   const [webHeroImgUrl, setWebHeroImgUrl] = useState(
     config.hero_image_url || '/src/assets/images/hero_pichilemu_coast_1797440650210.jpg'
   );
+  const [webHeroVideoUrl, setWebHeroVideoUrl] = useState(config.hero_video_url || '');
+  const [uploadingHeroVideo, setUploadingHeroVideo] = useState(false);
+  const [removingHeroVideo, setRemovingHeroVideo] = useState(false);
+  const [heroVideoMsg, setHeroVideoMsg] = useState<string | null>(null);
+  const [heroVideoErr, setHeroVideoErr] = useState<string | null>(null);
+  const heroVideoInputRef = useRef<HTMLInputElement | null>(null);
   const [webMarqueeText, setWebMarqueeText] = useState(
     config.marquee_text || buildDefaultMarquee(config)
   );
@@ -763,6 +770,7 @@ export function EquipoAdminView({
         brand_subtitle: webHeroSubtitle,
         marquee_text: webMarqueeText,
         hero_image_url: webHeroImgUrl,
+        hero_video_url: webHeroVideoUrl,
         conectividad_image_url: webConectImgUrl,
         whatsapp_number: webWhatsappNum,
         contact_email: webContactoEmail,
@@ -802,6 +810,78 @@ export function EquipoAdminView({
     }
   };
 
+  const handleHeroVideoFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setHeroVideoErr(null);
+    setHeroVideoMsg(null);
+
+    const isMp4Type = !file.type || file.type === 'video/mp4' || file.type === 'application/octet-stream';
+    const isMp4Ext = file.name.toLowerCase().endsWith('.mp4');
+    if (!isMp4Type || !isMp4Ext) {
+      setHeroVideoErr('Formato no soportado. Selecciona un archivo de video .mp4 (H.264).');
+      e.target.value = '';
+      return;
+    }
+    const maxBytes = 15 * 1024 * 1024;
+    if (file.size > maxBytes) {
+      setHeroVideoErr('El archivo supera el límite máximo permitido de 15 MB.');
+      e.target.value = '';
+      return;
+    }
+
+    setUploadingHeroVideo(true);
+    try {
+      const formData = new FormData();
+      formData.append('tipo', 'hero_upload_video');
+      formData.append('proyecto_id', String(config.id ?? 1));
+      formData.append('file', file);
+
+      const res = await fetch('/api/admin/actualizar', {
+        method: 'POST',
+        headers: authToken ? { Authorization: `Bearer ${authToken}` } : undefined,
+        body: formData,
+      });
+      const data = (await res.json()) as {
+        error?: string;
+        hero_video_url?: string;
+        config?: ProjectConfig;
+      };
+      if (!res.ok) {
+        throw new Error(data.error || 'No se pudo subir el video de portada a R2.');
+      }
+
+      const nextVideoUrl = data.hero_video_url || '';
+      setWebHeroVideoUrl(nextVideoUrl);
+      if (data.config && onConfigUpdated) {
+        onConfigUpdated(data.config);
+      } else {
+        await onSaveConfig({ hero_video_url: nextVideoUrl });
+      }
+      setHeroVideoMsg('✓ Video de portada subido a R2 y activado en la portada pública.');
+    } catch (err) {
+      setHeroVideoErr(err instanceof Error ? err.message : 'Error al subir el video.');
+    } finally {
+      setUploadingHeroVideo(false);
+      e.target.value = '';
+    }
+  };
+
+  const handleRemoveHeroVideo = async () => {
+    setHeroVideoErr(null);
+    setHeroVideoMsg(null);
+    setRemovingHeroVideo(true);
+    try {
+      await onSaveConfig({ hero_video_url: '' });
+      setWebHeroVideoUrl('');
+      setHeroVideoMsg('✓ Video quitado. La portada vuelve a mostrar la imagen estática.');
+    } catch (err) {
+      setHeroVideoErr(err instanceof Error ? err.message : 'Error al quitar el video.');
+    } finally {
+      setRemovingHeroVideo(false);
+    }
+  };
+
   useEffect(() => {
     setBrandName(config.brand_name);
     setBrandSubtitle(config.brand_subtitle);
@@ -834,6 +914,7 @@ export function EquipoAdminView({
     setWebHeroDesc(config.contenido_web?.hero?.description || '');
     setWebHeroHitos(buildDefaultHeroHitos(config));
     setWebHeroImgUrl(config.hero_image_url || '/src/assets/images/hero_pichilemu_coast_1797440650210.jpg');
+    setWebHeroVideoUrl(config.hero_video_url || '');
     setWebMarqueeText(config.marquee_text || buildDefaultMarquee(config));
     setWebConectTag(
       config.contenido_web?.conectividad?.tag || `Conectividad y entorno · ${buildDefaultLocationBadge(config)}`
@@ -1988,6 +2069,93 @@ export function EquipoAdminView({
                   <div className="relative aspect-video max-w-md rounded-xl overflow-hidden border border-zinc-200 bg-zinc-900">
                     <img src={webHeroImgUrl} alt="Hero" referrerPolicy="no-referrer" className="w-full h-full object-cover" />
                   </div>
+                </div>
+
+                {/* Video de Portada Inicial (MP4 H.264 -> Cloudflare R2) */}
+                <div className="space-y-2.5 pt-4 border-t border-zinc-200">
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <div className="space-y-0.5">
+                      <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-zinc-800">
+                        <Video className="w-3.5 h-3.5 text-zinc-600" aria-hidden="true" />
+                        <span>Video de Portada Inicial (MP4 H.264)</span>
+                      </span>
+                      <p className="text-[11px] text-zinc-500">
+                        Opcional · Máximo 15 MB. Se almacena en Cloudflare R2 (MEDIA_BUCKET) y se reproduce en bucle silenciado usando la foto de arriba como carátula.
+                      </p>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <input
+                        ref={heroVideoInputRef}
+                        type="file"
+                        accept="video/mp4,.mp4"
+                        onChange={handleHeroVideoFileChange}
+                        className="hidden"
+                        aria-label="Seleccionar video de portada MP4 H.264"
+                      />
+                      <button
+                        type="button"
+                        disabled={uploadingHeroVideo || removingHeroVideo}
+                        onClick={() => heroVideoInputRef.current?.click()}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white bg-zinc-900 hover:bg-zinc-800 disabled:opacity-60 rounded-lg transition-colors cursor-pointer"
+                      >
+                        <Upload className="w-3.5 h-3.5" aria-hidden="true" />
+                        <span>
+                          {uploadingHeroVideo
+                            ? 'Subiendo a R2...'
+                            : webHeroVideoUrl
+                            ? 'Reemplazar Video MP4'
+                            : 'Subir Video MP4'}
+                        </span>
+                      </button>
+                      {webHeroVideoUrl && (
+                        <button
+                          type="button"
+                          disabled={uploadingHeroVideo || removingHeroVideo}
+                          onClick={handleRemoveHeroVideo}
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-red-700 bg-red-50 hover:bg-red-100 border border-red-200 disabled:opacity-60 rounded-lg transition-colors cursor-pointer"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                          <span>{removingHeroVideo ? 'Quitando...' : 'Quitar video'}</span>
+                        </button>
+                      )}
+                    </div>
+                  </div>
+
+                  {heroVideoErr && (
+                    <p className="text-xs font-medium text-red-700 bg-red-50 border border-red-200 rounded-lg px-3 py-2">
+                      {heroVideoErr}
+                    </p>
+                  )}
+                  {heroVideoMsg && (
+                    <p className="text-xs font-medium text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-lg px-3 py-2">
+                      {heroVideoMsg}
+                    </p>
+                  )}
+
+                  {webHeroVideoUrl ? (
+                    <div className="space-y-1.5">
+                      <div className="relative aspect-video max-w-md rounded-xl overflow-hidden border border-zinc-200 bg-black">
+                        <video
+                          key={webHeroVideoUrl}
+                          src={webHeroVideoUrl}
+                          poster={webHeroImgUrl}
+                          controls
+                          muted
+                          loop
+                          playsInline
+                          preload="metadata"
+                          className="w-full h-full object-cover"
+                        />
+                      </div>
+                      <p className="text-[11px] text-zinc-500">
+                        Vista previa activa. Si lo quitas, la portada volverá inmediatamente a la imagen estática.
+                      </p>
+                    </div>
+                  ) : (
+                    <p className="text-[11px] text-zinc-500 bg-zinc-50 border border-dashed border-zinc-300 rounded-lg px-3 py-2.5 max-w-md">
+                      Sin video configurado. La portada pública muestra actualmente la fotografía estática.
+                    </p>
+                  )}
                 </div>
 
                 {/* Hitos / Indicadores de Portada */}

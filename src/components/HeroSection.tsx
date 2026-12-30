@@ -23,19 +23,31 @@ export function HeroSection({
   onOpenWhatsApp,
 }: HeroSectionProps) {
   const [imgError, setImgError] = useState(false);
+  const [videoError, setVideoError] = useState(false);
+  const [prevVideoUrl, setPrevVideoUrl] = useState(config.hero_video_url || '');
 
   const heroImageUrl =
     (config.hero_image_url && config.hero_image_url.trim()) || DEFAULT_HERO_IMAGE;
+  const heroVideoUrl = (config.hero_video_url && config.hero_video_url.trim()) || '';
+
+  if (heroVideoUrl !== prevVideoUrl) {
+    setPrevVideoUrl(heroVideoUrl);
+    setVideoError(false);
+  }
+
+  const hasActiveVideo = Boolean(heroVideoUrl) && !videoError;
 
   const availableWithPrice = lotes.filter(
     (l) => l.estado === 'Disponible' && Number(l.precio_uf) > 0
   );
-  const poolForMin =
-    availableWithPrice.length > 0
-      ? availableWithPrice
-      : lotes.filter((l) => Number(l.precio_uf) > 0);
-  const minUf =
-    poolForMin.length > 0 ? Math.min(...poolForMin.map((l) => Number(l.precio_uf))) : 645;
+  const nonSoldWithPrice = lotes.filter(
+    (l) => l.estado !== 'Vendido' && Number(l.precio_uf) > 0
+  );
+  const poolForMin = availableWithPrice.length > 0 ? availableWithPrice : nonSoldWithPrice;
+  const hasPublicPrice = poolForMin.length > 0;
+  const minUf = hasPublicPrice
+    ? Math.min(...poolForMin.map((l) => Number(l.precio_uf)))
+    : 0;
   const activeUf = ufRate > 0 ? ufRate : 38500;
   const minClp = Math.round(minUf * activeUf);
 
@@ -57,9 +69,11 @@ export function HeroSection({
 
   const defaultHitos = [
     {
-      label: 'Desde',
-      value: formatUF(minUf),
-      detail: `≈ ${formatCLP(minClp)} · ${availableWithPrice.length > 0 ? 'Disponible' : 'Referencial'}`,
+      label: hasPublicPrice ? 'Desde' : 'Estado',
+      value: hasPublicPrice ? formatUF(minUf) : 'Vendido',
+      detail: hasPublicPrice
+        ? `≈ ${formatCLP(minClp)} · ${availableWithPrice.length > 0 ? 'Disponible' : 'Reservado'}`
+        : 'Próximas etapas',
     },
     {
       label: 'Superficie',
@@ -85,7 +99,25 @@ export function HeroSection({
       aria-label={`Portada de ${config.brand_name}`}
       className="relative min-h-[600px] lg:min-h-[calc(100vh-96px)] flex flex-col justify-between overflow-hidden bg-[#14281D] text-white border-b border-zinc-200"
     >
-      {!imgError ? (
+      {hasActiveVideo ? (
+        <video
+          key={heroVideoUrl}
+          src={heroVideoUrl}
+          poster={!imgError ? heroImageUrl : undefined}
+          autoPlay
+          muted
+          loop
+          playsInline
+          preload="auto"
+          onError={() => setVideoError(true)}
+          aria-hidden="true"
+          className="absolute inset-0 w-full h-full object-cover object-center pointer-events-none"
+          style={{
+            filter: 'blur(1.2px) brightness(1.18) contrast(1.06) saturate(1.1)',
+            transform: 'scale(1.03)',
+          }}
+        />
+      ) : !imgError ? (
         <img
           src={heroImageUrl}
           alt={`Vista aérea y entorno de ${config.brand_name}${config.comuna ? `, ${config.comuna}` : ''}`}
@@ -106,12 +138,30 @@ export function HeroSection({
         </div>
       )}
 
+      {/* Micro-malla sutil anti-pixelado sobre el video de portada */}
+      {hasActiveVideo && (
+        <div
+          aria-hidden="true"
+          className="absolute inset-0 pointer-events-none"
+          style={{
+            backgroundImage:
+              'radial-gradient(rgba(255, 255, 255, 0.08) 0.75px, rgba(0, 0, 0, 0.06) 0.75px)',
+            backgroundSize: '3px 3px',
+          }}
+        />
+      )}
+
+      {/* Degradado suave: conserva luminosidad del paisaje con textos blancos legibles */}
       <div
-        className="absolute inset-0 bg-gradient-to-b from-black/60 via-black/45 to-black/85"
+        className={`absolute inset-0 pointer-events-none ${
+          hasActiveVideo
+            ? 'bg-gradient-to-b from-black/38 via-black/18 to-black/62'
+            : 'bg-gradient-to-b from-black/60 via-black/45 to-black/85'
+        }`}
         aria-hidden="true"
       />
 
-      {isAiGeneratedMediaUrl(heroImageUrl) && (
+      {!hasActiveVideo && isAiGeneratedMediaUrl(heroImageUrl) && (
         <span className="absolute top-3 right-4 z-20 px-2.5 py-1 rounded-md bg-black/55 backdrop-blur-xs border border-white/15 text-[11px] font-medium text-white/90">
           Visualización referencial del entorno (IA)
         </span>
@@ -120,7 +170,7 @@ export function HeroSection({
       <div className="relative z-10 flex-1 flex items-center">
         <div className="max-w-5xl mx-auto px-6 py-16 sm:py-20 w-full text-center flex flex-col items-center gap-6">
           <p
-            className="text-xs sm:text-sm font-semibold tracking-wide px-3 py-1 rounded-full border border-white/20 bg-black/25 backdrop-blur-xs"
+            className="text-xs sm:text-sm font-semibold tracking-wide px-3 py-1 rounded-full border border-white/25 bg-black/30 backdrop-blur-xs drop-shadow-sm"
             style={{ color: 'var(--brand-accent, #FBBF24)' }}
           >
             {dynamicLocationBadge}
@@ -136,12 +186,12 @@ export function HeroSection({
               slug={config.slug}
               brandColor={config.brand_color}
             />
-            <h1 className="font-display font-bold tracking-tight text-white text-balance text-[clamp(2.25rem,4.5vw,3.85rem)] leading-[1.08] max-w-3xl">
+            <h1 className="font-display font-bold tracking-tight text-white text-balance text-[clamp(2.25rem,4.5vw,3.85rem)] leading-[1.08] max-w-3xl [text-shadow:0_2px_18px_rgba(0,0,0,0.45)]">
               {config.contenido_web?.hero?.title || config.brand_name}
             </h1>
           </div>
 
-          <p className="max-w-2xl text-base sm:text-lg text-white/90 leading-relaxed">
+          <p className="max-w-2xl text-base sm:text-lg text-white/95 leading-relaxed [text-shadow:0_1px_12px_rgba(0,0,0,0.45)]">
             {config.contenido_web?.hero?.description ||
               `${config.brand_subtitle} · Parcelas desde 5.000 m² con entorno natural privilegiado, acceso estabilizado y factibilidad real para tu proyecto${dynamicRegionText}.`}
           </p>

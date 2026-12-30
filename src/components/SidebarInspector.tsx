@@ -291,24 +291,30 @@ export function SidebarInspector({
           })()}
 
           <div className="space-y-1">
-            <div className="flex flex-wrap items-baseline gap-3">
-              <span
-                className={`font-mono-nums text-2xl font-bold ${
-                  getEstadoColors(selectedLote.estado).textClass
-                }`}
-              >
-                {formatCLP(effectiveClp)}
-              </span>
-              <span className="font-mono-nums text-sm font-semibold text-zinc-700">
-                {formatUF(effectiveUf)}
-              </span>
-            </div>
-            <p className="font-mono-nums text-xs text-zinc-500">
-              ≈ {formatUSD(effectiveUsd)} USD{' '}
-              <span className="text-[11px] text-zinc-400">
-                (T/C ref. ${activeDolar.toLocaleString('es-CL')})
-              </span>
-            </p>
+            {selectedLote.estado === 'Vendido' ? (
+              <p className="font-display text-2xl font-bold text-zinc-500">Vendido</p>
+            ) : (
+              <>
+                <div className="flex flex-wrap items-baseline gap-3">
+                  <span
+                    className={`font-mono-nums text-2xl font-bold ${
+                      getEstadoColors(selectedLote.estado).textClass
+                    }`}
+                  >
+                    {formatCLP(effectiveClp)}
+                  </span>
+                  <span className="font-mono-nums text-sm font-semibold text-zinc-700">
+                    {formatUF(effectiveUf)}
+                  </span>
+                </div>
+                <p className="font-mono-nums text-xs text-zinc-500">
+                  ≈ {formatUSD(effectiveUsd)} USD{' '}
+                  <span className="text-[11px] text-zinc-400">
+                    (T/C ref. ${activeDolar.toLocaleString('es-CL')})
+                  </span>
+                </p>
+              </>
+            )}
           </div>
 
           {/* Desglose de Superficies (Total, Útil y Servidumbre) */}
@@ -551,14 +557,16 @@ export function SidebarInspector({
                     <strong className="font-mono-nums">{formatCLP(cierreEstimatedClp)}</strong>
                   </label>
 
-                  <div className="mt-2 p-3 rounded-lg bg-zinc-100 flex items-center justify-between">
-                    <span className="text-xs font-semibold text-zinc-800">
-                      Total Estimado Proyecto
-                    </span>
-                    <strong className="font-mono-nums text-base font-bold text-[#2D6A4F]">
-                      {formatCLP(totalLlaveEnMano)}
-                    </strong>
-                  </div>
+                  {selectedLote.estado !== 'Vendido' && (
+                    <div className="mt-2 p-3 rounded-lg bg-zinc-100 flex items-center justify-between">
+                      <span className="text-xs font-semibold text-zinc-800">
+                        Total Estimado Proyecto
+                      </span>
+                      <strong className="font-mono-nums text-base font-bold text-[#2D6A4F]">
+                        {formatCLP(totalLlaveEnMano)}
+                      </strong>
+                    </div>
+                  )}
                 </div>
 
                 {/* Herramienta 1: Estimación Satelital de Napa y Simulador de Pozo */}

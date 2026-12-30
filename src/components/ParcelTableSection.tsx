@@ -70,6 +70,9 @@ export function ParcelTableSection({
         if (sortKey === 'numero_lote') {
           cmp = a.numero_lote.localeCompare(b.numero_lote, 'es', { numeric: true });
         } else if (sortKey === 'precio_clp') {
+          const aSold = a.estado === 'Vendido';
+          const bSold = b.estado === 'Vendido';
+          if (aSold !== bSold) return aSold ? 1 : -1;
           const clpA = a.precio_modo_master === 'clp' ? a.precio_clp : Math.round(a.precio_uf * activeUf);
           const clpB = b.precio_modo_master === 'clp' ? b.precio_clp : Math.round(b.precio_uf * activeUf);
           cmp = clpA - clpB;
@@ -268,15 +271,26 @@ export function ParcelTableSection({
                               : ''}
                           </div>
                         </td>
-                        <td className="py-3.5 px-5 text-right font-mono-nums tabular-nums text-stone-600 font-medium whitespace-nowrap">
-                          {formatUF(effectiveUf)}
-                        </td>
-                        <td className="py-3.5 px-5 text-right font-mono-nums tabular-nums font-semibold text-stone-900 whitespace-nowrap">
-                          {formatCLP(effectiveClp)}
-                        </td>
-                        <td className="py-3.5 px-5 text-right font-mono-nums tabular-nums text-xs text-stone-500 whitespace-nowrap">
-                          {formatUSD(effectiveUsd)}
-                        </td>
+                        {lote.estado === 'Vendido' ? (
+                          <td
+                            colSpan={3}
+                            className="py-3.5 px-5 text-center text-xs font-semibold uppercase tracking-wider text-stone-500 whitespace-nowrap"
+                          >
+                            Vendido
+                          </td>
+                        ) : (
+                          <>
+                            <td className="py-3.5 px-5 text-right font-mono-nums tabular-nums text-stone-600 font-medium whitespace-nowrap">
+                              {formatUF(effectiveUf)}
+                            </td>
+                            <td className="py-3.5 px-5 text-right font-mono-nums tabular-nums font-semibold text-stone-900 whitespace-nowrap">
+                              {formatCLP(effectiveClp)}
+                            </td>
+                            <td className="py-3.5 px-5 text-right font-mono-nums tabular-nums text-xs text-stone-500 whitespace-nowrap">
+                              {formatUSD(effectiveUsd)}
+                            </td>
+                          </>
+                        )}
                         <td className="py-3.5 px-5 text-right">
                           <button
                             type="button"

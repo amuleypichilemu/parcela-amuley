@@ -178,6 +178,7 @@ export interface ProjectConfig {
   project_legal: string;
   marquee_text?: string;
   hero_image_url?: string;
+  hero_video_url?: string;
   conectividad_image_url?: string;
   centro_lat?: number;
   centro_lng?: number;
