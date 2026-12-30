@@ -40,7 +40,7 @@ export async function onRequestGet(context) {
   try {
     const url = new URL(request.url);
 
-    // Servir archivos multimedia o GeoJSON almacenados en R2 MEDIA_BUCKET
+    // Servir archivos multimedia o GeoJSON almacenados en R2 MEDIA_BUCKET (con soporte Range/206 para video)
     const mediaKey = url.searchParams.get('media');
     if (mediaKey) {
       if (
@@ -54,27 +54,134 @@ export async function onRequestGet(context) {
       ) {
         return jsonResponse({ error: 'Recurso no disponible.' }, 404);
       }
+
+      const lowerKey = mediaKey.toLowerCase();
+      const isVideoKey = lowerKey.endsWith('.mp4') || lowerKey.endsWith('.webm') || lowerKey.endsWith('.mov');
+      const rangeHeader = request.headers.get('Range');
+
+      if (rangeHeader && isVideoKey) {
+        const match = /^bytes=(\d*)-(\d*)$/i.exec(rangeHeader.trim());
+        if (!match || (match[1] === '' && match[2] === '')) {
+          return new Response('Range Not Satisfiable', {
+            status: 416,
+            headers: { 'Content-Range': 'bytes */*', 'Accept-Ranges': 'bytes' },
+          });
+        }
+
+        const headObj =
+          typeof env.MEDIA_BUCKET.head === 'function'
+            ? await env.MEDIA_BUCKET.head(mediaKey)
+            : await env.MEDIA_BUCKET.get(mediaKey);
+        if (!headObj) {
+          return jsonResponse({ error: 'Objeto no encontrado en R2.' }, 404);
+        }
+
+        const totalSize = Number(headObj.size ?? 0);
+        if (!Number.isFinite(totalSize) || totalSize <= 0) {
+          return new Response('Range Not Satisfiable', {
+            status: 416,
+            headers: { 'Content-Range': 'bytes */*', 'Accept-Ranges': 'bytes' },
+          });
+        }
+
+        let start;
+        let end;
+        if (match[1] === '') {
+          const suffixLength = Number(match[2]);
+          if (!Number.isFinite(suffixLength) || suffixLength <= 0) {
+            return new Response('Range Not Satisfiable', {
+              status: 416,
+              headers: { 'Content-Range': `bytes */${totalSize}`, 'Accept-Ranges': 'bytes' },
+            });
+          }
+          start = Math.max(0, totalSize - suffixLength);
+          end = totalSize - 1;
+        } else {
+          start = Number(match[1]);
+          end = match[2] === '' ? totalSize - 1 : Math.min(Number(match[2]), totalSize - 1);
+        }
+
+        if (
+          !Number.isInteger(start) ||
+          !Number.isInteger(end) ||
+          start < 0 ||
+          start >= totalSize ||
+          end < start
+        ) {
+          return new Response('Range Not Satisfiable', {
+            status: 416,
+            headers: { 'Content-Range': `bytes */${totalSize}`, 'Accept-Ranges': 'bytes' },
+          });
+        }
+
+        const length = end - start + 1;
+        const rangedObj = await env.MEDIA_BUCKET.get(mediaKey, {
+          range: { offset: start, length },
+        });
+        if (!rangedObj) {
+          return jsonResponse({ error: 'Objeto no encontrado en R2.' }, 404);
+        }
+
+        const headers = new Headers();
+        if (typeof rangedObj.writeHttpMetadata === 'function') {
+          rangedObj.writeHttpMetadata(headers);
+        }
+        if (!headers.get('Content-Type')) {
+          headers.set(
+            'Content-Type',
+            lowerKey.endsWith('.webm') ? 'video/webm' : 'video/mp4'
+          );
+        }
+        if (rangedObj.httpEtag) {
+          headers.set('etag', rangedObj.httpEtag);
+        }
+        headers.set('Accept-Ranges', 'bytes');
+        headers.set('Content-Range', `bytes ${start}-${end}/${totalSize}`);
+        headers.set('Content-Length', String(length));
+        headers.set('X-Content-Type-Options', 'nosniff');
+        headers.set('Cache-Control', 'public, max-age=86400');
+
+        return new Response(rangedObj.body, { status: 206, headers });
+      }
+
       const obj = await env.MEDIA_BUCKET.get(mediaKey);
       if (!obj) {
         return jsonResponse({ error: 'Objeto no encontrado en R2.' }, 404);
       }
       const headers = new Headers();
-      obj.writeHttpMetadata(headers);
-      if (mediaKey.toLowerCase().endsWith('.pdf')) {
+      if (typeof obj.writeHttpMetadata === 'function') {
+        obj.writeHttpMetadata(headers);
+      }
+      if (lowerKey.endsWith('.pdf')) {
         if (!headers.get('Content-Type')) {
           headers.set('Content-Type', 'application/pdf');
         }
         headers.set('Content-Disposition', 'inline');
-      } else if (mediaKey.toLowerCase().endsWith('.geojson')) {
+      } else if (lowerKey.endsWith('.geojson')) {
         if (!headers.get('Content-Type')) {
           headers.set('Content-Type', 'application/geo+json; charset=utf-8');
         }
+      } else if (isVideoKey) {
+        if (!headers.get('Content-Type')) {
+          headers.set(
+            'Content-Type',
+            lowerKey.endsWith('.webm') ? 'video/webm' : 'video/mp4'
+          );
+        }
+        headers.set('Accept-Ranges', 'bytes');
+        if (Number.isFinite(Number(obj.size)) && Number(obj.size) > 0) {
+          headers.set('Content-Length', String(Number(obj.size)));
+        }
       }
-      headers.set('etag', obj.httpEtag);
+      if (obj.httpEtag) {
+        headers.set('etag', obj.httpEtag);
+      }
       headers.set('X-Content-Type-Options', 'nosniff');
-      if (mediaKey.toLowerCase().endsWith('/logo')) {
+      if (lowerKey.endsWith('/logo')) {
         headers.set('Cache-Control', 'no-cache, no-store, must-revalidate');
         headers.set('Pragma', 'no-cache');
+      } else if (isVideoKey) {
+        headers.set('Cache-Control', 'public, max-age=86400');
       } else {
         headers.set('Cache-Control', 'public, max-age=300');
       }

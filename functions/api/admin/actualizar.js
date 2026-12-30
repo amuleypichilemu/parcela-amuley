@@ -24,16 +24,59 @@ import {
 } from '../../_utils/postventa.js';
 
 const VALID_ESTADOS = ['Disponible', 'Reservado', 'Vendido'];
+const MAX_HERO_VIDEO_BYTES = 15 * 1024 * 1024; // 15 MB
 
 function isSafeImageUrl(url) {
   if (!url) return true;
-  if (url.startsWith('/')) return true;
+  if (url.startsWith('/') && !url.startsWith('//')) return true;
   try {
     const parsed = new URL(url);
     return parsed.protocol === 'https:' || parsed.protocol === 'http:';
   } catch {
     return false;
   }
+}
+
+function isSafeVideoUrl(url) {
+  if (!url) return true;
+  if (url.startsWith('/') && !url.startsWith('//')) return true;
+  try {
+    const parsed = new URL(url);
+    return parsed.protocol === 'https:' || parsed.protocol === 'http:';
+  } catch {
+    return false;
+  }
+}
+
+function hasValidMp4Signature(bytes) {
+  // Los archivos ISO BMFF (.mp4 H.264/AAC) llevan la caja 'ftyp' en los bytes 4..7
+  if (!(bytes instanceof Uint8Array) || bytes.byteLength < 12) return false;
+  return (
+    bytes[4] === 0x66 && // 'f'
+    bytes[5] === 0x74 && // 't'
+    bytes[6] === 0x79 && // 'y'
+    bytes[7] === 0x70 // 'p'
+  );
+}
+
+function extractHeroVideoR2Key(url, proyectoId) {
+  if (!url || typeof url !== 'string') return null;
+  try {
+    const parsed = new URL(url, 'https://amuley.local');
+    const mediaParam = parsed.searchParams.get('media');
+    if (!mediaParam) return null;
+    const prefix = `proyectos/${proyectoId}/hero_video_`;
+    if (
+      mediaParam.startsWith(prefix) &&
+      !mediaParam.includes('..') &&
+      mediaParam.toLowerCase().endsWith('.mp4')
+    ) {
+      return mediaParam;
+    }
+  } catch {
+    return null;
+  }
+  return null;
 }
 
 function round2(value) {
@@ -138,11 +181,35 @@ export async function onRequestPost(context) {
     return jsonResponse({ error: 'Binding DB de Cloudflare D1 no configurado.' }, 503);
   }
 
-  let body;
-  try {
-    body = await request.json();
-  } catch {
-    return jsonResponse({ error: 'Cuerpo JSON inválido.' }, 400);
+  const rawContentType = String(request.headers.get('content-type') || '').toLowerCase();
+  const isMultipart = rawContentType.includes('multipart/form-data');
+
+  let body = {};
+  let multipartFile = null;
+  if (isMultipart) {
+    try {
+      const formData = await request.formData();
+      const tipoField = formData.get('tipo');
+      const pidField = formData.get('proyecto_id');
+      const slugField = formData.get('proyecto');
+      const fileField = formData.get('file') || formData.get('video');
+      body = {
+        tipo: typeof tipoField === 'string' ? tipoField : 'hero_upload_video',
+        ...(typeof pidField === 'string' ? { proyecto_id: pidField } : {}),
+        ...(typeof slugField === 'string' ? { proyecto: slugField } : {}),
+      };
+      if (fileField && typeof fileField === 'object' && typeof fileField.arrayBuffer === 'function') {
+        multipartFile = fileField;
+      }
+    } catch {
+      return jsonResponse({ error: 'Formulario multipart inválido.' }, 400);
+    }
+  } else {
+    try {
+      body = await request.json();
+    } catch {
+      return jsonResponse({ error: 'Cuerpo JSON inválido.' }, 400);
+    }
   }
 
   await ensureMultiProyectoSchema(env.DB);
@@ -187,6 +254,117 @@ export async function onRequestPost(context) {
   const proyectoId = normalizeProyectoId(proyectoRow.id, 1);
   const tipo = String(body?.tipo || 'lote');
   const now = new Date().toISOString();
+
+  if (tipo === 'hero_upload_video') {
+    if (!env.MEDIA_BUCKET) {
+      return jsonResponse({ error: 'Binding MEDIA_BUCKET R2 no configurado.' }, 503);
+    }
+
+    let videoBytes = null;
+    if (multipartFile) {
+      const fileType = String(multipartFile.type || '').trim().toLowerCase();
+      const fileName = String(multipartFile.name || '').trim().toLowerCase();
+      if (fileType && fileType !== 'video/mp4' && fileType !== 'application/octet-stream') {
+        return jsonResponse(
+          { error: 'Formato de video no soportado. Sube un archivo .mp4 (H.264).' },
+          400
+        );
+      }
+      if (fileName && !fileName.endsWith('.mp4')) {
+        return jsonResponse(
+          { error: 'El video de portada debe tener extensión .mp4 (H.264).' },
+          400
+        );
+      }
+      if (Number(multipartFile.size || 0) > MAX_HERO_VIDEO_BYTES) {
+        return jsonResponse(
+          { error: 'El video supera el tamaño máximo permitido de 15 MB.' },
+          413
+        );
+      }
+      videoBytes = new Uint8Array(await multipartFile.arrayBuffer());
+    } else {
+      const base64Data = String(body?.base64Data || '').trim();
+      const fileType = String(body?.contentType || 'video/mp4').trim().toLowerCase();
+      if (fileType !== 'video/mp4') {
+        return jsonResponse(
+          { error: 'Formato de video no soportado. Sube un archivo .mp4 (H.264).' },
+          400
+        );
+      }
+      if (!base64Data) {
+        return jsonResponse({ error: 'Debes seleccionar un archivo .mp4 válido.' }, 400);
+      }
+      if (base64Data.length > Math.ceil((MAX_HERO_VIDEO_BYTES * 4) / 3) + 16) {
+        return jsonResponse(
+          { error: 'El video supera el tamaño máximo permitido de 15 MB.' },
+          413
+        );
+      }
+      let binary;
+      try {
+        binary = atob(base64Data);
+      } catch {
+        return jsonResponse({ error: 'Datos de video inválidos.' }, 400);
+      }
+      videoBytes = new Uint8Array(binary.length);
+      for (let i = 0; i < binary.length; i++) {
+        videoBytes[i] = binary.charCodeAt(i);
+      }
+    }
+
+    if (!videoBytes || videoBytes.byteLength === 0) {
+      return jsonResponse({ error: 'El archivo de video está vacío.' }, 400);
+    }
+    if (videoBytes.byteLength > MAX_HERO_VIDEO_BYTES) {
+      return jsonResponse(
+        { error: 'El video supera el tamaño máximo permitido de 15 MB.' },
+        413
+      );
+    }
+    if (!hasValidMp4Signature(videoBytes)) {
+      return jsonResponse(
+        { error: 'El archivo no parece ser un video MP4 válido (se requiere MP4 H.264).' },
+        400
+      );
+    }
+
+    const r2Key = `proyectos/${proyectoId}/hero_video_${Date.now()}.mp4`;
+    await env.MEDIA_BUCKET.put(r2Key, videoBytes, {
+      httpMetadata: { contentType: 'video/mp4' },
+    });
+
+    const previousVideoKey = extractHeroVideoR2Key(proyectoRow.hero_video_url, proyectoId);
+    if (previousVideoKey && previousVideoKey !== r2Key) {
+      try {
+        await env.MEDIA_BUCKET.delete(previousVideoKey);
+      } catch {
+        // Ignorar error de limpieza no crítico
+      }
+    }
+
+    const heroVideoUrl = `/api/proyecto?media=${encodeURIComponent(r2Key)}`;
+    await env.DB.prepare(
+      `UPDATE proyectos SET hero_video_url = ?, updated_at = ? WHERE CAST(id AS TEXT) = CAST(? AS TEXT)`
+    )
+      .bind(heroVideoUrl, now, proyectoId)
+      .run();
+
+    const updatedRow = await env.DB.prepare(
+      `SELECT * FROM proyectos WHERE CAST(id AS TEXT) = CAST(? AS TEXT) LIMIT 1`
+    )
+      .bind(proyectoId)
+      .first();
+
+    return jsonResponse({
+      ok: true,
+      proyecto_id: proyectoId,
+      r2_key: r2Key,
+      hero_video_url: heroVideoUrl,
+      size: videoBytes.byteLength,
+      config: formatProyectoConfigFromRow(updatedRow || { ...proyectoRow, hero_video_url: heroVideoUrl }),
+    });
+  }
 
   if (tipo === 'lote') {
     const numeroLote = String(body?.numero_lote || '').trim();
@@ -661,6 +839,13 @@ export async function onRequestPost(context) {
     if (!isSafeImageUrl(rawHeroImage)) {
       return jsonResponse({ error: 'URL de fotografía de portada inválida.' }, 400);
     }
+    const rawHeroVideo =
+      typeof body?.hero_video_url === 'string'
+        ? body.hero_video_url.trim().slice(0, 400)
+        : String(current.hero_video_url || '').trim();
+    if (!isSafeVideoUrl(rawHeroVideo)) {
+      return jsonResponse({ error: 'URL de video de portada inválida.' }, 400);
+    }
     const rawConectividadImage =
       typeof body?.conectividad_image_url === 'string'
         ? body.conectividad_image_url.trim().slice(0, 400) || DEFAULT_CONECTIVIDAD_IMAGE
@@ -912,12 +1097,16 @@ export async function onRequestPost(context) {
         ? nextConfigJson.tema.brand_primary
         : brandColor;
 
+    const previousHeroVideoUrl = String(current.hero_video_url || '').trim();
+    const shouldCleanupOldHeroVideo =
+      previousHeroVideoUrl && previousHeroVideoUrl !== rawHeroVideo;
+
     try {
       await env.DB.prepare(
         `UPDATE proyectos
          SET brand_name = ?, brand_subtitle = ?, brand_color = ?, logo_url = ?, whatsapp_number = ?,
              contact_email = ?, activo = ?,
-             project_desc = ?, project_legal = ?, marquee_text = ?, hero_image_url = ?,
+             project_desc = ?, project_legal = ?, marquee_text = ?, hero_image_url = ?, hero_video_url = ?,
              conectividad_image_url = ?, dominio_personalizado = ?, comuna = ?, region = ?, sector = ?,
              cost_escritura = ?, cost_agua = ?, cost_fosa = ?, cost_cerco = ?,
              pozo_profundidad_base_m = ?, pozo_factor_gradiente = ?,
@@ -938,6 +1127,7 @@ export async function onRequestPost(context) {
           projectLegal,
           marqueeText,
           rawHeroImage,
+          rawHeroVideo,
           rawConectividadImage,
           dominioPersonalizado ? dominioPersonalizado : null,
           comuna,
@@ -967,7 +1157,7 @@ export async function onRequestPost(context) {
           `UPDATE proyectos
            SET brand_name = ?, brand_subtitle = ?, brand_color = ?, logo_url = ?, whatsapp_number = ?,
                contact_email = ?, activo = ?,
-               project_desc = ?, project_legal = ?, marquee_text = ?, hero_image_url = ?,
+               project_desc = ?, project_legal = ?, marquee_text = ?, hero_image_url = ?, hero_video_url = ?,
                conectividad_image_url = ?, dominio_personalizado = ?, comuna = ?, region = ?, sector = ?,
                cost_escritura = ?, cost_agua = ?, cost_fosa = ?, cost_cerco = ?,
                pozo_profundidad_base_m = ?, pozo_factor_gradiente = ?,
@@ -988,6 +1178,7 @@ export async function onRequestPost(context) {
             projectLegal,
             marqueeText,
             rawHeroImage,
+            rawHeroVideo,
             rawConectividadImage,
             dominioPersonalizado ? dominioPersonalizado : null,
             comuna,
@@ -1011,6 +1202,17 @@ export async function onRequestPost(context) {
           .run();
       } else {
         throw updateErr;
+      }
+    }
+
+    if (shouldCleanupOldHeroVideo && env.MEDIA_BUCKET) {
+      const oldKey = extractHeroVideoR2Key(previousHeroVideoUrl, proyectoId);
+      if (oldKey) {
+        try {
+          await env.MEDIA_BUCKET.delete(oldKey);
+        } catch {
+          // Ignorar error de limpieza no crítico
+        }
       }
     }
 

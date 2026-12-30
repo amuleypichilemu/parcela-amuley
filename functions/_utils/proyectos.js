@@ -155,6 +155,7 @@ export async function ensureMultiProyectoSchema(db) {
       ['project_location', `TEXT NOT NULL DEFAULT 'Pichilemu, Región de O''Higgins, Chile'`],
       ['marquee_text', `TEXT NOT NULL DEFAULT 'Preventa Exclusiva · Parcelas desde 5.000 m² · Rol Propio Individual · Alto Ramírez, Pichilemu'`],
       ['hero_image_url', `TEXT NOT NULL DEFAULT '/src/assets/images/hero_pichilemu_coast_1797440650210.jpg'`],
+      ['hero_video_url', `TEXT NOT NULL DEFAULT ''`],
       ['conectividad_image_url', `TEXT NOT NULL DEFAULT '/src/assets/images/parcela_vista_mar_1797440652100.jpg'`],
       ['geojson_key', `TEXT NOT NULL DEFAULT 'data/amuley_parcelas.geojson'`],
       ['geojson_parcelas_url', `TEXT NOT NULL DEFAULT ''`],
@@ -692,6 +693,8 @@ export function formatProyectoConfigFromRow(proyectoRow) {
       typeof proyectoRow.hero_image_url === 'string' && proyectoRow.hero_image_url.trim()
         ? proyectoRow.hero_image_url
         : DEFAULT_HERO_IMAGE,
+    hero_video_url:
+      typeof proyectoRow.hero_video_url === 'string' ? proyectoRow.hero_video_url.trim() : '',
     conectividad_image_url:
       typeof proyectoRow.conectividad_image_url === 'string' &&
       proyectoRow.conectividad_image_url.trim()

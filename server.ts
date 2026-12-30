@@ -146,6 +146,7 @@ const DEFAULT_CONFIG: ProjectConfig = {
   marquee_text:
     'Preventa Exclusiva · Parcelas desde 5.000 m² · Rol Propio Individual · Alto Ramírez, Pichilemu',
   hero_image_url: DEFAULT_HERO_IMAGE,
+  hero_video_url: '',
   conectividad_image_url: DEFAULT_CONECTIVIDAD_IMAGE,
   centro_lat: -34.415,
   centro_lng: -71.9857,
@@ -895,6 +896,10 @@ function writeVentasDocs(proyectoId: number, records: VentasDocumentoRecord[]): 
 async function startServer() {
   ensureStorage();
   const app = express();
+  app.use(
+    '/api/admin/actualizar',
+    express.raw({ type: 'multipart/form-data', limit: '16mb' })
+  );
   app.use(express.json({ limit: '16mb' }));
 
   // Listado y creación de parcelaciones (/api/admin/proyectos)
@@ -1007,6 +1012,7 @@ async function startServer() {
       project_legal: projectLegal,
       marquee_text: marqueeText,
       hero_image_url: DEFAULT_HERO_IMAGE,
+      hero_video_url: '',
       conectividad_image_url: DEFAULT_CONECTIVIDAD_IMAGE,
       centro_lat: -34.415,
       centro_lng: -71.9857,
@@ -1376,6 +1382,78 @@ async function startServer() {
   // Endpoint principal compatible con Cloudflare Pages Functions (/api/proyecto)
   app.get('/api/proyecto', (req, res) => {
     try {
+      const mediaKey = typeof req.query.media === 'string' ? req.query.media.trim() : '';
+      if (mediaKey) {
+        if (
+          mediaKey.startsWith('/') ||
+          mediaKey.includes('..') ||
+          (!mediaKey.startsWith('proyectos/') && !mediaKey.startsWith('media/'))
+        ) {
+          res.status(404).json({ error: 'Recurso no disponible.' });
+          return;
+        }
+        const mediaRoot = path.resolve(DATA_DIR, 'r2');
+        const resolvedPath = path.resolve(mediaRoot, mediaKey);
+        if (!resolvedPath.startsWith(mediaRoot + path.sep) || !fs.existsSync(resolvedPath)) {
+          res.status(404).json({ error: 'Objeto no encontrado.' });
+          return;
+        }
+        const stat = fs.statSync(resolvedPath);
+        const totalSize = stat.size;
+        const lowerKey = mediaKey.toLowerCase();
+        const contentType = lowerKey.endsWith('.mp4')
+          ? 'video/mp4'
+          : lowerKey.endsWith('.webm')
+          ? 'video/webm'
+          : lowerKey.endsWith('.pdf')
+          ? 'application/pdf'
+          : 'application/octet-stream';
+        const isVideo = lowerKey.endsWith('.mp4') || lowerKey.endsWith('.webm');
+        res.setHeader('X-Content-Type-Options', 'nosniff');
+        res.setHeader('Content-Type', contentType);
+
+        if (isVideo) {
+          res.setHeader('Accept-Ranges', 'bytes');
+          res.setHeader('Cache-Control', 'public, max-age=86400');
+          const rangeHeader = req.headers.range;
+          if (rangeHeader) {
+            const match = /^bytes=(\d*)-(\d*)$/i.exec(rangeHeader.trim());
+            if (!match || (match[1] === '' && match[2] === '')) {
+              res.status(416).setHeader('Content-Range', `bytes */${totalSize}`).end();
+              return;
+            }
+            const start =
+              match[1] === ''
+                ? Math.max(0, totalSize - Number(match[2]))
+                : Number(match[1]);
+            const end =
+              match[1] === ''
+                ? totalSize - 1
+                : match[2] === ''
+                ? totalSize - 1
+                : Math.min(Number(match[2]), totalSize - 1);
+            if (
+              !Number.isInteger(start) ||
+              !Number.isInteger(end) ||
+              start < 0 ||
+              start >= totalSize ||
+              end < start
+            ) {
+              res.status(416).setHeader('Content-Range', `bytes */${totalSize}`).end();
+              return;
+            }
+            res.status(206);
+            res.setHeader('Content-Range', `bytes ${start}-${end}/${totalSize}`);
+            res.setHeader('Content-Length', String(end - start + 1));
+            fs.createReadStream(resolvedPath, { start, end }).pipe(res);
+            return;
+          }
+          res.setHeader('Content-Length', String(totalSize));
+        }
+        fs.createReadStream(resolvedPath).pipe(res);
+        return;
+      }
+
       res.setHeader('Cache-Control', 'no-store');
       const authUser = getBearerUser(req);
       const resolved = resolveExpressProyecto(req, { includeInactive: Boolean(authUser) });
@@ -1793,11 +1871,39 @@ async function startServer() {
   });
 
   // Actualización administrativa unificada (/api/admin/actualizar)
-  app.post('/api/admin/actualizar', (req, res) => {
+  app.post('/api/admin/actualizar', async (req, res) => {
     const user = getBearerUser(req);
     if (!user) {
       res.status(401).json({ error: 'Sesión administrativa requerida.' });
       return;
+    }
+
+    const rawCt = String(req.headers['content-type'] || '').toLowerCase();
+    let body: Record<string, unknown> = {};
+    let uploadedVideoFile: File | null = null;
+    if (rawCt.includes('multipart/form-data') && Buffer.isBuffer(req.body)) {
+      try {
+        const fd = await new Response(new Uint8Array(req.body), {
+          headers: { 'content-type': String(req.headers['content-type']) },
+        }).formData();
+        body = {
+          tipo: typeof fd.get('tipo') === 'string' ? fd.get('tipo') : 'hero_upload_video',
+          ...(typeof fd.get('proyecto_id') === 'string' ? { proyecto_id: fd.get('proyecto_id') } : {}),
+          ...(typeof fd.get('proyecto') === 'string' ? { proyecto: fd.get('proyecto') } : {}),
+        };
+        const candidate = fd.get('file') || fd.get('video');
+        if (candidate && typeof candidate === 'object' && 'arrayBuffer' in candidate) {
+          uploadedVideoFile = candidate as File;
+        }
+      } catch {
+        res.status(400).json({ error: 'Formulario multipart inválido.' });
+        return;
+      }
+      if (body.proyecto_id && !req.query.proyecto_id) {
+        req.query.proyecto_id = String(body.proyecto_id);
+      }
+    } else if (req.body && typeof req.body === 'object') {
+      body = req.body as Record<string, unknown>;
     }
 
     const resolved = resolveExpressProyecto(req, { includeInactive: true, strictExplicit: true });
@@ -1809,8 +1915,95 @@ async function startServer() {
     const projectPaths = getProjectPaths(proyectoId);
 
     try {
-      const body = req.body as Record<string, unknown>;
       const tipo = String(body.tipo || 'lote');
+
+      if (tipo === 'hero_upload_video') {
+        const MAX_VIDEO_BYTES = 15 * 1024 * 1024;
+        let bytes: Uint8Array;
+        if (uploadedVideoFile) {
+          const ft = String(uploadedVideoFile.type || '').toLowerCase();
+          const fn = String(uploadedVideoFile.name || '').toLowerCase();
+          if (ft && ft !== 'video/mp4' && ft !== 'application/octet-stream') {
+            res.status(400).json({ error: 'Formato de video no soportado. Sube un archivo .mp4 (H.264).' });
+            return;
+          }
+          if (fn && !fn.endsWith('.mp4')) {
+            res.status(400).json({ error: 'El video de portada debe tener extensión .mp4 (H.264).' });
+            return;
+          }
+          if (uploadedVideoFile.size > MAX_VIDEO_BYTES) {
+            res.status(413).json({ error: 'El video supera el tamaño máximo permitido de 15 MB.' });
+            return;
+          }
+          bytes = new Uint8Array(await uploadedVideoFile.arrayBuffer());
+        } else {
+          const b64 = String(body.base64Data || '').trim();
+          if (!b64) {
+            res.status(400).json({ error: 'Debes seleccionar un archivo .mp4 válido.' });
+            return;
+          }
+          bytes = new Uint8Array(Buffer.from(b64, 'base64'));
+        }
+        if (bytes.byteLength === 0) {
+          res.status(400).json({ error: 'El archivo de video está vacío.' });
+          return;
+        }
+        if (bytes.byteLength > MAX_VIDEO_BYTES) {
+          res.status(413).json({ error: 'El video supera el tamaño máximo permitido de 15 MB.' });
+          return;
+        }
+        if (
+          bytes.byteLength < 12 ||
+          bytes[4] !== 0x66 ||
+          bytes[5] !== 0x74 ||
+          bytes[6] !== 0x79 ||
+          bytes[7] !== 0x70
+        ) {
+          res.status(400).json({
+            error: 'El archivo no parece ser un video MP4 válido (se requiere MP4 H.264).',
+          });
+          return;
+        }
+
+        const r2Key = `proyectos/${proyectoId}/hero_video_${Date.now()}.mp4`;
+        const mediaRoot = path.resolve(DATA_DIR, 'r2');
+        const targetPath = path.resolve(mediaRoot, r2Key);
+        if (!targetPath.startsWith(mediaRoot + path.sep)) {
+          res.status(400).json({ error: 'Ruta de destino inválida.' });
+          return;
+        }
+        fs.mkdirSync(path.dirname(targetPath), { recursive: true });
+        fs.writeFileSync(targetPath, bytes);
+
+        const currentCfg = readConfig(proyectoId);
+        if (currentCfg.hero_video_url) {
+          try {
+            const parsed = new URL(currentCfg.hero_video_url, 'http://localhost');
+            const prevKey = parsed.searchParams.get('media');
+            if (prevKey && prevKey.startsWith(`proyectos/${proyectoId}/hero_video_`) && !prevKey.includes('..')) {
+              const prevPath = path.resolve(mediaRoot, prevKey);
+              if (prevPath.startsWith(mediaRoot + path.sep) && prevPath !== targetPath && fs.existsSync(prevPath)) {
+                fs.unlinkSync(prevPath);
+              }
+            }
+          } catch {
+            // ignorar
+          }
+        }
+
+        const heroVideoUrl = `/api/proyecto?media=${encodeURIComponent(r2Key)}`;
+        const nextCfg: ProjectConfig = { ...currentCfg, hero_video_url: heroVideoUrl };
+        writeConfig(proyectoId, nextCfg);
+        res.json({
+          ok: true,
+          proyecto_id: proyectoId,
+          r2_key: r2Key,
+          hero_video_url: heroVideoUrl,
+          size: bytes.byteLength,
+          config: nextCfg,
+        });
+        return;
+      }
 
       if (tipo === 'lote') {
         const numeroLote = String(body.numero_lote || '').trim();
@@ -2102,6 +2295,20 @@ async function startServer() {
           return;
         }
 
+        const heroVideoCandidate =
+          typeof body.hero_video_url === 'string'
+            ? body.hero_video_url.trim().slice(0, 400)
+            : String(current.hero_video_url || '').trim();
+        if (
+          heroVideoCandidate &&
+          !(heroVideoCandidate.startsWith('/') && !heroVideoCandidate.startsWith('//')) &&
+          !heroVideoCandidate.startsWith('https://') &&
+          !heroVideoCandidate.startsWith('http://')
+        ) {
+          res.status(400).json({ error: 'URL de video de portada inválida.' });
+          return;
+        }
+
         const conectUrlCandidate =
           typeof body.conectividad_image_url === 'string'
             ? body.conectividad_image_url.trim().slice(0, 400) || DEFAULT_CONECTIVIDAD_IMAGE
@@ -2190,6 +2397,7 @@ async function startServer() {
               ? body.marquee_text.trim().slice(0, 240) || DEFAULT_CONFIG.marquee_text
               : current.marquee_text || DEFAULT_CONFIG.marquee_text,
           hero_image_url: heroUrlCandidate,
+          hero_video_url: heroVideoCandidate,
           conectividad_image_url: conectUrlCandidate,
           cost_escritura:
             body.cost_escritura !== undefined && Number.isFinite(Number(body.cost_escritura))
