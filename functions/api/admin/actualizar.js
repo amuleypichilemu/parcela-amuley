@@ -232,7 +232,7 @@ export async function onRequestPost(context) {
   let proyectoRow = null;
   if (rawTarget) {
     proyectoRow = await env.DB.prepare(
-      `SELECT * FROM proyectos WHERE CAST(id AS TEXT) = CAST(? AS TEXT) OR LOWER(slug) = LOWER(?) LIMIT 1`
+      `SELECT * FROM proyectos WHERE id = ? OR LOWER(slug) = LOWER(?) LIMIT 1`
     )
       .bind(rawTarget, rawTarget)
       .first();
@@ -345,13 +345,13 @@ export async function onRequestPost(context) {
 
     const heroVideoUrl = `/api/proyecto?media=${encodeURIComponent(r2Key)}`;
     await env.DB.prepare(
-      `UPDATE proyectos SET hero_video_url = ?, updated_at = ? WHERE CAST(id AS TEXT) = CAST(? AS TEXT)`
+      `UPDATE proyectos SET hero_video_url = ?, updated_at = ? WHERE id = ?`
     )
       .bind(heroVideoUrl, now, proyectoId)
       .run();
 
     const updatedRow = await env.DB.prepare(
-      `SELECT * FROM proyectos WHERE CAST(id AS TEXT) = CAST(? AS TEXT) LIMIT 1`
+      `SELECT * FROM proyectos WHERE id = ? LIMIT 1`
     )
       .bind(proyectoId)
       .first();
@@ -375,7 +375,7 @@ export async function onRequestPost(context) {
     let current = await env.DB.prepare(
       `SELECT * FROM parcelas
        WHERE TRIM(numero_lote) = TRIM(?)
-         AND (CAST(proyecto_id AS TEXT) = CAST(? AS TEXT) OR (? = 1 AND proyecto_id IS NULL))
+         AND (proyecto_id = ? OR (? = 1 AND proyecto_id IS NULL))
        LIMIT 1`
     )
       .bind(numeroLote, proyectoId, proyectoId)
@@ -383,7 +383,7 @@ export async function onRequestPost(context) {
 
     if (!current && proyectoId === 1) {
       const hasAnyForMain = await env.DB.prepare(
-        `SELECT 1 AS ok FROM parcelas WHERE CAST(proyecto_id AS TEXT) = CAST(? AS TEXT) LIMIT 1`
+        `SELECT 1 AS ok FROM parcelas WHERE proyecto_id = ? LIMIT 1`
       )
         .bind(proyectoId)
         .first();
@@ -587,7 +587,7 @@ export async function onRequestPost(context) {
 
     let existingRows = await env.DB.prepare(
       `SELECT numero_lote FROM parcelas
-       WHERE (CAST(proyecto_id AS TEXT) = CAST(? AS TEXT) OR (? = 1 AND proyecto_id IS NULL))`
+       WHERE (proyecto_id = ? OR (? = 1 AND proyecto_id IS NULL))`
     )
       .bind(proyectoId, proyectoId)
       .all();
@@ -750,7 +750,7 @@ export async function onRequestPost(context) {
             `UPDATE parcelas
              SET ${setClauses.join(', ')}
              WHERE TRIM(numero_lote) = TRIM(?)
-               AND (CAST(proyecto_id AS TEXT) = CAST(? AS TEXT) OR (? = 1 AND proyecto_id IS NULL))`
+               AND (proyecto_id = ? OR (? = 1 AND proyecto_id IS NULL))`
           ).bind(...bindings)
         );
       }
@@ -763,7 +763,7 @@ export async function onRequestPost(context) {
     let all = await env.DB.prepare(
       `SELECT *
        FROM parcelas
-       WHERE (CAST(proyecto_id AS TEXT) = CAST(? AS TEXT) OR (? = 1 AND proyecto_id IS NULL))
+       WHERE (proyecto_id = ? OR (? = 1 AND proyecto_id IS NULL))
        ORDER BY CAST(numero_lote AS INTEGER) ASC, numero_lote ASC`
     )
       .bind(proyectoId, proyectoId)
@@ -909,7 +909,7 @@ export async function onRequestPost(context) {
           return jsonResponse({ error: 'Dominio personalizado inválido.' }, 400);
         }
         const dupDom = await env.DB.prepare(
-          `SELECT id FROM proyectos WHERE LOWER(TRIM(dominio_personalizado)) = LOWER(?) AND CAST(id AS TEXT) != CAST(? AS TEXT) LIMIT 1`
+          `SELECT id FROM proyectos WHERE LOWER(TRIM(dominio_personalizado)) = LOWER(?) AND id != ? LIMIT 1`
         )
           .bind(cleanDom, proyectoId)
           .first();
@@ -1113,7 +1113,7 @@ export async function onRequestPost(context) {
              pozo_costo_metro_clp = ?, cierre_costo_metro_clp = ?,
              puntos_interes_json = ?, compra_tranquilidad_json = ?,
              contenido_web_json = ?, videos_promocionales_json = ?, config_json = ?, updated_at = ?
-         WHERE CAST(id AS TEXT) = CAST(? AS TEXT)`
+         WHERE id = ?`
       )
         .bind(
           brandName,
@@ -1164,7 +1164,7 @@ export async function onRequestPost(context) {
                pozo_costo_metro_clp = ?, cierre_costo_metro_clp = ?,
                puntos_interes_json = ?, compra_tranquilidad_json = ?,
                contenido_web_json = ?, videos_promocionales_json = ?, updated_at = ?
-           WHERE CAST(id AS TEXT) = CAST(? AS TEXT)`
+           WHERE id = ?`
         )
           .bind(
             brandName,
@@ -1216,7 +1216,7 @@ export async function onRequestPost(context) {
       }
     }
 
-    const updatedRow = await env.DB.prepare(`SELECT * FROM proyectos WHERE CAST(id AS TEXT) = CAST(? AS TEXT) LIMIT 1`)
+    const updatedRow = await env.DB.prepare(`SELECT * FROM proyectos WHERE id = ? LIMIT 1`)
       .bind(proyectoId)
       .first();
 
@@ -1258,7 +1258,7 @@ export async function onRequestPost(context) {
     const logoUrl = `/api/proyecto?media=${encodeURIComponent(key)}&v=${Date.now()}`;
     try {
       await env.DB.prepare(
-        `UPDATE proyectos SET logo_url = ?, logo_data_url = '', updated_at = ? WHERE CAST(id AS TEXT) = CAST(? AS TEXT)`
+        `UPDATE proyectos SET logo_url = ?, logo_data_url = '', updated_at = ? WHERE id = ?`
       )
         .bind(logoUrl, now, proyectoId)
         .run();
@@ -1266,7 +1266,7 @@ export async function onRequestPost(context) {
       const msg = String(updateErr?.message || updateErr || '').toLowerCase();
       if (msg.includes('logo_data_url')) {
         await env.DB.prepare(
-          `UPDATE proyectos SET logo_url = ?, updated_at = ? WHERE CAST(id AS TEXT) = CAST(? AS TEXT)`
+          `UPDATE proyectos SET logo_url = ?, updated_at = ? WHERE id = ?`
         )
           .bind(logoUrl, now, proyectoId)
           .run();
@@ -1276,7 +1276,7 @@ export async function onRequestPost(context) {
     }
 
     const updatedRow = await env.DB.prepare(
-      `SELECT * FROM proyectos WHERE CAST(id AS TEXT) = CAST(? AS TEXT) LIMIT 1`
+      `SELECT * FROM proyectos WHERE id = ? LIMIT 1`
     )
       .bind(proyectoId)
       .first();
@@ -1450,7 +1450,7 @@ export async function onRequestPost(context) {
           `UPDATE proyectos
            SET geojson_key = ?, geojson_parcelas_url = ?, geojson_parcelas_json = ?,
                centro_lat = ?, centro_lng = ?, updated_at = ?
-           WHERE CAST(id AS TEXT) = CAST(? AS TEXT)`
+           WHERE id = ?`
         ).bind(geojsonKey, geojsonUrl, serializedGeoJson, centroLat, centroLng, now, proyectoId),
       ];
 
@@ -1520,7 +1520,7 @@ export async function onRequestPost(context) {
 
       if (pruneMissing) {
         const existingRows = await env.DB.prepare(
-          `SELECT numero_lote FROM parcelas WHERE CAST(proyecto_id AS TEXT) = CAST(? AS TEXT)`
+          `SELECT numero_lote FROM parcelas WHERE proyecto_id = ?`
         )
           .bind(proyectoId)
           .all();
@@ -1529,7 +1529,7 @@ export async function onRequestPost(context) {
           if (existingNum && !seenLotNumbers.has(existingNum)) {
             statements.push(
               env.DB.prepare(
-                `DELETE FROM parcelas WHERE CAST(proyecto_id AS TEXT) = CAST(? AS TEXT) AND numero_lote = ?`
+                `DELETE FROM parcelas WHERE proyecto_id = ? AND numero_lote = ?`
               ).bind(proyectoId, existingNum)
             );
           }
@@ -1540,7 +1540,7 @@ export async function onRequestPost(context) {
 
       let parcelasResult = await env.DB.prepare(
         `SELECT *
-         FROM parcelas WHERE CAST(proyecto_id AS TEXT) = CAST(? AS TEXT)
+         FROM parcelas WHERE proyecto_id = ?
          ORDER BY CAST(numero_lote AS INTEGER) ASC, numero_lote ASC`
       )
         .bind(proyectoId)
@@ -1658,7 +1658,7 @@ export async function onRequestPost(context) {
       await env.DB.prepare(
         `UPDATE avances_obra
          SET titulo = ?, fecha = ?, descripcion = ?, imagen_url = ?, orden = ?, updated_at = ?
-         WHERE id = ? AND CAST(proyecto_id AS TEXT) = CAST(? AS TEXT)`
+         WHERE id = ? AND proyecto_id = ?`
       )
         .bind(titulo, fecha, descripcion, imagenUrl, orden, now, Number(idParam), proyectoId)
         .run();
@@ -1673,7 +1673,7 @@ export async function onRequestPost(context) {
 
     const avancesRes = await env.DB.prepare(
       `SELECT id, titulo, fecha, descripcion, imagen_url, orden, updated_at
-       FROM avances_obra WHERE CAST(proyecto_id AS TEXT) = CAST(? AS TEXT) ORDER BY orden ASC, id ASC`
+       FROM avances_obra WHERE proyecto_id = ? ORDER BY orden ASC, id ASC`
     )
       .bind(proyectoId)
       .all();
@@ -1695,13 +1695,13 @@ export async function onRequestPost(context) {
       return jsonResponse({ error: 'ID de hito inválido.' }, 400);
     }
 
-    await env.DB.prepare(`DELETE FROM avances_obra WHERE id = ? AND CAST(proyecto_id AS TEXT) = CAST(? AS TEXT)`)
+    await env.DB.prepare(`DELETE FROM avances_obra WHERE id = ? AND proyecto_id = ?`)
       .bind(Number(idParam), proyectoId)
       .run();
 
     const avancesRes = await env.DB.prepare(
       `SELECT id, titulo, fecha, descripcion, imagen_url, orden, updated_at
-       FROM avances_obra WHERE CAST(proyecto_id AS TEXT) = CAST(? AS TEXT) ORDER BY orden ASC, id ASC`
+       FROM avances_obra WHERE proyecto_id = ? ORDER BY orden ASC, id ASC`
     )
       .bind(proyectoId)
       .all();
@@ -1757,7 +1757,7 @@ export async function onRequestPost(context) {
 
     const listLegalDocs = async () => {
       const res = await env.DB.prepare(
-        `SELECT * FROM documentos_legales WHERE CAST(proyecto_id AS TEXT) = CAST(? AS TEXT)`
+        `SELECT * FROM documentos_legales WHERE proyecto_id = ?`
       )
         .bind(proyectoId)
         .all();
@@ -1781,7 +1781,7 @@ export async function onRequestPost(context) {
     if (tipo === 'legal_doc_delete') {
       try {
         const existing = await env.DB.prepare(
-          `SELECT r2_key FROM documentos_legales WHERE CAST(proyecto_id AS TEXT) = CAST(? AS TEXT) AND tipo_doc = ? LIMIT 1`
+          `SELECT r2_key FROM documentos_legales WHERE proyecto_id = ? AND tipo_doc = ? LIMIT 1`
         )
           .bind(proyectoId, tipoDoc)
           .first();
@@ -1793,7 +1793,7 @@ export async function onRequestPost(context) {
       }
 
       await env.DB.prepare(
-        `DELETE FROM documentos_legales WHERE CAST(proyecto_id AS TEXT) = CAST(? AS TEXT) AND tipo_doc = ?`
+        `DELETE FROM documentos_legales WHERE proyecto_id = ? AND tipo_doc = ?`
       )
         .bind(proyectoId, tipoDoc)
         .run();
@@ -1834,7 +1834,7 @@ export async function onRequestPost(context) {
 
     try {
       const previous = await env.DB.prepare(
-        `SELECT r2_key FROM documentos_legales WHERE CAST(proyecto_id AS TEXT) = CAST(? AS TEXT) AND tipo_doc = ? LIMIT 1`
+        `SELECT r2_key FROM documentos_legales WHERE proyecto_id = ? AND tipo_doc = ? LIMIT 1`
       )
         .bind(proyectoId, tipoDoc)
         .first();

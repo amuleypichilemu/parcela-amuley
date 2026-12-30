@@ -224,7 +224,7 @@ export async function onRequestGet(context) {
         await env.DB.prepare(
           `UPDATE parcelas
            SET estado = 'Disponible', fecha_reserva = NULL, updated_at = ?
-           WHERE CAST(proyecto_id AS TEXT) = CAST(? AS TEXT)
+           WHERE proyecto_id = ?
              AND estado = 'Reservado'
              AND COALESCE(fecha_reserva, updated_at) < ?`
         )
@@ -238,7 +238,7 @@ export async function onRequestGet(context) {
     let parcelasResult = await env.DB.prepare(
       `SELECT *
        FROM parcelas
-       WHERE CAST(proyecto_id AS TEXT) = CAST(? AS TEXT)
+       WHERE proyecto_id = ?
        ORDER BY CAST(numero_lote AS INTEGER) ASC, numero_lote ASC`
     )
       .bind(proyectoId)
@@ -304,7 +304,7 @@ export async function onRequestGet(context) {
       const avancesResult = await env.DB.prepare(
         `SELECT *
          FROM avances_obra
-         WHERE CAST(proyecto_id AS TEXT) = CAST(? AS TEXT)
+         WHERE proyecto_id = ?
          ORDER BY orden ASC, id ASC`
       )
         .bind(proyectoId)
@@ -326,7 +326,7 @@ export async function onRequestGet(context) {
     let documentosLegales = [];
     try {
       const docsResult = await env.DB.prepare(
-        `SELECT * FROM documentos_legales WHERE CAST(proyecto_id AS TEXT) = CAST(? AS TEXT)`
+        `SELECT * FROM documentos_legales WHERE proyecto_id = ?`
       )
         .bind(proyectoId)
         .all();
