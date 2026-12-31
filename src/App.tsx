@@ -1839,6 +1839,7 @@ export default function App() {
       <AsistenteParcelas
         brandName={config.brand_name}
         brandColor={config.brand_color}
+        proyectoId={activeProyectoId}
         onOpenVisitasModal={() => setVisitasModalOpen(true)}
       />
     </div>

@@ -17,6 +17,7 @@ export interface AsistenteParcelasProps {
   onOpenVisitasModal: () => void;
   brandName?: string;
   brandColor?: string;
+  proyectoId?: number;
 }
 
 interface ChatMessage {
@@ -29,12 +30,25 @@ interface ChatMessage {
 
 interface MemoriaItem {
   id: number;
+  categoria: string;
   pregunta_clave: string;
+  variaciones: string;
   respuesta_entrenada: string;
   aprobada: number;
   valoracion: number;
   created_at: string;
 }
+
+const MEMORIA_CATEGORIAS = [
+  { value: 'general', label: 'General' },
+  { value: 'agua_pozo', label: 'Agua y Pozo' },
+  { value: 'energia_solar', label: 'Energía y Solar' },
+  { value: 'caminos', label: 'Caminos y Accesos' },
+  { value: 'legal_rol', label: 'Legal y Rol Propio' },
+  { value: 'precios_financiamiento', label: 'Precios y Financiamiento' },
+  { value: 'ubicacion_entorno', label: 'Ubicación y Entorno' },
+  { value: 'visitas', label: 'Visitas a Terreno' },
+];
 
 const QUICK_REPLIES: Array<{ label: string; answer?: string; opensVisitas?: boolean }> = [
   {
@@ -113,6 +127,7 @@ export function AsistenteParcelas({
   onOpenVisitasModal,
   brandName = 'Parcelas Alto Ramírez',
   brandColor = '#2D6A4F',
+  proyectoId,
 }: AsistenteParcelasProps) {
   const safeColor = /^#[0-9A-Fa-f]{6}$/.test(brandColor) ? brandColor : '#2D6A4F';
 
@@ -133,7 +148,9 @@ export function AsistenteParcelas({
   const [adminKeyInput, setAdminKeyInput] = useState('');
   const [verifiedAdminKey, setVerifiedAdminKey] = useState<string | null>(null);
   const [verifyingKey, setVerifyingKey] = useState(false);
+  const [trainCategoria, setTrainCategoria] = useState('general');
   const [trainTopic, setTrainTopic] = useState('');
+  const [trainVariaciones, setTrainVariaciones] = useState('');
   const [trainAnswer, setTrainAnswer] = useState('');
   const [editingMemoriaId, setEditingMemoriaId] = useState<number | null>(null);
   const [memoriaItems, setMemoriaItems] = useState<MemoriaItem[]>([]);
@@ -197,6 +214,7 @@ export function AsistenteParcelas({
           action: 'chat',
           message: trimmed,
           history: historySnapshot,
+          ...(proyectoId ? { proyecto_id: proyectoId } : {}),
         }),
       });
       const data = (await res.json()) as { reply?: string; capa?: 2 | 3; error?: string };
@@ -319,7 +337,9 @@ export function AsistenteParcelas({
         body: JSON.stringify({
           action: 'train',
           ...(editingMemoriaId ? { id: editingMemoriaId, aprobada: 1 } : {}),
+          categoria: trainCategoria.trim() || 'general',
           pregunta_clave: topic,
+          variaciones: trainVariaciones.trim(),
           respuesta_entrenada: answer,
         }),
       });
@@ -329,7 +349,9 @@ export function AsistenteParcelas({
       } else {
         const wasEdit = Boolean(editingMemoriaId);
         setEditingMemoriaId(null);
+        setTrainCategoria('general');
         setTrainTopic('');
+        setTrainVariaciones('');
         setTrainAnswer('');
         setTrainFeedback({
           type: 'ok',
@@ -359,7 +381,9 @@ export function AsistenteParcelas({
         body: JSON.stringify({
           action: 'train',
           id: item.id,
+          categoria: item.categoria || 'general',
           pregunta_clave: item.pregunta_clave,
+          variaciones: item.variaciones || '',
           respuesta_entrenada: item.respuesta_entrenada,
           aprobada: nextAprobada,
         }),
@@ -389,7 +413,9 @@ export function AsistenteParcelas({
         setMemoriaItems((prev) => prev.filter((m) => m.id !== id));
         if (editingMemoriaId === id) {
           setEditingMemoriaId(null);
+          setTrainCategoria('general');
           setTrainTopic('');
+          setTrainVariaciones('');
           setTrainAnswer('');
         }
         setTrainFeedback({ type: 'ok', text: 'Registro eliminado de asistente_memoria.' });
@@ -406,7 +432,9 @@ export function AsistenteParcelas({
       .reverse()
       .find((m) => m.role === 'user');
     setEditingMemoriaId(null);
+    setTrainCategoria('general');
     setTrainTopic(prevUserMsg ? prevUserMsg.content : '');
+    setTrainVariaciones('');
     setTrainAnswer(assistantMsg.content);
     setTrainFeedback(null);
     setTrainModeOpen(true);
@@ -527,7 +555,9 @@ export function AsistenteParcelas({
                           type="button"
                           onClick={() => {
                             setEditingMemoriaId(null);
+                            setTrainCategoria('general');
                             setTrainTopic('');
+                            setTrainVariaciones('');
                             setTrainAnswer('');
                           }}
                           className="font-semibold underline cursor-pointer"
@@ -536,6 +566,23 @@ export function AsistenteParcelas({
                         </button>
                       </div>
                     )}
+                    <div>
+                      <label className="block font-semibold text-stone-700 mb-1">
+                        Categoría
+                      </label>
+                      <select
+                        value={trainCategoria}
+                        onChange={(e) => setTrainCategoria(e.target.value)}
+                        aria-label="Categoría de memoria"
+                        className="w-full px-3 py-2 rounded-lg border border-stone-300 bg-white text-stone-900 text-xs focus:outline-none focus:ring-2 focus:ring-[#2D6A4F]/40"
+                      >
+                        {MEMORIA_CATEGORIAS.map((cat) => (
+                          <option key={cat.value} value={cat.value}>
+                            {cat.label}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
                     <div>
                       <label className="block font-semibold text-stone-700 mb-1">
                         Palabras o frases clave (separadas por coma)
@@ -547,6 +594,18 @@ export function AsistenteParcelas({
                         placeholder="Ej. pie minimo, financiamiento directo, cuotas"
                         className="w-full px-3 py-2 rounded-lg border border-stone-300 bg-white text-stone-900 text-xs focus:outline-none focus:ring-2 focus:ring-[#2D6A4F]/40"
                         required
+                      />
+                    </div>
+                    <div>
+                      <label className="block font-semibold text-stone-700 mb-1">
+                        Variaciones / sinónimos (separados por coma)
+                      </label>
+                      <input
+                        type="text"
+                        value={trainVariaciones}
+                        onChange={(e) => setTrainVariaciones(e.target.value)}
+                        placeholder="Ej. napa, sondaje, noria, perforacion"
+                        className="w-full px-3 py-2 rounded-lg border border-stone-300 bg-white text-stone-900 text-xs focus:outline-none focus:ring-2 focus:ring-[#2D6A4F]/40"
                       />
                     </div>
                     <div>
@@ -603,9 +662,21 @@ export function AsistenteParcelas({
                             key={item.id}
                             className="rounded-lg border border-stone-200 bg-white p-2.5 space-y-1.5"
                           >
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="text-[10px] font-semibold uppercase tracking-wide px-1.5 py-0.5 rounded bg-stone-100 text-stone-600 border border-stone-200">
+                                {MEMORIA_CATEGORIAS.find((c) => c.value === item.categoria)?.label ||
+                                  item.categoria ||
+                                  'General'}
+                              </span>
+                            </div>
                             <p className="font-semibold text-stone-800 line-clamp-1">
                               {item.pregunta_clave}
                             </p>
+                            {item.variaciones && (
+                              <p className="text-[10px] text-stone-500 line-clamp-1">
+                                Sinónimos: {item.variaciones}
+                              </p>
+                            )}
                             <p className="text-[11px] text-stone-600 line-clamp-2">
                               {item.respuesta_entrenada}
                             </p>
@@ -616,17 +687,19 @@ export function AsistenteParcelas({
                                 className={`text-[10px] font-semibold px-2 py-0.5 rounded-full border cursor-pointer ${
                                   item.aprobada === 1
                                     ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
-                                    : 'bg-stone-100 border-stone-200 text-stone-500'
+                                    : 'bg-amber-50 border-amber-200 text-amber-800'
                                 }`}
                               >
-                                {item.aprobada === 1 ? 'Aprobada' : 'Pausada'}
+                                {item.aprobada === 1 ? 'Aprobada' : 'Pendiente'}
                               </button>
                               <div className="flex items-center gap-1.5">
                                 <button
                                   type="button"
                                   onClick={() => {
                                     setEditingMemoriaId(item.id);
+                                    setTrainCategoria(item.categoria || 'general');
                                     setTrainTopic(item.pregunta_clave);
+                                    setTrainVariaciones(item.variaciones || '');
                                     setTrainAnswer(item.respuesta_entrenada);
                                     setTrainFeedback(null);
                                   }}
