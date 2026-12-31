@@ -21,7 +21,7 @@ test('VideosSection logic: 1 active video layout receives correct embed URL', ()
     activo: true,
   };
   const embed = getYouTubeEmbedUrl(video.video_id);
-  assert.equal(embed, 'https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ?rel=0&modestbranding=1');
+  assert.equal(embed, 'https://www.youtube.com/embed/dQw4w9WgXcQ?rel=0&modestbranding=1&playsinline=1');
 });
 
 test('VideosSection logic: 2 active videos are both included', () => {

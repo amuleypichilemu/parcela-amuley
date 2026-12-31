@@ -17,6 +17,7 @@ import {
 } from 'lucide-react';
 import type { ProjectConfig, VideoPromocional } from '../types/parcela';
 import {
+  YOUTUBE_IFRAME_ALLOW,
   extractYouTubeVideoId,
   getYouTubeEmbedUrl,
   getYouTubeThumbnailUrl,
@@ -90,7 +91,7 @@ export function VideosYouTubeTab({ config, onSaveConfig }: VideosYouTubeTabProps
   const saveEdit = (id: string) => {
     const parsed = extractYouTubeVideoId(editUrl);
     if (!parsed.videoId) {
-      setEditError('La URL ingresada no corresponde a un video válido de YouTube.');
+      setEditError('La URL o código <iframe> ingresado no corresponde a un video válido de YouTube.');
       return;
     }
     if (!editTitulo.trim()) {
@@ -98,16 +99,21 @@ export function VideosYouTubeTab({ config, onSaveConfig }: VideosYouTubeTabProps
       return;
     }
 
+    const nextIsShort = editIsShort || parsed.isShort;
+    const cleanUrl = /<iframe\b/i.test(editUrl)
+      ? getYouTubeWatchUrl(parsed.videoId, nextIsShort)
+      : editUrl.trim();
+
     setVideos((prev) =>
       prev.map((v) =>
         v.id === id
           ? {
               ...v,
-              youtube_url: editUrl.trim(),
+              youtube_url: cleanUrl,
               video_id: parsed.videoId!,
               titulo: editTitulo.trim(),
               descripcion: editDescripcion.trim(),
-              is_short: editIsShort || parsed.isShort,
+              is_short: nextIsShort,
             }
           : v
       )
@@ -123,7 +129,7 @@ export function VideosYouTubeTab({ config, onSaveConfig }: VideosYouTubeTabProps
     const parsed = extractYouTubeVideoId(newUrl);
     if (!parsed.videoId) {
       setFormError(
-        'URL no válida. Puedes pegar enlaces tipo https://www.youtube.com/watch?v=..., youtu.be/..., shorts/... o el ID de 11 caracteres.'
+        'Enlace no válido. Puedes pegar enlaces de YouTube (watch, youtu.be, shorts, embed, 360°), un código <iframe> completo o el ID de 11 caracteres.'
       );
       return;
     }
@@ -133,13 +139,18 @@ export function VideosYouTubeTab({ config, onSaveConfig }: VideosYouTubeTabProps
       return;
     }
 
+    const nextIsShort = newIsShort || parsed.isShort;
+    const cleanUrl = /<iframe\b/i.test(newUrl)
+      ? getYouTubeWatchUrl(parsed.videoId, nextIsShort)
+      : newUrl.trim();
+
     const newVideoItem: VideoPromocional = {
       id: `vid_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
-      youtube_url: newUrl.trim(),
+      youtube_url: cleanUrl,
       video_id: parsed.videoId,
       titulo: newTitulo.trim(),
       descripcion: newDescripcion.trim(),
-      is_short: newIsShort || parsed.isShort,
+      is_short: nextIsShort,
       activo: newActivo,
       orden: videos.length + 1,
     };
@@ -305,15 +316,15 @@ export function VideosYouTubeTab({ config, onSaveConfig }: VideosYouTubeTabProps
             <div className="lg:col-span-8 space-y-4">
               <div>
                 <label className="block text-xs font-bold text-stone-700 uppercase tracking-wider mb-1">
-                  Enlace o ID de YouTube <span className="text-red-500">*</span>
+                  Enlace, código &lt;iframe&gt; o ID de YouTube <span className="text-red-500">*</span>
                 </label>
                 <div className="relative">
                   <input
                     type="text"
                     value={newUrl}
                     onChange={(e) => handleUrlChange(e.target.value)}
-                    placeholder="Ej. https://www.youtube.com/watch?v=dQw4w9WgXcQ o https://youtu.be/..."
-                    className="w-full px-3.5 py-2.5 text-xs rounded-xl border border-stone-300 focus:border-[#2D6A4F] focus:ring-1 focus:ring-[#2D6A4F] outline-hidden"
+                    placeholder="Ej. https://youtu.be/..., youtube.com/watch?v=..., o código <iframe ...></iframe>"
+                    className="w-full px-3.5 py-2.5 pr-28 text-xs rounded-xl border border-stone-300 focus:border-[#2D6A4F] focus:ring-1 focus:ring-[#2D6A4F] outline-hidden"
                   />
                   {previewVideoId && (
                     <span className="absolute right-3 top-2.5 text-[10px] font-bold px-2 py-0.5 rounded bg-emerald-100 text-emerald-800">
@@ -322,7 +333,7 @@ export function VideosYouTubeTab({ config, onSaveConfig }: VideosYouTubeTabProps
                   )}
                 </div>
                 <p className="text-[11px] text-stone-500 mt-1">
-                  Acepta enlaces completos, enlaces móviles, acortados (youtu.be), Shorts o ID directo de 11 caracteres.
+                  Acepta enlaces completos, móviles, acortados (youtu.be), videos 360°, Shorts, código &lt;iframe&gt; completo o ID directo de 11 caracteres.
                 </p>
               </div>
 
@@ -393,7 +404,8 @@ export function VideosYouTubeTab({ config, onSaveConfig }: VideosYouTubeTabProps
                       src={getYouTubeEmbedUrl(previewVideoId)}
                       title="Preview"
                       className="w-full h-full border-0"
-                      allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+                      allow={YOUTUBE_IFRAME_ALLOW}
+                      referrerPolicy="strict-origin-when-cross-origin"
                       allowFullScreen
                     />
                   </div>
@@ -476,13 +488,28 @@ export function VideosYouTubeTab({ config, onSaveConfig }: VideosYouTubeTabProps
 
                     <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                       <div>
-                        <label className="block text-[11px] font-bold text-stone-600 mb-1">URL / Enlace</label>
-                        <input
-                          type="text"
-                          value={editUrl}
-                          onChange={(e) => setEditUrl(e.target.value)}
-                          className="w-full px-3 py-1.5 text-xs rounded-lg border border-stone-300 bg-white"
-                        />
+                        <label className="block text-[11px] font-bold text-stone-600 mb-1">
+                          URL, &lt;iframe&gt; o ID
+                        </label>
+                        <div className="relative">
+                          <input
+                            type="text"
+                            value={editUrl}
+                            onChange={(e) => {
+                              setEditUrl(e.target.value);
+                              setEditError(null);
+                            }}
+                            className="w-full px-3 py-1.5 pr-24 text-xs rounded-lg border border-stone-300 bg-white"
+                          />
+                          {(() => {
+                            const editParsed = extractYouTubeVideoId(editUrl);
+                            return editParsed.videoId ? (
+                              <span className="absolute right-2 top-1.5 text-[9px] font-bold px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800">
+                                ID: {editParsed.videoId}
+                              </span>
+                            ) : null;
+                          })()}
+                        </div>
                       </div>
                       <div>
                         <label className="block text-[11px] font-bold text-stone-600 mb-1">Título</label>

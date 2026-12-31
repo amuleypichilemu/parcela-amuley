@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  YOUTUBE_IFRAME_ALLOW,
   extractYouTubeVideoId,
   getYouTubeEmbedUrl,
   getYouTubeThumbnailUrl,
@@ -17,6 +18,28 @@ test('extractYouTubeVideoId correctly parses standard youtube.com watch URLs', (
 test('extractYouTubeVideoId correctly parses youtu.be shortlinks with query params', () => {
   const res = extractYouTubeVideoId('https://youtu.be/dQw4w9WgXcQ?si=abcdef123456');
   assert.equal(res.videoId, 'dQw4w9WgXcQ');
+  assert.equal(res.isShort, false);
+});
+
+test('extractYouTubeVideoId parses 360° youtu.be share URL cleanly', () => {
+  const res = extractYouTubeVideoId('https://youtu.be/rYhUSjkMhTE?si=RMDbwm6n_rA5O4SO');
+  assert.equal(res.videoId, 'rYhUSjkMhTE');
+  assert.equal(res.isShort, false);
+});
+
+test('extractYouTubeVideoId parses full pasted iframe HTML snippets safely', () => {
+  const doubleQuoted =
+    '<iframe width="560" height="315" src="https://www.youtube.com/embed/rYhUSjkMhTE?si=RMDbwm6n_rA5O4SO&amp;controls=1" title="YouTube video player" frameborder="0" allowfullscreen></iframe>';
+  const singleQuoted =
+    "<iframe src='https://www.youtube-nocookie.com/embed/rYhUSjkMhTE?rel=0'></iframe>";
+  assert.equal(extractYouTubeVideoId(doubleQuoted).videoId, 'rYhUSjkMhTE');
+  assert.equal(extractYouTubeVideoId(doubleQuoted).isShort, false);
+  assert.equal(extractYouTubeVideoId(singleQuoted).videoId, 'rYhUSjkMhTE');
+});
+
+test('extractYouTubeVideoId rejects non-YouTube iframe HTML snippets', () => {
+  const res = extractYouTubeVideoId('<iframe src="https://evil.example/embed/rYhUSjkMhTE"></iframe>');
+  assert.equal(res.videoId, null);
   assert.equal(res.isShort, false);
 });
 
@@ -38,12 +61,20 @@ test('extractYouTubeVideoId returns null for invalid strings', () => {
   assert.equal(res.isShort, false);
 });
 
-test('getYouTubeEmbedUrl builds privacy-enhanced nocookie embed with rel=0', () => {
+test('getYouTubeEmbedUrl builds standard 360°-compatible embed URL with playsinline', () => {
   const url = getYouTubeEmbedUrl('dQw4w9WgXcQ');
   assert.equal(
     url,
-    'https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ?rel=0&modestbranding=1'
+    'https://www.youtube.com/embed/dQw4w9WgXcQ?rel=0&modestbranding=1&playsinline=1'
   );
+});
+
+test('YOUTUBE_IFRAME_ALLOW includes required 360° permissions', () => {
+  assert.match(YOUTUBE_IFRAME_ALLOW, /gyroscope/);
+  assert.match(YOUTUBE_IFRAME_ALLOW, /xr-spatial-tracking/);
+  assert.match(YOUTUBE_IFRAME_ALLOW, /fullscreen/);
+  assert.match(YOUTUBE_IFRAME_ALLOW, /accelerometer/);
+  assert.match(YOUTUBE_IFRAME_ALLOW, /web-share/);
 });
 
 test('getYouTubeThumbnailUrl builds standard hqdefault image url', () => {

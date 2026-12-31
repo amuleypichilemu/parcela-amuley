@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Film, Play, Sparkles } from 'lucide-react';
 import type { VideoPromocional } from '../types/parcela';
 import {
+  YOUTUBE_IFRAME_ALLOW,
   getYouTubeEmbedUrl,
   getYouTubeThumbnailUrl,
   sortVideos,
@@ -70,7 +71,8 @@ function LayoutOneVideo({ video }: { video: VideoPromocional }) {
           src={getYouTubeEmbedUrl(video.video_id)}
           title={video.titulo}
           className="w-full h-full border-0"
-          allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
+          allow={YOUTUBE_IFRAME_ALLOW}
+          referrerPolicy="strict-origin-when-cross-origin"
           allowFullScreen
           loading="lazy"
         />
@@ -118,7 +120,8 @@ function LayoutTwoVideos({ videos }: { videos: VideoPromocional[] }) {
                 src={getYouTubeEmbedUrl(video.video_id)}
                 title={video.titulo}
                 className="w-full h-full border-0"
-                allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
+                allow={YOUTUBE_IFRAME_ALLOW}
+                referrerPolicy="strict-origin-when-cross-origin"
                 allowFullScreen
                 loading="lazy"
               />
@@ -171,7 +174,8 @@ function LayoutThreeVideos({ videos }: { videos: VideoPromocional[] }) {
             src={getYouTubeEmbedUrl(currentVideo.video_id)}
             title={currentVideo.titulo}
             className="w-full h-full border-0"
-            allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
+            allow={YOUTUBE_IFRAME_ALLOW}
+            referrerPolicy="strict-origin-when-cross-origin"
             allowFullScreen
             loading="lazy"
           />
@@ -302,7 +306,8 @@ function LayoutFourPlusVideos({ videos }: { videos: VideoPromocional[] }) {
             src={getYouTubeEmbedUrl(currentVideo.video_id)}
             title={currentVideo.titulo}
             className="w-full h-full border-0"
-            allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
+            allow={YOUTUBE_IFRAME_ALLOW}
+            referrerPolicy="strict-origin-when-cross-origin"
             allowFullScreen
             loading="lazy"
           />
