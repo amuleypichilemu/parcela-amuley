@@ -11,10 +11,20 @@ interface ContactSectionProps {
 }
 
 export function ContactSection({ lotes, preselectedLote, prefilledMessage, config }: ContactSectionProps) {
+  const selectableLotes = lotes.filter(
+    (lote) => String(lote.estado || '').trim().toLowerCase() !== 'vendido'
+  );
+  const resolveSelectableLote = (candidate: string | null | undefined): string => {
+    const clean = String(candidate || '').trim();
+    if (clean === 'General') return 'General';
+    if (clean && selectableLotes.some((l) => l.numero_lote === clean)) return clean;
+    return selectableLotes[0]?.numero_lote ?? 'General';
+  };
+
   const [nombre, setNombre] = useState('');
   const [email, setEmail] = useState('');
   const [telefono, setTelefono] = useState('');
-  const [numeroLote, setNumeroLote] = useState(preselectedLote ?? '1');
+  const [numeroLote, setNumeroLote] = useState(() => resolveSelectableLote(preselectedLote));
   const [mensaje, setMensaje] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -40,9 +50,15 @@ export function ContactSection({ lotes, preselectedLote, prefilledMessage, confi
 
   useEffect(() => {
     if (preselectedLote) {
-      setNumeroLote(preselectedLote);
+      setNumeroLote(resolveSelectableLote(preselectedLote));
+    } else if (
+      numeroLote !== 'General' &&
+      !selectableLotes.some((l) => l.numero_lote === numeroLote)
+    ) {
+      setNumeroLote(selectableLotes[0]?.numero_lote ?? 'General');
     }
-  }, [preselectedLote]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [preselectedLote, lotes]);
 
   useEffect(() => {
     if (prefilledMessage?.text) {
@@ -223,7 +239,7 @@ export function ContactSection({ lotes, preselectedLote, prefilledMessage, confi
                       onChange={(e) => setNumeroLote(e.target.value)}
                       className="w-full px-3.5 py-2.5 text-sm bg-stone-50/70 border border-stone-200/80 rounded-xl text-stone-900 focus:outline-none focus:ring-2 focus:ring-[#2D6A4F]/25 focus:border-[#2D6A4F]"
                     >
-                      {lotes.map((l) => (
+                      {selectableLotes.map((l) => (
                         <option key={l.numero_lote} value={l.numero_lote}>
                           Lote {l.numero_lote} · {l.estado}
                         </option>
