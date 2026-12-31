@@ -3,7 +3,9 @@
 
 CREATE TABLE IF NOT EXISTS asistente_memoria (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
+  categoria TEXT NOT NULL DEFAULT 'general',
   pregunta_clave TEXT NOT NULL,
+  variaciones TEXT NOT NULL DEFAULT '',
   respuesta_entrenada TEXT NOT NULL,
   aprobada INTEGER NOT NULL DEFAULT 1,
   valoracion INTEGER NOT NULL DEFAULT 1,
