@@ -31,7 +31,9 @@ import {
 } from '../utils/herramientas';
 import { getComparePopupButtonText } from '../utils/parcelTableCollapse';
 import { getReservationStatus } from '../utils/reservations';
+import { getLote360Photos } from '../utils/tour360';
 import { SolarArrayPreviewSvg } from './SolarArrayPreviewSvg';
+import { Tour360Viewer } from './Tour360Viewer';
 
 interface ParcelMapPopupProps {
   open: boolean;
@@ -75,6 +77,8 @@ export function ParcelMapPopup({
   const [activeToolTab, setActiveToolTab] = useState<'resumen' | 'pozo_cierre' | 'solar'>(
     'resumen'
   );
+  const [showInline360, setShowInline360] = useState(false);
+  const [inline360Idx, setInline360Idx] = useState(0);
   const [pozoMetersOverride, setPozoMetersOverride] = useState<{
     lote: string;
     meters: number;
@@ -414,41 +418,111 @@ export function ParcelMapPopup({
                 )}
               </div>
 
-              {lote.vista_360_url && isAiGeneratedMediaUrl(lote.vista_360_url) && (
-                <button
-                  type="button"
-                  onClick={onOpen360}
-                  className="group relative w-full rounded-xl overflow-hidden border border-stone-200/70 bg-stone-900 aspect-video block text-left cursor-pointer"
-                >
-                  <img
-                    src={lote.vista_360_url}
-                    alt={`Visualización referencial Parcela #${lote.numero_lote}`}
-                    referrerPolicy="no-referrer"
-                    className="w-full h-full object-cover"
-                  />
-                  <span className="absolute bottom-2 left-2 px-2 py-0.5 rounded-md bg-stone-900/75 backdrop-blur-xs text-white text-[10px] font-medium">
-                    Visualización referencial (IA)
-                  </span>
-                </button>
-              )}
+              {(() => {
+                const lote360List = getLote360Photos(lote);
+                const has360 = lote360List.length > 0;
+                const activeInlinePhoto = lote360List[inline360Idx] || lote360List[0];
 
-              <div className="grid grid-cols-2 gap-2">
-                <button
-                  type="button"
-                  onClick={onOpen360}
-                  className="inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-medium text-stone-800 bg-stone-50/80 border border-stone-200/70 hover:bg-stone-100 rounded-xl transition-all duration-200 hover:scale-[1.03] active:scale-[0.96] cursor-pointer"
-                >
-                  <Camera className="w-3.5 h-3.5 text-stone-600" aria-hidden="true" />
-                  <span>Vista 360° Dron</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => onScrollToContactForm(lote.numero_lote)}
-                  className="inline-flex items-center justify-center px-3 py-2 text-xs font-medium text-stone-800 bg-stone-50/80 border border-stone-200/70 hover:bg-stone-100 rounded-xl transition-all duration-200 hover:scale-[1.03] active:scale-[0.96] cursor-pointer"
-                >
-                  Agendar Visita
-                </button>
-              </div>
+                return (
+                  <div className="space-y-2.5">
+                    {has360 && (
+                      <div className="flex items-center justify-between rounded-xl border border-stone-200 bg-stone-50 px-3 py-2">
+                        <div className="flex items-center gap-2 text-xs font-semibold text-stone-800">
+                          <Compass className="w-3.5 h-3.5 text-[#2D6A4F]" aria-hidden="true" />
+                          <span>Vista 360° ({lote360List.length})</span>
+                        </div>
+                        <button
+                          type="button"
+                          role="switch"
+                          aria-checked={showInline360}
+                          data-testid="parcel-popup-360-switch"
+                          onClick={() => setShowInline360((v) => !v)}
+                          className={`relative inline-flex h-5 w-9 items-center rounded-full transition-colors cursor-pointer ${
+                            showInline360 ? 'bg-[#2D6A4F]' : 'bg-stone-300'
+                          }`}
+                        >
+                          <span
+                            className={`inline-block h-3.5 w-3.5 transform rounded-full bg-white shadow transition-transform ${
+                              showInline360 ? 'translate-x-4.5' : 'translate-x-1'
+                            }`}
+                          />
+                        </button>
+                      </div>
+                    )}
+
+                    {has360 && showInline360 && activeInlinePhoto ? (
+                      <div className="space-y-2">
+                        <div className="relative h-48 w-full overflow-hidden rounded-xl border border-stone-200 bg-stone-950">
+                          <Tour360Viewer
+                            key={activeInlinePhoto.id}
+                            imageUrl={activeInlinePhoto.url_360}
+                            alt={activeInlinePhoto.titulo}
+                            northOffset={activeInlinePhoto.north_offset ?? 0}
+                            compact
+                            showRadar={false}
+                            testId="parcel-inline-360"
+                          />
+                        </div>
+                        {lote360List.length > 1 && (
+                          <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
+                            {lote360List.map((photo, idx) => (
+                              <button
+                                key={photo.id}
+                                type="button"
+                                onClick={() => setInline360Idx(idx)}
+                                className={`shrink-0 rounded-md border px-2 py-1 text-[11px] font-semibold cursor-pointer ${
+                                  idx === inline360Idx
+                                    ? 'border-[#2D6A4F] bg-emerald-50 text-emerald-900'
+                                    : 'border-stone-200 bg-white text-stone-600'
+                                }`}
+                              >
+                                {photo.titulo || `Toma #${idx + 1}`}
+                              </button>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    ) : (
+                      lote.vista_360_url &&
+                      isAiGeneratedMediaUrl(lote.vista_360_url) && (
+                        <button
+                          type="button"
+                          onClick={onOpen360}
+                          className="group relative w-full rounded-xl overflow-hidden border border-stone-200/70 bg-stone-900 aspect-video block text-left cursor-pointer"
+                        >
+                          <img
+                            src={lote.vista_360_url}
+                            alt={`Visualización referencial Parcela #${lote.numero_lote}`}
+                            referrerPolicy="no-referrer"
+                            className="w-full h-full object-cover"
+                          />
+                          <span className="absolute bottom-2 left-2 px-2 py-0.5 rounded-md bg-stone-900/75 backdrop-blur-xs text-white text-[10px] font-medium">
+                            Visualización referencial (IA)
+                          </span>
+                        </button>
+                      )
+                    )}
+
+                    <div className="grid grid-cols-2 gap-2">
+                      <button
+                        type="button"
+                        onClick={onOpen360}
+                        className="inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-medium text-stone-800 bg-stone-50/80 border border-stone-200/70 hover:bg-stone-100 rounded-xl transition-all duration-200 hover:scale-[1.03] active:scale-[0.96] cursor-pointer"
+                      >
+                        <Camera className="w-3.5 h-3.5 text-stone-600" aria-hidden="true" />
+                        <span>{has360 ? 'Ampliar 360°' : 'Vista 360° Dron'}</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => onScrollToContactForm(lote.numero_lote)}
+                        className="inline-flex items-center justify-center px-3 py-2 text-xs font-medium text-stone-800 bg-stone-50/80 border border-stone-200/70 hover:bg-stone-100 rounded-xl transition-all duration-200 hover:scale-[1.03] active:scale-[0.96] cursor-pointer"
+                      >
+                        Agendar Visita
+                      </button>
+                    </div>
+                  </div>
+                );
+              })()}
 
               {onToggleGuideToLote && (
                 <button

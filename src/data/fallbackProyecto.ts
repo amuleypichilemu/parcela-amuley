@@ -121,6 +121,118 @@ export const FALLBACK_CONFIG: ProjectConfig = {
       email: 'amuleypichilemu@gmail.com',
       pie_legal: 'Rol propio individual, listas para escriturar.',
     },
+    recorridos_360: [
+      {
+        id: 'recorrido_predio_aereo',
+        titulo: 'Vistas Aéreas del Predio',
+        categoria: 'Predio',
+        descripcion: 'Panorámicas aéreas de las lomas costeras, orientación solar y accesos interiores.',
+        portada_url: '/src/assets/images/drone_panorama_pichilemu_1797440865592.jpg',
+        escenas: [
+          {
+            id: 'esc_predio_1',
+            orden: 1,
+            titulo: 'Mirador Principal 360°',
+            descripcion_escena: 'Vista abierta hacia las lomas y la costa desde la zona alta del loteo.',
+            url_360: '/src/assets/images/drone_panorama_pichilemu_1797440865592.jpg',
+            north_offset: 18,
+            hotspots: [
+              {
+                id: 'hs_predio_1_2',
+                yaw: 48,
+                pitch: -6,
+                target_scene_id: 'esc_predio_2',
+                label: 'Ir a Camino y Vista Mar',
+              },
+            ],
+          },
+          {
+            id: 'esc_predio_2',
+            orden: 2,
+            titulo: 'Camino y Vista Mar',
+            descripcion_escena: 'Servidumbre interior compactada rodeada de vegetación nativa.',
+            url_360: '/src/assets/images/parcela_vista_mar_1797440652100.jpg',
+            north_offset: 340,
+            hotspots: [
+              {
+                id: 'hs_predio_2_1',
+                yaw: 215,
+                pitch: 4,
+                target_scene_id: 'esc_predio_1',
+                label: 'Volver a Mirador Principal',
+              },
+            ],
+          },
+        ],
+      },
+      {
+        id: 'recorrido_entorno_costero',
+        titulo: 'Entorno Costero de Pichilemu',
+        categoria: 'Entorno',
+        descripcion: 'Cercanía real con acantilados, bordes costeros y paisaje rural del sector.',
+        portada_url: '/src/assets/images/hero_pichilemu_coast_1797440650210.jpg',
+        escenas: [
+          {
+            id: 'esc_entorno_1',
+            orden: 1,
+            titulo: 'Costa y Horizonte',
+            descripcion_escena: 'Entorno natural a minutos del acceso principal.',
+            url_360: '/src/assets/images/hero_pichilemu_coast_1797440650210.jpg',
+            north_offset: 0,
+            hotspots: [
+              {
+                id: 'hs_entorno_1_2',
+                yaw: 95,
+                pitch: -4,
+                target_scene_id: 'esc_entorno_2',
+                label: 'Ver Lomas Interiores',
+              },
+            ],
+          },
+          {
+            id: 'esc_entorno_2',
+            orden: 2,
+            titulo: 'Lomas Interiores',
+            descripcion_escena: 'Transición entre el sector costero y las parcelas con bosque nativo.',
+            url_360: '/src/assets/images/drone_panorama_pichilemu_1797440865592.jpg',
+            north_offset: 90,
+            hotspots: [
+              {
+                id: 'hs_entorno_2_1',
+                yaw: 270,
+                pitch: 0,
+                target_scene_id: 'esc_entorno_1',
+                label: 'Volver a Costa y Horizonte',
+              },
+            ],
+          },
+        ],
+      },
+    ],
+    puntos_mapa_360: [
+      {
+        id: 'pin360_mirador',
+        titulo: 'Mirador Aéreo Central',
+        descripcion: 'Panorámica principal desde la parte alta del predio.',
+        lat: -34.4148,
+        lng: -71.9858,
+        url_360: '/src/assets/images/drone_panorama_pichilemu_1797440865592.jpg',
+        north_offset: 18,
+        recorrido_id: 'recorrido_predio_aereo',
+        escena_id: 'esc_predio_1',
+      },
+      {
+        id: 'pin360_acceso',
+        titulo: 'Vista Camino Interior',
+        descripcion: 'Acceso estabilizado y orientación norte-poniente.',
+        lat: -34.4158,
+        lng: -71.9869,
+        url_360: '/src/assets/images/parcela_vista_mar_1797440652100.jpg',
+        north_offset: 340,
+        recorrido_id: 'recorrido_predio_aereo',
+        escena_id: 'esc_predio_2',
+      },
+    ],
   },
 };
 

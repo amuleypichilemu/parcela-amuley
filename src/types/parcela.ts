@@ -18,11 +18,62 @@ export interface LoteRecord {
   pendiente_pct: number;
   rol_propio: boolean;
   vista_360_url: string;
+  vista_360_fotos?: LoteFoto360[];
+  vista_360_fotos_json?: string;
   notas: string;
   precio_modo_master?: 'uf' | 'clp';
   fecha_reserva?: string | null;
   fecha_venta?: string | null;
   updated_at: string;
+}
+
+export interface LoteFoto360 {
+  id: string;
+  titulo: string;
+  url_360: string;
+  north_offset?: number;
+  created_at?: string;
+}
+
+export interface Tour360Hotspot {
+  id: string;
+  pitch: number;
+  yaw: number;
+  target_scene_id: string;
+  label?: string;
+}
+
+export interface Tour360Scene {
+  id: string;
+  orden: number;
+  titulo: string;
+  descripcion_escena: string;
+  url_360: string;
+  north_offset: number;
+  hotspots: Tour360Hotspot[];
+}
+
+export type Tour360Categoria = 'Entorno' | 'Predio' | 'Accesos';
+
+export interface Tour360Collection {
+  id: string;
+  titulo: string;
+  categoria: Tour360Categoria | string;
+  descripcion: string;
+  portada_url: string;
+  escenas: Tour360Scene[];
+}
+
+export interface PuntoMapa360 {
+  id: string;
+  titulo: string;
+  descripcion?: string;
+  lat: number;
+  lng: number;
+  url_360: string;
+  north_offset: number;
+  recorrido_id?: string;
+  escena_id?: string;
 }
 
 export interface AvanceObraRecord {
@@ -93,6 +144,8 @@ export interface WebContentConfig {
     email?: string;
     pie_legal?: string;
   };
+  recorridos_360?: Tour360Collection[];
+  puntos_mapa_360?: PuntoMapa360[];
 }
 
 export interface VideoPromocional {
@@ -102,6 +155,7 @@ export interface VideoPromocional {
   titulo: string;
   descripcion?: string;
   is_short?: boolean;
+  es_360?: boolean;
   activo: boolean;
   orden?: number;
 }

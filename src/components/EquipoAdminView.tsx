@@ -37,6 +37,7 @@ import { VideosYouTubeTab } from './VideosYouTubeTab';
 import { PostventaTab } from './PostventaTab';
 import { AdminVisitasPanel } from './AdminVisitasPanel';
 import { ColoresTemaTab } from './admin/ColoresTemaTab';
+import { Tour360AdminTab } from './admin/Tour360AdminTab';
 import { VentaExpedienteModal } from './VentaExpedienteModal';
 import { DEFAULT_COMPRA_TRANQUILIDAD, DEFAULT_PUNTOS_INTERES } from '../data/fallbackProyecto';
 import type {
@@ -46,6 +47,7 @@ import type {
   DocumentoLegalRecord,
   EstadoLote,
   LegalDocSlotId,
+  LoteFoto360,
   LoteRecord,
   ParcelaFeatureCollection,
   ProjectConfig,
@@ -77,6 +79,13 @@ import {
 import { descargarBrochureProyectoPDF } from '../utils/brochurePdf';
 import { buildSellerReferralLink } from '../utils/referral';
 import { getReservationStatus } from '../utils/reservations';
+import {
+  createTourId,
+  getLote360Photos,
+  upload360Queue,
+  type Optimized360Result,
+  type Tour360QueueProgress,
+} from '../utils/tour360';
 
 interface AdminUser {
   email: string;
@@ -125,6 +134,9 @@ interface EquipoAdminViewProps {
     fecha_emision: string;
   }) => Promise<void>;
   onDeleteLegalDoc: (tipo_doc: LegalDocSlotId) => Promise<void>;
+  onUploadTour360Media?: (
+    optimized: Optimized360Result
+  ) => Promise<{ url: string; r2_key?: string }>;
   onApplyAiMedia?: (result: {
     target: 'portada' | 'parcela';
     url: string;
@@ -165,6 +177,7 @@ export function EquipoAdminView({
   onUploadAvanceMedia,
   onUploadLegalDoc,
   onDeleteLegalDoc,
+  onUploadTour360Media,
   onApplyAiMedia,
   onOpenLogoModal,
   proyectos,
@@ -189,6 +202,7 @@ export function EquipoAdminView({
     | 'lotes'
     | 'avances'
     | 'videos'
+    | 'tour360'
     | 'legal'
     | 'ia'
     | 'content'
@@ -205,6 +219,35 @@ export function EquipoAdminView({
   const [iaTargetLote, setIaTargetLote] = useState<string | null>(null);
   const [ventaModalLote, setVentaModalLote] = useState<LoteRecord | null>(null);
   const [selectedLote, setSelectedLote] = useState<string>(lotes[0]?.numero_lote ?? '1');
+  const [lote360Uploading, setLote360Uploading] = useState(false);
+  const [lote360Progress, setLote360Progress] = useState<Tour360QueueProgress | null>(null);
+
+  const defaultUploadTour360Media = async (
+    optimized: Optimized360Result
+  ): Promise<{ url: string; r2_key?: string }> => {
+    if (onUploadTour360Media) return onUploadTour360Media(optimized);
+    if (!authToken) throw new Error('Sesión administrativa requerida para subir imágenes 360°.');
+    const projId = config.id ? `?proyecto_id=${encodeURIComponent(String(config.id))}` : '';
+    const res = await fetch(`/api/admin/actualizar${projId}`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${authToken}`,
+      },
+      body: JSON.stringify({
+        tipo: 'tour360_upload_media',
+        proyecto_id: config.id,
+        filename: optimized.filename,
+        contentType: optimized.contentType,
+        base64Data: optimized.base64Data,
+      }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || !data?.url) {
+      throw new Error(data?.error || 'No se pudo subir la fotografía 360° a R2.');
+    }
+    return { url: String(data.url), r2_key: data.r2_key ? String(data.r2_key) : undefined };
+  };
 
   // Lote form state
   const [rolSii, setRolSii] = useState('');
@@ -1942,6 +1985,7 @@ export function EquipoAdminView({
                 ['lotes', 'Lotes y Precios'],
                 ['avances', 'Avance de Obra'],
                 ['videos', '🎬 Videos YouTube'],
+                ['tour360', '🌐 Recorridos 360°'],
                 ['legal', '⚖️ Carpeta Legal (R2)'],
                 ['ia', '🎨 Estudio Visual IA'],
                 ['content', '📝 Textos y Contenido Web'],
@@ -1976,6 +2020,14 @@ export function EquipoAdminView({
 
           {activeTab === 'videos' && (
             <VideosYouTubeTab config={config} onSaveConfig={onSaveConfig} />
+          )}
+
+          {activeTab === 'tour360' && (
+            <Tour360AdminTab
+              config={config}
+              onSaveConfig={onSaveConfig}
+              onUpload360Media={defaultUploadTour360Media}
+            />
           )}
 
           {activeTab === 'content' && (
@@ -3276,6 +3328,134 @@ export function EquipoAdminView({
                     <span>🎨 Generar Imagen IA para Parcela #{selectedLote}</span>
                   </button>
                 </div>
+
+                {/* Fotografías 360° individuales por parcela (protegidas ante reimportación DXF) */}
+                {(() => {
+                  const lote360Photos: LoteFoto360[] = getLote360Photos(currentLoteRecord);
+                  const handleUploadLote360 = async (filesList: FileList | null) => {
+                    if (!filesList || filesList.length === 0) return;
+                    const files = Array.from(filesList).filter(
+                      (f) => /\.(jpe?g|webp|png)$/i.test(f.name) || f.type.startsWith('image/')
+                    );
+                    if (files.length === 0) return;
+                    setLote360Uploading(true);
+                    setLoteStatusMsg(null);
+                    try {
+                      const { uploaded, errors } = await upload360Queue(
+                        files,
+                        defaultUploadTour360Media,
+                        (p) => setLote360Progress(p)
+                      );
+                      if (uploaded.length > 0) {
+                        const added: LoteFoto360[] = uploaded.map((item, idx) => ({
+                          id: createTourId('lote360'),
+                          titulo: item.titulo || `Vista 360° #${lote360Photos.length + idx + 1}`,
+                          url_360: item.url,
+                          north_offset: 0,
+                          created_at: new Date().toISOString(),
+                        }));
+                        const merged = [...lote360Photos, ...added];
+                        await onSaveLote(selectedLote, {
+                          vista_360_fotos: merged,
+                          vista_360_url: merged[0]?.url_360 || '',
+                        });
+                        setLoteStatusIsError(false);
+                        setLoteStatusMsg(
+                          `${uploaded.length} toma(s) 360° subidas y vinculadas a Parcela #${selectedLote}.`
+                        );
+                      }
+                      if (errors.length > 0) {
+                        setLoteStatusIsError(true);
+                        setLoteStatusMsg(`Error subiendo 360°: ${errors[0].message}`);
+                      }
+                    } finally {
+                      setLote360Uploading(false);
+                    }
+                  };
+
+                  const handleRemoveLote360 = async (photoId: string) => {
+                    const next = lote360Photos.filter((p) => p.id !== photoId);
+                    await onSaveLote(selectedLote, {
+                      vista_360_fotos: next,
+                      vista_360_url: next[0]?.url_360 || '',
+                    });
+                    setLoteStatusIsError(false);
+                    setLoteStatusMsg(`Foto 360° removida de Parcela #${selectedLote}.`);
+                  };
+
+                  return (
+                    <div className="rounded-lg border border-emerald-200/80 bg-emerald-50/40 p-3.5 space-y-3">
+                      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                        <div>
+                          <p className="text-xs font-semibold text-emerald-950">
+                            Fotos 360° de Parcela #{selectedLote} ({lote360Photos.length})
+                          </p>
+                          <p className="text-[11px] text-emerald-900/75">
+                            Se optimizan a máx. 4096×2048 en R2 y no se pierden al reimportar planos DXF.
+                          </p>
+                        </div>
+                        <label className="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white bg-[#2D6A4F] hover:bg-[#1B4332] rounded-lg cursor-pointer shrink-0">
+                          <Upload className="w-3.5 h-3.5" aria-hidden="true" />
+                          <span>{lote360Uploading ? 'Optimizando…' : 'Subir 360°'}</span>
+                          <input
+                            type="file"
+                            accept="image/jpeg,image/webp,image/png"
+                            multiple
+                            disabled={lote360Uploading}
+                            onChange={(e) => {
+                              void handleUploadLote360(e.target.files);
+                              e.target.value = '';
+                            }}
+                            className="sr-only"
+                          />
+                        </label>
+                      </div>
+
+                      {lote360Uploading && lote360Progress && (
+                        <div className="space-y-1">
+                          <div className="flex justify-between text-[11px] text-emerald-900 font-medium">
+                            <span className="truncate">{lote360Progress.currentFilename}</span>
+                            <span className="font-mono-nums">{lote360Progress.percent}%</span>
+                          </div>
+                          <div className="h-1.5 w-full rounded-full bg-emerald-200/80 overflow-hidden">
+                            <div
+                              className="h-full bg-[#2D6A4F] transition-all"
+                              style={{ width: `${lote360Progress.percent}%` }}
+                            />
+                          </div>
+                        </div>
+                      )}
+
+                      {lote360Photos.length > 0 && (
+                        <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                          {lote360Photos.map((photo) => (
+                            <div
+                              key={photo.id}
+                              className="relative group overflow-hidden rounded-lg border border-zinc-200 bg-white"
+                            >
+                              <img
+                                src={photo.url_360}
+                                alt={photo.titulo}
+                                className="h-16 w-full object-cover"
+                              />
+                              <div className="px-2 py-1 text-[10px] font-medium text-zinc-700 truncate">
+                                {photo.titulo}
+                              </div>
+                              <button
+                                type="button"
+                                onClick={() => void handleRemoveLote360(photo.id)}
+                                aria-label={`Quitar ${photo.titulo}`}
+                                className="absolute top-1 right-1 p-1 rounded-full bg-stone-950/75 text-white hover:bg-rose-600 transition-colors cursor-pointer"
+                              >
+                                <X className="w-3 h-3" aria-hidden="true" />
+                              </button>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })()}
 
                 <div className="flex flex-wrap items-center justify-between gap-4">
                   <button

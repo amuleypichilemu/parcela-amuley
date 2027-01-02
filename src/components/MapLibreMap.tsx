@@ -8,8 +8,10 @@ import type {
   LoteRecord,
   ParcelaFeature,
   ParcelaFeatureCollection,
+  PuntoMapa360,
   TipoParcelaFilter,
 } from '../types/parcela';
+import { buildVisionConeGeoJson } from '../utils/tour360';
 import {
   computeFeatureCentroid,
   DEFAULT_UF_RATE,
@@ -64,6 +66,12 @@ interface MapLibreMapProps {
   centroLng?: number;
   isFullscreen?: boolean;
   ufRate?: number;
+  puntosMapa360?: PuntoMapa360[];
+  showTour360Layer?: boolean;
+  activeTourPinId?: string | null;
+  viewerHeadingDeg?: number;
+  viewerFovDeg?: number;
+  onSelectTourPin?: (pin: PuntoMapa360) => void;
   onSelectLote: (numeroLote: string) => void;
 }
 
@@ -181,6 +189,12 @@ export function MapLibreMap({
   centroLng,
   isFullscreen,
   ufRate,
+  puntosMapa360 = [],
+  showTour360Layer = false,
+  activeTourPinId = null,
+  viewerHeadingDeg = 0,
+  viewerFovDeg = 75,
+  onSelectTourPin,
   onSelectLote,
 }: MapLibreMapProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -872,6 +886,106 @@ export function MapLibreMap({
       });
     }
   }, [focusLoteTrigger, centroLat, centroLng]);
+
+  // 360° Map Pins + Live Vision Cone overlay
+  const tourMarkersRef = useRef<maplibregl.Marker[]>([]);
+  const tourPins = puntosMapa360;
+  const onSelectTourPinRef = useRef(onSelectTourPin);
+  onSelectTourPinRef.current = onSelectTourPin;
+
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map) return;
+
+    tourMarkersRef.current.forEach((m) => m.remove());
+    tourMarkersRef.current = [];
+
+    if (!showTour360Layer || !tourPins || tourPins.length === 0) return;
+
+    tourPins.forEach((pin) => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.setAttribute('data-testid', `map-pin-360-${pin.id}`);
+      btn.setAttribute('aria-label', `Ver panorama 360° ${pin.titulo}`);
+      const isActive = pin.id === activeTourPinId;
+      btn.className = `flex items-center justify-center rounded-full border-2 shadow-lg transition-transform duration-150 cursor-pointer ${
+        isActive
+          ? 'h-10 w-10 scale-110 border-white bg-emerald-600 text-white'
+          : 'h-9 w-9 border-white bg-stone-900/90 text-white hover:scale-110 hover:bg-emerald-700'
+      }`;
+      btn.innerHTML =
+        '<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20"/><path d="M2 12h20"/></svg>';
+      btn.title = `${pin.titulo} · 360°`;
+      btn.addEventListener('click', (ev) => {
+        ev.stopPropagation();
+        onSelectTourPinRef.current?.(pin);
+      });
+
+      const marker = new maplibregl.Marker({ element: btn })
+        .setLngLat([pin.lng, pin.lat])
+        .addTo(map);
+      tourMarkersRef.current.push(marker);
+    });
+
+    return () => {
+      tourMarkersRef.current.forEach((m) => m.remove());
+      tourMarkersRef.current = [];
+    };
+  }, [showTour360Layer, tourPins, activeTourPinId]);
+
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !styleLoadedRef.current) return;
+
+    const coneSourceId = 'tour360-cone-src';
+    const coneFillId = 'tour360-cone-fill';
+    const coneLineId = 'tour360-cone-line';
+
+    const activePin =
+      showTour360Layer && activeTourPinId
+        ? tourPins.find((p) => p.id === activeTourPinId) || null
+        : null;
+
+    const fc: GeoJSON.FeatureCollection = activePin
+      ? {
+          type: 'FeatureCollection',
+          features: [
+            buildVisionConeGeoJson(
+              activePin.lng,
+              activePin.lat,
+              viewerHeadingDeg,
+              viewerFovDeg,
+              140
+            ),
+          ],
+        }
+      : EMPTY_FC;
+
+    const existing = map.getSource(coneSourceId) as maplibregl.GeoJSONSource | undefined;
+    if (existing) {
+      existing.setData(fc);
+    } else if (activePin) {
+      map.addSource(coneSourceId, { type: 'geojson', data: fc });
+      map.addLayer({
+        id: coneFillId,
+        type: 'fill',
+        source: coneSourceId,
+        paint: {
+          'fill-color': '#10b981',
+          'fill-opacity': 0.28,
+        },
+      });
+      map.addLayer({
+        id: coneLineId,
+        type: 'line',
+        source: coneSourceId,
+        paint: {
+          'line-color': '#059669',
+          'line-width': 2,
+        },
+      });
+    }
+  }, [showTour360Layer, activeTourPinId, viewerHeadingDeg, viewerFovDeg, tourPins]);
 
   return (
     <div className="amuley-map-container relative w-full h-full">

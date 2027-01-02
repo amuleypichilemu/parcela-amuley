@@ -44,6 +44,7 @@ export function VideosYouTubeTab({ config, onSaveConfig }: VideosYouTubeTabProps
   const [newTitulo, setNewTitulo] = useState('');
   const [newDescripcion, setNewDescripcion] = useState('');
   const [newIsShort, setNewIsShort] = useState(false);
+  const [newEs360, setNewEs360] = useState(false);
   const [newActivo, setNewActivo] = useState(true);
   const [formError, setFormError] = useState<string | null>(null);
 
@@ -70,6 +71,7 @@ export function VideosYouTubeTab({ config, onSaveConfig }: VideosYouTubeTabProps
   const [editDescripcion, setEditDescripcion] = useState('');
   const [editUrl, setEditUrl] = useState('');
   const [editIsShort, setEditIsShort] = useState(false);
+  const [editEs360, setEditEs360] = useState(false);
   const [editError, setEditError] = useState<string | null>(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
 
@@ -79,6 +81,7 @@ export function VideosYouTubeTab({ config, onSaveConfig }: VideosYouTubeTabProps
     setEditDescripcion(vid.descripcion ?? '');
     setEditUrl(vid.youtube_url);
     setEditIsShort(Boolean(vid.is_short));
+    setEditEs360(Boolean(vid.es_360));
     setEditError(null);
     setConfirmDeleteId(null);
   };
@@ -114,6 +117,7 @@ export function VideosYouTubeTab({ config, onSaveConfig }: VideosYouTubeTabProps
               titulo: editTitulo.trim(),
               descripcion: editDescripcion.trim(),
               is_short: nextIsShort,
+              es_360: editEs360,
             }
           : v
       )
@@ -151,6 +155,7 @@ export function VideosYouTubeTab({ config, onSaveConfig }: VideosYouTubeTabProps
       titulo: newTitulo.trim(),
       descripcion: newDescripcion.trim(),
       is_short: nextIsShort,
+      es_360: newEs360,
       activo: newActivo,
       orden: videos.length + 1,
     };
@@ -160,6 +165,7 @@ export function VideosYouTubeTab({ config, onSaveConfig }: VideosYouTubeTabProps
     setNewTitulo('');
     setNewDescripcion('');
     setNewIsShort(false);
+    setNewEs360(false);
     setNewActivo(true);
     setStatusMsg('Video agregado a la lista. Recuerda presionar "Guardar Cambios" para sincronizar D1.');
     setStatusIsError(false);
@@ -379,6 +385,16 @@ export function VideosYouTubeTab({ config, onSaveConfig }: VideosYouTubeTabProps
                 <label className="inline-flex items-center gap-2 cursor-pointer text-xs text-stone-700">
                   <input
                     type="checkbox"
+                    checked={newEs360}
+                    onChange={(e) => setNewEs360(e.target.checked)}
+                    className="rounded text-[#2D6A4F] focus:ring-[#2D6A4F]"
+                  />
+                  <span>Es Video 360° (muestra enlace interactivo a YouTube)</span>
+                </label>
+
+                <label className="inline-flex items-center gap-2 cursor-pointer text-xs text-stone-700">
+                  <input
+                    type="checkbox"
                     checked={newActivo}
                     onChange={(e) => setNewActivo(e.target.checked)}
                     className="rounded text-[#2D6A4F] focus:ring-[#2D6A4F]"
@@ -531,15 +547,26 @@ export function VideosYouTubeTab({ config, onSaveConfig }: VideosYouTubeTabProps
                       </div>
                     </div>
 
-                    <label className="inline-flex items-center gap-2 text-xs text-stone-700 cursor-pointer">
-                      <input
-                        type="checkbox"
-                        checked={editIsShort}
-                        onChange={(e) => setEditIsShort(e.target.checked)}
-                        className="rounded text-[#2D6A4F]"
-                      />
-                      <span>Formato Short / Vertical (9:16)</span>
-                    </label>
+                    <div className="flex flex-wrap items-center gap-5">
+                      <label className="inline-flex items-center gap-2 text-xs text-stone-700 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={editIsShort}
+                          onChange={(e) => setEditIsShort(e.target.checked)}
+                          className="rounded text-[#2D6A4F]"
+                        />
+                        <span>Formato Short / Vertical (9:16)</span>
+                      </label>
+                      <label className="inline-flex items-center gap-2 text-xs text-stone-700 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={editEs360}
+                          onChange={(e) => setEditEs360(e.target.checked)}
+                          className="rounded text-[#2D6A4F]"
+                        />
+                        <span>Es Video 360°</span>
+                      </label>
+                    </div>
 
                     {editError && (
                       <p className="text-xs text-red-600 font-semibold">{editError}</p>
@@ -612,6 +639,11 @@ export function VideosYouTubeTab({ config, onSaveConfig }: VideosYouTubeTabProps
                         {vid.is_short && (
                           <span className="text-[10px] font-bold text-rose-600 uppercase">
                             Vertical 9:16
+                          </span>
+                        )}
+                        {vid.es_360 && (
+                          <span className="text-[10px] font-bold text-emerald-700 uppercase">
+                            Video 360°
                           </span>
                         )}
                       </div>

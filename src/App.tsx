@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Crosshair, Layers, LocateFixed } from 'lucide-react';
+import { Compass, Crosshair, Layers, LocateFixed } from 'lucide-react';
 import { AdminAuthModal, type AdminUser } from './components/AdminAuthModal';
 import { AmuleyLogo } from './components/AmuleyLogo';
 import { AvancesObraSection } from './components/AvancesObraSection';
@@ -20,6 +20,7 @@ import { OfflineFieldModal } from './components/OfflineFieldModal';
 import { ParcelTableSection } from './components/ParcelTableSection';
 import { ParcelMapPopup } from './components/ParcelMapPopup';
 import { QuickGuideModal } from './components/QuickGuideModal';
+import { Recorridos360Section } from './components/Recorridos360Section';
 import { TopMarqueeStrip } from './components/TopMarqueeStrip';
 import { VideosSection } from './components/VideosSection';
 import { Visor360Modal } from './components/Visor360Modal';
@@ -42,8 +43,10 @@ import type {
   ParcelaFeatureCollection,
   ProjectConfig,
   ProjectSummary,
+  PuntoMapa360,
   TipoParcelaFilter,
 } from './types/parcela';
+import { getLote360Photos, type Optimized360Result } from './utils/tour360';
 import { evaluarPosicionEnLoteo } from './utils/herramientas';
 import {
   computeFeatureCentroid,
@@ -163,6 +166,12 @@ export default function App() {
 
   // Modals & comparator state
   const [modal360Open, setModal360Open] = useState(false);
+  const [showTour360Layer, setShowTour360Layer] = useState(false);
+  const [activeTourPin, setActiveTourPin] = useState<PuntoMapa360 | null>(null);
+  const [viewerHeadingDeg, setViewerHeadingDeg] = useState(0);
+  const [viewerFovDeg, setViewerFovDeg] = useState(75);
+  const [activeTourCollectionId, setActiveTourCollectionId] = useState<string | null>(null);
+  const [activeTourSceneId, setActiveTourSceneId] = useState<string | null>(null);
   const [whatsappModalOpen, setWhatsappModalOpen] = useState(false);
   const [activeWhatsAppLoteNumber, setActiveWhatsAppLoteNumber] = useState<string | null>(null);
   const [cotizacionModalOpen, setCotizacionModalOpen] = useState(false);
@@ -1062,6 +1071,29 @@ export default function App() {
           onUploadAvanceMedia={handleUploadAvanceMedia}
           onUploadLegalDoc={handleUploadLegalDoc}
           onDeleteLegalDoc={handleDeleteLegalDoc}
+          onUploadTour360Media={async (optimized: Optimized360Result) => {
+            if (!authToken) throw new Error('Sesión administrativa requerida.');
+            const query = activeProyectoId ? `?proyecto_id=${encodeURIComponent(String(activeProyectoId))}` : '';
+            const res = await fetch(`/api/admin/actualizar${query}`, {
+              method: 'POST',
+              headers: {
+                'Content-Type': 'application/json',
+                Authorization: `Bearer ${authToken}`,
+              },
+              body: JSON.stringify({
+                tipo: 'tour360_upload_media',
+                proyecto_id: activeProyectoId,
+                filename: optimized.filename,
+                contentType: optimized.contentType,
+                base64Data: optimized.base64Data,
+              }),
+            });
+            const data = await res.json().catch(() => ({}));
+            if (!res.ok || !data?.url) {
+              throw new Error(data?.error || 'No se pudo subir la fotografía 360° a R2.');
+            }
+            return { url: String(data.url), r2_key: data.r2_key ? String(data.r2_key) : undefined };
+          }}
           onApplyAiMedia={(result) => {
             if (result.target === 'portada') {
               const nextHero = result.hero_image_url || result.url;
@@ -1383,6 +1415,15 @@ export default function App() {
                   guidedLoteNumber={guidedLoteNumber}
                   centroLat={config.centro_lat}
                   centroLng={config.centro_lng}
+                  puntosMapa360={config.contenido_web?.puntos_mapa_360 ?? []}
+                  showTour360Layer={showTour360Layer}
+                  activeTourPinId={activeTourPin?.id ?? null}
+                  viewerHeadingDeg={viewerHeadingDeg}
+                  viewerFovDeg={viewerFovDeg}
+                  onSelectTourPin={(pin) => {
+                    setActiveTourPin(pin);
+                    setViewerHeadingDeg(pin.north_offset || 0);
+                  }}
                   onSelectLote={(num) => {
                     setSelectedLoteNumber(num);
                     setMapPopupOpen(true);
@@ -1459,6 +1500,28 @@ export default function App() {
                       <Crosshair className="w-3.5 h-3.5 text-stone-600" aria-hidden="true" />
                       <span>Centrar</span>
                     </button>
+
+                    {(config.contenido_web?.puntos_mapa_360?.length ?? 0) > 0 && (
+                      <button
+                        type="button"
+                        data-testid="toggle-tour360-layer"
+                        aria-pressed={showTour360Layer}
+                        onClick={() => {
+                          setShowTour360Layer((prev) => {
+                            if (prev) setActiveTourPin(null);
+                            return !prev;
+                          });
+                        }}
+                        className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-full transition-all duration-200 hover:scale-[1.03] active:scale-[0.96] whitespace-nowrap cursor-pointer ${
+                          showTour360Layer
+                            ? 'bg-[#2D6A4F] text-white'
+                            : 'text-stone-800 hover:bg-stone-200/60'
+                        }`}
+                      >
+                        <Compass className="w-3.5 h-3.5" aria-hidden="true" />
+                        <span>Capa Tour 360°</span>
+                      </button>
+                    )}
                   </div>
                 </div>
               </div>
@@ -1614,6 +1677,22 @@ export default function App() {
         {/* 2. Bitácora Visual "Avance de Obra y Urbanización" */}
         <AvancesObraSection avances={avances} config={config} />
 
+        {/* Recorridos Virtuales 360° por Colecciones */}
+        <Recorridos360Section
+          recorridos={config.contenido_web?.recorridos_360}
+          brandName={config.brand_name}
+          activeTourId={activeTourCollectionId}
+          activeSceneId={activeTourSceneId}
+          onOpenTour={(tourId, sceneId) => {
+            setActiveTourCollectionId(tourId);
+            setActiveTourSceneId(sceneId || null);
+          }}
+          onCloseTour={() => {
+            setActiveTourCollectionId(null);
+            setActiveTourSceneId(null);
+          }}
+        />
+
         {/* Videos Promocionales y Recorridos (YouTube) - 100% condicional */}
         <VideosSection
           videos={config.videos_promocionales}
@@ -1710,13 +1789,28 @@ export default function App() {
       </footer>
 
       <Visor360Modal
-        open={modal360Open}
-        loteNumber={selectedLote?.numero_lote ?? '1'}
+        isOpen={modal360Open}
+        title={`Parcela #${selectedLote?.numero_lote ?? '1'}`}
+        subtitle={config.brand_name}
+        photos={getLote360Photos(selectedLote)}
         imageUrl={
           selectedLote?.vista_360_url ||
           '/src/assets/images/drone_panorama_pichilemu_1797440865592.jpg'
         }
         onClose={() => setModal360Open(false)}
+      />
+
+      <Visor360Modal
+        isOpen={Boolean(activeTourPin)}
+        title={activeTourPin?.titulo || 'Punto 360°'}
+        subtitle={activeTourPin?.descripcion || config.brand_name}
+        imageUrl={activeTourPin?.url_360 || ''}
+        northOffset={activeTourPin?.north_offset ?? 0}
+        onHeadingChange={(heading, fov) => {
+          setViewerHeadingDeg(heading);
+          setViewerFovDeg(fov);
+        }}
+        onClose={() => setActiveTourPin(null)}
       />
 
       {/* 4. Modal Inteligente de Captura Previa a WhatsApp */}

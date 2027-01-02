@@ -1,12 +1,30 @@
 import { useState } from 'react';
-import { Film, Play, Sparkles } from 'lucide-react';
+import { ExternalLink, Film, Play, Sparkles } from 'lucide-react';
 import type { VideoPromocional } from '../types/parcela';
 import {
   YOUTUBE_IFRAME_ALLOW,
   getYouTubeEmbedUrl,
   getYouTubeThumbnailUrl,
+  getYouTubeWatchUrl,
   sortVideos,
 } from '../utils/youtube';
+
+function Video360Action({ video }: { video: VideoPromocional }) {
+  if (!video.es_360) return null;
+  return (
+    <div className="pt-1.5">
+      <a
+        href={getYouTubeWatchUrl(video.video_id, video.is_short)}
+        target="_blank"
+        rel="noopener noreferrer"
+        className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-200 bg-emerald-50 hover:bg-emerald-100 px-3 py-1.5 text-xs font-semibold text-emerald-900 transition-colors"
+      >
+        <ExternalLink className="w-3.5 h-3.5 text-emerald-700" aria-hidden="true" />
+        <span>Abrir experiencia 360° interactiva en YouTube</span>
+      </a>
+    </div>
+  );
+}
 
 interface VideosSectionProps {
   videos?: VideoPromocional[];
@@ -79,11 +97,14 @@ function LayoutOneVideo({ video }: { video: VideoPromocional }) {
       </div>
 
       <div className="text-center max-w-2xl mx-auto space-y-2">
-        {isShort && (
-          <span className="inline-block px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider bg-rose-50 border border-rose-200 text-rose-700 rounded-full">
-            YouTube Short (9:16)
-          </span>
-        )}
+        <div className="flex flex-wrap items-center justify-center gap-2 text-[11px] font-bold uppercase tracking-wider">
+          {video.es_360 && (
+            <span className="text-emerald-700">VIDEO 360°</span>
+          )}
+          {isShort && (
+            <span className="text-rose-700">YouTube Short (9:16)</span>
+          )}
+        </div>
         <h3 className="font-display text-xl sm:text-2xl font-bold text-stone-900">
           {video.titulo}
         </h3>
@@ -92,6 +113,7 @@ function LayoutOneVideo({ video }: { video: VideoPromocional }) {
             {video.descripcion}
           </p>
         )}
+        <Video360Action video={video} />
       </div>
     </div>
   );
@@ -129,10 +151,11 @@ function LayoutTwoVideos({ videos }: { videos: VideoPromocional[] }) {
 
             <div className="mt-4 flex-1 flex flex-col justify-between space-y-2">
               <div>
-                {isShort && (
-                  <span className="inline-block px-2 py-0.5 text-[9px] font-bold uppercase tracking-wider bg-rose-50 border border-rose-200 text-rose-700 rounded-full mb-1">
-                    Short
-                  </span>
+                {(isShort || video.es_360) && (
+                  <div className="flex items-center gap-2 text-[10px] font-bold uppercase tracking-wider mb-1">
+                    {video.es_360 && <span className="text-emerald-700">VIDEO 360°</span>}
+                    {isShort && <span className="text-rose-700">Short</span>}
+                  </div>
                 )}
                 <h3 className="font-display text-base sm:text-lg font-bold text-stone-900 leading-snug">
                   {video.titulo}
@@ -142,6 +165,7 @@ function LayoutTwoVideos({ videos }: { videos: VideoPromocional[] }) {
                     {video.descripcion}
                   </p>
                 )}
+                <Video360Action video={video} />
               </div>
             </div>
           </div>
@@ -182,14 +206,19 @@ function LayoutThreeVideos({ videos }: { videos: VideoPromocional[] }) {
         </div>
 
         <div className="bg-white p-5 rounded-2xl border border-stone-200/70 shadow-xs space-y-1.5">
-          <div className="flex items-center gap-2">
-            <span className="px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider bg-emerald-100 text-emerald-800 rounded-md">
-              Reproduciendo
-            </span>
+          <div className="flex flex-wrap items-center gap-2 text-[10px] font-bold uppercase tracking-wider">
+            <span className="text-emerald-800">Reproduciendo</span>
+            {currentVideo.es_360 && (
+              <>
+                <span className="text-stone-300" aria-hidden="true">·</span>
+                <span className="text-emerald-700">VIDEO 360°</span>
+              </>
+            )}
             {isShort && (
-              <span className="px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider bg-rose-100 text-rose-800 rounded-md">
-                Short (9:16)
-              </span>
+              <>
+                <span className="text-stone-300" aria-hidden="true">·</span>
+                <span className="text-rose-700">Short (9:16)</span>
+              </>
             )}
           </div>
           <h3 className="font-display text-lg sm:text-xl font-bold text-stone-900">
@@ -200,6 +229,7 @@ function LayoutThreeVideos({ videos }: { videos: VideoPromocional[] }) {
               {currentVideo.descripcion}
             </p>
           )}
+          <Video360Action video={currentVideo} />
         </div>
       </div>
 
@@ -315,14 +345,21 @@ function LayoutFourPlusVideos({ videos }: { videos: VideoPromocional[] }) {
 
         <div className="bg-white p-5 sm:p-6 rounded-2xl border border-stone-200/70 shadow-xs flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
           <div className="space-y-1">
-            <div className="flex items-center gap-2">
-              <span className="px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider bg-emerald-100 text-emerald-800 rounded-md">
+            <div className="flex flex-wrap items-center gap-2 text-[10px] font-bold uppercase tracking-wider">
+              <span className="text-emerald-800">
                 Reproduciendo Video {selectedIdx + 1} de {videos.length}
               </span>
+              {currentVideo.es_360 && (
+                <>
+                  <span className="text-stone-300" aria-hidden="true">·</span>
+                  <span className="text-emerald-700">VIDEO 360°</span>
+                </>
+              )}
               {isShort && (
-                <span className="px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider bg-rose-100 text-rose-800 rounded-md">
-                  Short 9:16
-                </span>
+                <>
+                  <span className="text-stone-300" aria-hidden="true">·</span>
+                  <span className="text-rose-700">Short 9:16</span>
+                </>
               )}
             </div>
             <h3 className="font-display text-lg sm:text-xl font-bold text-stone-900">
@@ -333,6 +370,7 @@ function LayoutFourPlusVideos({ videos }: { videos: VideoPromocional[] }) {
                 {currentVideo.descripcion}
               </p>
             )}
+            <Video360Action video={currentVideo} />
           </div>
 
           <div className="flex items-center gap-1.5 shrink-0 text-xs font-semibold text-stone-500 bg-stone-50 px-3 py-1.5 rounded-lg border border-stone-200/70 self-start sm:self-auto">
