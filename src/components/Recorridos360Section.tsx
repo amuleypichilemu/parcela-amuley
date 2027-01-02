@@ -4,9 +4,16 @@ import type { Tour360Collection, Tour360Hotspot } from '../types/parcela';
 import { normalizeRecorridos360, sortTourScenes } from '../utils/tour360';
 import { Tour360Viewer } from './Tour360Viewer';
 
+export const DEFAULT_RECORRIDOS_360_TITULO =
+  'Explora cada sector en vista esférica interactiva';
+export const DEFAULT_RECORRIDOS_360_BAJADA =
+  'Selecciona una colección para navegar sus tomas panorámicas conectadas, girar libremente en 360° y orientarte con la brújula y el radar.';
+
 interface Recorridos360SectionProps {
   recorridos?: Tour360Collection[];
   brandName?: string;
+  titulo?: string;
+  bajada?: string;
   activeTourId?: string | null;
   activeSceneId?: string | null;
   onOpenTour?: (tourId: string, sceneId?: string) => void;
@@ -15,7 +22,8 @@ interface Recorridos360SectionProps {
 
 export function Recorridos360Section({
   recorridos = [],
-  brandName = 'el proyecto',
+  titulo,
+  bajada,
   activeTourId,
   activeSceneId,
   onOpenTour,
@@ -109,10 +117,10 @@ export function Recorridos360Section({
             Recorridos Virtuales 360°
           </p>
           <h2 className="font-display text-2xl sm:text-3xl lg:text-4xl font-bold text-stone-900 tracking-tight">
-            Explora {brandName} por Colecciones
+            {titulo?.trim() || DEFAULT_RECORRIDOS_360_TITULO}
           </h2>
           <p className="text-sm sm:text-base text-stone-600 leading-relaxed">
-            Recorre el entorno, los accesos y el predio en panorámicas equirectangulares interactivas con brújula sincronizada y flechas entre escenas.
+            {bajada?.trim() || DEFAULT_RECORRIDOS_360_BAJADA}
           </p>
         </div>
 

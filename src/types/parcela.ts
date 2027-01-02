@@ -147,6 +147,10 @@ export interface WebContentConfig {
   };
   recorridos_360?: Tour360Collection[];
   puntos_mapa_360?: PuntoMapa360[];
+  videos_titulo?: string;
+  videos_bajada?: string;
+  recorridos_360_titulo?: string;
+  recorridos_360_bajada?: string;
 }
 
 export interface VideoPromocional {

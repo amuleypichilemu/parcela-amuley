@@ -793,6 +793,21 @@ export function EquipoAdminView({
     config.contenido_web?.contacto?.pie_legal || 'Rol propio individual, listas para escriturar.'
   );
   const [webWhatsappNum, setWebWhatsappNum] = useState(config.whatsapp_number);
+  const [webVideosTitulo, setWebVideosTitulo] = useState(
+    config.contenido_web?.videos_titulo || 'Videos Promocionales y Recorridos en Terreno'
+  );
+  const [webVideosBajada, setWebVideosBajada] = useState(
+    config.contenido_web?.videos_bajada ||
+      'Descubre las vistas panorámicas, caminos de servidumbre, vegetación nativa y topografía real de nuestro proyecto a través de nuestros registros audiovisuales.'
+  );
+  const [webRecorridos360Titulo, setWebRecorridos360Titulo] = useState(
+    config.contenido_web?.recorridos_360_titulo ||
+      'Explora cada sector en vista esférica interactiva'
+  );
+  const [webRecorridos360Bajada, setWebRecorridos360Bajada] = useState(
+    config.contenido_web?.recorridos_360_bajada ||
+      'Selecciona una colección para navegar sus tomas panorámicas conectadas, girar libremente en 360° y orientarte con la brújula y el radar.'
+  );
 
   const [savingWebContent, setSavingWebContent] = useState(false);
   const [webContentMsg, setWebContentMsg] = useState<string | null>(null);
@@ -820,6 +835,7 @@ export function EquipoAdminView({
         puntos_interes: webPuntosInteres.filter((p) => p.nombre.trim().length > 0),
         compra_tranquilidad: webCompraConfig,
         contenido_web: {
+          ...(config.contenido_web || {}),
           hero: {
             badge: webHeroBadge,
             title: webHeroTitle,
@@ -843,6 +859,10 @@ export function EquipoAdminView({
             email: webContactoEmail,
             pie_legal: webContactoPie,
           },
+          videos_titulo: webVideosTitulo.trim(),
+          videos_bajada: webVideosBajada.trim(),
+          recorridos_360_titulo: webRecorridos360Titulo.trim(),
+          recorridos_360_bajada: webRecorridos360Bajada.trim(),
         },
       });
       setWebContentMsg('✓ Textos y contenido web guardados exitosamente en Cloudflare D1.');
@@ -988,6 +1008,21 @@ export function EquipoAdminView({
       config.contenido_web?.contacto?.pie_legal || 'Rol propio individual, listas para escriturar.'
     );
     setWebWhatsappNum(config.whatsapp_number);
+    setWebVideosTitulo(
+      config.contenido_web?.videos_titulo || 'Videos Promocionales y Recorridos en Terreno'
+    );
+    setWebVideosBajada(
+      config.contenido_web?.videos_bajada ||
+        'Descubre las vistas panorámicas, caminos de servidumbre, vegetación nativa y topografía real de nuestro proyecto a través de nuestros registros audiovisuales.'
+    );
+    setWebRecorridos360Titulo(
+      config.contenido_web?.recorridos_360_titulo ||
+        'Explora cada sector en vista esférica interactiva'
+    );
+    setWebRecorridos360Bajada(
+      config.contenido_web?.recorridos_360_bajada ||
+        'Selecciona una colección para navegar sus tomas panorámicas conectadas, girar libremente en 360° y orientarte con la brújula y el radar.'
+    );
 
     if (prevConfigIdRef.current !== config.id) {
       prevConfigIdRef.current = config.id;
@@ -2747,6 +2782,82 @@ export function EquipoAdminView({
                       onChange={(e) => setWebContactoPie(e.target.value)}
                       className="w-full px-3.5 py-2 text-xs border border-zinc-300 rounded-lg"
                     />
+                  </div>
+                </div>
+              </div>
+
+              {/* Sección 5: Encabezados de Videos y Recorridos Virtuales 360° */}
+              <div className="rounded-xl border border-zinc-200 bg-white p-6 space-y-5">
+                <div className="border-b border-zinc-200 pb-3">
+                  <h3 className="font-display text-sm font-bold text-zinc-900">
+                    Sección 5: Encabezados de Videos y Recorridos Virtuales 360°
+                  </h3>
+                  <p className="text-xs text-zinc-500">
+                    Personaliza el título principal y la bajada de ambas secciones públicas. Si quedan vacíos, se usan los textos por defecto.
+                  </p>
+                </div>
+
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+                  {/* Videos Promocionales */}
+                  <div className="space-y-3 rounded-lg border border-zinc-200/80 bg-zinc-50/60 p-4">
+                    <p className="text-xs font-bold text-zinc-900">Videos Promocionales</p>
+                    <div>
+                      <label className="block text-xs font-medium text-zinc-700 mb-1">
+                        Título de la sección Videos
+                      </label>
+                      <input
+                        type="text"
+                        value={webVideosTitulo}
+                        onChange={(e) => setWebVideosTitulo(e.target.value)}
+                        placeholder="Videos Promocionales y Recorridos en Terreno"
+                        data-testid="admin-videos-titulo-input"
+                        className="w-full px-3.5 py-2 text-xs bg-white border border-zinc-300 rounded-lg"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-medium text-zinc-700 mb-1">
+                        Bajada / Subtítulo de Videos
+                      </label>
+                      <textarea
+                        rows={3}
+                        value={webVideosBajada}
+                        onChange={(e) => setWebVideosBajada(e.target.value)}
+                        placeholder="Descubre las vistas panorámicas, caminos de servidumbre, vegetación nativa y topografía real de nuestro proyecto a través de nuestros registros audiovisuales."
+                        data-testid="admin-videos-bajada-input"
+                        className="w-full px-3.5 py-2 text-xs bg-white border border-zinc-300 rounded-lg leading-relaxed"
+                      />
+                    </div>
+                  </div>
+
+                  {/* Recorridos Virtuales 360° */}
+                  <div className="space-y-3 rounded-lg border border-zinc-200/80 bg-zinc-50/60 p-4">
+                    <p className="text-xs font-bold text-zinc-900">Recorridos Virtuales 360°</p>
+                    <div>
+                      <label className="block text-xs font-medium text-zinc-700 mb-1">
+                        Título de la sección Recorridos 360°
+                      </label>
+                      <input
+                        type="text"
+                        value={webRecorridos360Titulo}
+                        onChange={(e) => setWebRecorridos360Titulo(e.target.value)}
+                        placeholder="Explora cada sector en vista esférica interactiva"
+                        data-testid="admin-recorridos360-titulo-input"
+                        className="w-full px-3.5 py-2 text-xs bg-white border border-zinc-300 rounded-lg"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-medium text-zinc-700 mb-1">
+                        Bajada / Subtítulo de Recorridos 360°
+                      </label>
+                      <textarea
+                        rows={3}
+                        value={webRecorridos360Bajada}
+                        onChange={(e) => setWebRecorridos360Bajada(e.target.value)}
+                        placeholder="Selecciona una colección para navegar sus tomas panorámicas conectadas, girar libremente en 360° y orientarte con la brújula y el radar."
+                        data-testid="admin-recorridos360-bajada-input"
+                        className="w-full px-3.5 py-2 text-xs bg-white border border-zinc-300 rounded-lg leading-relaxed"
+                      />
+                    </div>
                   </div>
                 </div>
               </div>
