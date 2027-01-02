@@ -380,6 +380,10 @@ export function normalizePuntosMapa360(raw: unknown): PuntoMapa360[] {
       }
       const url = String(obj.url_360 || '').trim();
       if (url && !isSafe360MediaUrl(url)) return null;
+      const geoSource =
+        obj.geo_source === 'exif' || obj.geo_source === 'filename' || obj.geo_source === 'manual'
+          ? obj.geo_source
+          : undefined;
       return {
         id: String(obj.id || `pin360_${idx + 1}`).trim(),
         titulo: String(obj.titulo || `Punto 360° #${idx + 1}`).trim().slice(0, 120),
@@ -390,6 +394,7 @@ export function normalizePuntosMapa360(raw: unknown): PuntoMapa360[] {
         north_offset: normalizeYawDeg(Number(obj.north_offset ?? 0)),
         recorrido_id: typeof obj.recorrido_id === 'string' ? obj.recorrido_id.trim() : undefined,
         escena_id: typeof obj.escena_id === 'string' ? obj.escena_id.trim() : undefined,
+        ...(geoSource ? { geo_source: geoSource } : {}),
       };
     })
     .filter(Boolean) as PuntoMapa360[];

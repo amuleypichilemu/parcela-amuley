@@ -74,6 +74,7 @@ export interface PuntoMapa360 {
   north_offset: number;
   recorrido_id?: string;
   escena_id?: string;
+  geo_source?: 'exif' | 'filename' | 'manual';
 }
 
 export interface AvanceObraRecord {
