@@ -2025,6 +2025,7 @@ export function EquipoAdminView({
           {activeTab === 'tour360' && (
             <Tour360AdminTab
               config={config}
+              geojson={geojson}
               onSaveConfig={onSaveConfig}
               onUpload360Media={defaultUploadTour360Media}
             />

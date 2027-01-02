@@ -1,6 +1,7 @@
 import type {
   LoteFoto360,
   LoteRecord,
+  ParcelaFeatureCollection,
   PuntoMapa360,
   Tour360Collection,
   Tour360Hotspot,
@@ -677,3 +678,159 @@ export function formatBytesCompact(bytes: number): string {
   if (bytes < 1024 * 1024) return `${Math.max(1, Math.round(bytes / 1024))} KB`;
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
+
+function getExteriorRing(geometry: ParcelaFeatureCollection['features'][number]['geometry'] | null | undefined): number[][] {
+  if (!geometry || !Array.isArray(geometry.coordinates)) return [];
+  if (geometry.type === 'Polygon') {
+    const outer = (geometry.coordinates as number[][][])[0];
+    return Array.isArray(outer) ? outer : [];
+  }
+  if (geometry.type === 'MultiPolygon') {
+    const polys = geometry.coordinates as number[][][][];
+    let bestRing: number[][] = [];
+    let bestArea = -1;
+    for (const poly of polys) {
+      const outer = Array.isArray(poly?.[0]) ? poly[0] : [];
+      if (outer.length < 3) continue;
+      let area = 0;
+      for (let i = 0; i < outer.length; i++) {
+        const a = outer[i];
+        const b = outer[(i + 1) % outer.length];
+        if (!Array.isArray(a) || !Array.isArray(b)) continue;
+        area += a[0] * b[1] - b[0] * a[1];
+      }
+      const absArea = Math.abs(area);
+      if (absArea > bestArea) {
+        bestArea = absArea;
+        bestRing = outer;
+      }
+    }
+    return bestRing;
+  }
+  return [];
+}
+
+function computeRingCentroid(ring: number[][]): [number, number] | null {
+  const valid = ring.filter(
+    (pt) => Array.isArray(pt) && pt.length >= 2 && Number.isFinite(pt[0]) && Number.isFinite(pt[1])
+  );
+  if (valid.length === 0) return null;
+
+  let twiceArea = 0;
+  let cx = 0;
+  let cy = 0;
+  for (let i = 0; i < valid.length; i++) {
+    const [x0, y0] = valid[i];
+    const [x1, y1] = valid[(i + 1) % valid.length];
+    const cross = x0 * y1 - x1 * y0;
+    twiceArea += cross;
+    cx += (x0 + x1) * cross;
+    cy += (y0 + y1) * cross;
+  }
+
+  if (Math.abs(twiceArea) > 1e-12) {
+    return [cx / (3 * twiceArea), cy / (3 * twiceArea)];
+  }
+
+  let sumX = 0;
+  let sumY = 0;
+  for (const [x, y] of valid) {
+    sumX += x;
+    sumY += y;
+  }
+  return [sumX / valid.length, sumY / valid.length];
+}
+
+export function computeParcelasBounds(
+  geojson: ParcelaFeatureCollection | null | undefined
+): [[number, number], [number, number]] | null {
+  if (!geojson || !Array.isArray(geojson.features) || geojson.features.length === 0) {
+    return null;
+  }
+  let minLng = Infinity;
+  let minLat = Infinity;
+  let maxLng = -Infinity;
+  let maxLat = -Infinity;
+
+  const visitCoord = (pt: unknown) => {
+    if (!Array.isArray(pt) || pt.length < 2) return;
+    const lng = Number(pt[0]);
+    const lat = Number(pt[1]);
+    if (!Number.isFinite(lng) || !Number.isFinite(lat)) return;
+    if (lat < -90 || lat > 90 || lng < -180 || lng > 180) return;
+    if (lng < minLng) minLng = lng;
+    if (lng > maxLng) maxLng = lng;
+    if (lat < minLat) minLat = lat;
+    if (lat > maxLat) maxLat = lat;
+  };
+
+  for (const feat of geojson.features) {
+    const geom = feat?.geometry;
+    if (!geom || !Array.isArray(geom.coordinates)) continue;
+    if (geom.type === 'Polygon') {
+      for (const ring of geom.coordinates as number[][][]) {
+        if (!Array.isArray(ring)) continue;
+        for (const pt of ring) visitCoord(pt);
+      }
+    } else if (geom.type === 'MultiPolygon') {
+      for (const poly of geom.coordinates as number[][][][]) {
+        if (!Array.isArray(poly)) continue;
+        for (const ring of poly) {
+          if (!Array.isArray(ring)) continue;
+          for (const pt of ring) visitCoord(pt);
+        }
+      }
+    }
+  }
+
+  if (!Number.isFinite(minLng) || !Number.isFinite(minLat) || !Number.isFinite(maxLng) || !Number.isFinite(maxLat)) {
+    return null;
+  }
+  return [
+    [minLng, minLat],
+    [maxLng, maxLat],
+  ];
+}
+
+export interface ParcelaLabelPointFeature {
+  type: 'Feature';
+  properties: {
+    numero_lote: string;
+    labelIcon: string;
+  };
+  geometry: {
+    type: 'Point';
+    coordinates: [number, number];
+  };
+}
+
+export function buildParcelasLabelPoints(
+  geojson: ParcelaFeatureCollection | null | undefined
+): { type: 'FeatureCollection'; features: ParcelaLabelPointFeature[] } {
+  if (!geojson || !Array.isArray(geojson.features) || geojson.features.length === 0) {
+    return { type: 'FeatureCollection', features: [] };
+  }
+
+  const features: ParcelaLabelPointFeature[] = [];
+  for (const feat of geojson.features) {
+    const num = String(feat?.properties?.numero_lote ?? '').trim();
+    if (!num) continue;
+    const ring = getExteriorRing(feat?.geometry);
+    const center = computeRingCentroid(ring);
+    if (!center) continue;
+    features.push({
+      type: 'Feature',
+      properties: {
+        numero_lote: num,
+        labelIcon: `admin-lot-label-${num}`,
+      },
+      geometry: {
+        type: 'Point',
+        coordinates: center,
+      },
+    });
+  }
+
+  return { type: 'FeatureCollection', features };
+}
+

@@ -7,7 +7,9 @@ import {
   Compass,
   Crosshair,
   ImagePlus,
+  Layers,
   MapPin,
+  Maximize2,
   MoveRight,
   Plus,
   RefreshCw,
@@ -16,6 +18,7 @@ import {
   Upload,
 } from 'lucide-react';
 import type {
+  ParcelaFeatureCollection,
   ProjectConfig,
   PuntoMapa360,
   Tour360Collection,
@@ -24,6 +27,8 @@ import type {
 } from '../../types/parcela';
 import {
   TOUR_360_CATEGORIES,
+  buildParcelasLabelPoints,
+  computeParcelasBounds,
   createTourId,
   formatBytesCompact,
   normalizePuntosMapa360,
@@ -37,17 +42,72 @@ import { Tour360Viewer } from '../Tour360Viewer';
 
 interface Tour360AdminTabProps {
   config: ProjectConfig;
+  geojson?: ParcelaFeatureCollection | null;
   onSaveConfig: (patch: Partial<ProjectConfig>) => Promise<void>;
   onUpload360Media: (optimized: Optimized360Result) => Promise<{ url: string; r2_key?: string }>;
 }
 
 const DEFAULT_CENTER: [number, number] = [-72.011, -34.392];
+const EMPTY_FC: ParcelaFeatureCollection = { type: 'FeatureCollection', features: [] };
+
+function createAdminLotLabelImage(text: string): {
+  width: number;
+  height: number;
+  data: Uint8Array;
+} {
+  const ratio = 2;
+  const fontSize = 10 * ratio;
+  const padX = 5 * ratio;
+  const padY = 2.5 * ratio;
+  const radius = 4 * ratio;
+
+  const canvas = document.createElement('canvas');
+  const ctx = canvas.getContext('2d');
+  if (!ctx) {
+    return { width: 2, height: 2, data: new Uint8Array(16) };
+  }
+
+  ctx.font = `700 ${fontSize}px ui-monospace, SFMono-Regular, Menlo, monospace`;
+  const width = Math.max(20 * ratio, Math.ceil(ctx.measureText(text).width) + padX * 2);
+  const height = fontSize + padY * 2;
+  canvas.width = width;
+  canvas.height = height;
+
+  ctx.beginPath();
+  ctx.moveTo(radius, 0);
+  ctx.lineTo(width - radius, 0);
+  ctx.quadraticCurveTo(width, 0, width, radius);
+  ctx.lineTo(width, height - radius);
+  ctx.quadraticCurveTo(width, height, width - radius, height);
+  ctx.lineTo(radius, height);
+  ctx.quadraticCurveTo(0, height, 0, height - radius);
+  ctx.lineTo(0, radius);
+  ctx.quadraticCurveTo(0, 0, radius, 0);
+  ctx.closePath();
+
+  ctx.fillStyle = 'rgba(24, 24, 27, 0.78)';
+  ctx.fill();
+  ctx.lineWidth = 1.2 * ratio;
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.85)';
+  ctx.stroke();
+
+  ctx.font = `700 ${fontSize}px ui-monospace, SFMono-Regular, Menlo, monospace`;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillStyle = '#FFFFFF';
+  ctx.fillText(text, width / 2, height / 2 + 0.5);
+
+  const img = ctx.getImageData(0, 0, width, height);
+  return { width, height, data: new Uint8Array(img.data.buffer) };
+}
 
 export function Tour360AdminTab({
   config,
+  geojson = null,
   onSaveConfig,
   onUpload360Media,
 }: Tour360AdminTabProps) {
+  const [activeSubTab, setActiveSubTab] = useState<'recorridos' | 'mapa'>('recorridos');
   const [recorridos, setRecorridos] = useState<Tour360Collection[]>(() =>
     normalizeRecorridos360(config.contenido_web?.recorridos_360 ?? [])
   );
@@ -133,10 +193,23 @@ export function Tour360AdminTab({
     }
   }, [otherScenesInTour, newHotspotTargetId]);
 
-  // Admin MapLibre pin picker
+  // Keep selectedPinId valid when switching projects or updating pins
+  useEffect(() => {
+    if (puntosMapa.length === 0) {
+      if (selectedPinId) setSelectedPinId('');
+      return;
+    }
+    if (!selectedPinId || !puntosMapa.some((p) => p.id === selectedPinId)) {
+      setSelectedPinId(puntosMapa[0].id);
+    }
+  }, [puntosMapa, selectedPinId]);
+
+  // Admin MapLibre pin picker (mounts only inside the "mapa" sub-tab)
   const mapContainerRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<maplibregl.Map | null>(null);
+  const mapLoadedRef = useRef(false);
   const markersRef = useRef<maplibregl.Marker[]>([]);
+  const addedLabelIconsRef = useRef<Set<string>>(new Set());
   const selectedPinIdRef = useRef(selectedPinId);
   selectedPinIdRef.current = selectedPinId;
 
@@ -149,9 +222,71 @@ export function Tour360AdminTab({
     return DEFAULT_CENTER;
   }, [config.centro_lat, config.centro_lng]);
 
+  const activeBounds = useMemo(() => computeParcelasBounds(geojson), [geojson]);
+  const labelPoints = useMemo(() => buildParcelasLabelPoints(geojson), [geojson]);
+  const polygonCount = geojson?.features?.length ?? 0;
+
+  const projectCenterRef = useRef(projectCenter);
+  projectCenterRef.current = projectCenter;
+  const geojsonRef = useRef<ParcelaFeatureCollection | null>(geojson);
+  geojsonRef.current = geojson;
+  const labelPointsRef = useRef(labelPoints);
+  labelPointsRef.current = labelPoints;
+  const activeBoundsRef = useRef(activeBounds);
+  activeBoundsRef.current = activeBounds;
+
+  const syncMapParcelasAndFrame = (map: maplibregl.Map, animate = true) => {
+    const fc = geojsonRef.current ?? EMPTY_FC;
+    const labels = labelPointsRef.current;
+
+    const parcelasSrc = map.getSource('admin-parcelas-src') as maplibregl.GeoJSONSource | undefined;
+    if (parcelasSrc) {
+      parcelasSrc.setData(fc as unknown as GeoJSON.FeatureCollection);
+    }
+
+    for (const feat of labels.features) {
+      const iconId = feat.properties.labelIcon;
+      if (!addedLabelIconsRef.current.has(iconId) && !map.hasImage(iconId)) {
+        const img = createAdminLotLabelImage(feat.properties.numero_lote);
+        map.addImage(iconId, img, { pixelRatio: 2 });
+        addedLabelIconsRef.current.add(iconId);
+      }
+    }
+
+    const labelsSrc = map.getSource('admin-parcelas-labels-src') as maplibregl.GeoJSONSource | undefined;
+    if (labelsSrc) {
+      labelsSrc.setData(labels as unknown as GeoJSON.FeatureCollection);
+    }
+
+    const bounds = activeBoundsRef.current;
+    if (bounds) {
+      map.fitBounds(bounds, {
+        padding: 36,
+        maxZoom: 17.5,
+        duration: animate ? 450 : 0,
+      });
+    } else if (animate) {
+      map.flyTo({
+        center: projectCenterRef.current,
+        zoom: 14.5,
+        duration: 450,
+      });
+    } else {
+      map.jumpTo({
+        center: projectCenterRef.current,
+        zoom: 14.5,
+      });
+    }
+  };
+
   useEffect(() => {
+    if (activeSubTab !== 'mapa') return;
     const container = mapContainerRef.current;
     if (!container || mapRef.current) return;
+
+    const addedIcons = addedLabelIconsRef.current;
+    addedIcons.clear();
+    mapLoadedRef.current = false;
 
     const map = new maplibregl.Map({
       container,
@@ -166,15 +301,64 @@ export function Tour360AdminTab({
             tileSize: 256,
             attribution: 'Esri Satellite',
           },
+          'admin-parcelas-src': {
+            type: 'geojson',
+            data: (geojsonRef.current ?? EMPTY_FC) as unknown as GeoJSON.FeatureCollection,
+          },
+          'admin-parcelas-labels-src': {
+            type: 'geojson',
+            data: { type: 'FeatureCollection', features: [] },
+          },
         },
-        layers: [{ id: 'esri-sat', type: 'raster', source: 'esri' }],
+        layers: [
+          { id: 'esri-sat', type: 'raster', source: 'esri' },
+          {
+            id: 'admin-parcelas-fill',
+            type: 'fill',
+            source: 'admin-parcelas-src',
+            paint: {
+              'fill-color': '#FFFFFF',
+              'fill-opacity': 0.08,
+            },
+          },
+          {
+            id: 'admin-parcelas-line',
+            type: 'line',
+            source: 'admin-parcelas-src',
+            layout: {
+              'line-join': 'round',
+              'line-cap': 'round',
+            },
+            paint: {
+              'line-color': 'rgba(255, 255, 255, 0.85)',
+              'line-width': 1.8,
+              'line-opacity': 0.88,
+            },
+          },
+          {
+            id: 'admin-parcelas-labels',
+            type: 'symbol',
+            source: 'admin-parcelas-labels-src',
+            layout: {
+              'icon-image': ['get', 'labelIcon'],
+              'icon-allow-overlap': true,
+              'icon-ignore-placement': true,
+              'icon-size': 1,
+            },
+          },
+        ],
       },
-      center: projectCenter,
+      center: projectCenterRef.current,
       zoom: 14.5,
       attributionControl: false,
     });
 
     map.addControl(new maplibregl.NavigationControl({ showCompass: true }), 'top-right');
+
+    map.on('load', () => {
+      mapLoadedRef.current = true;
+      syncMapParcelasAndFrame(map, false);
+    });
 
     map.on('click', (e: maplibregl.MapMouseEvent) => {
       const activeId = selectedPinIdRef.current;
@@ -202,12 +386,23 @@ export function Tour360AdminTab({
     return () => {
       markersRef.current.forEach((m) => m.remove());
       markersRef.current = [];
+      addedIcons.clear();
+      mapLoadedRef.current = false;
       map.remove();
       mapRef.current = null;
     };
-  }, [projectCenter]);
+  }, [activeSubTab]);
+
+  // Update polygons, lot labels, and auto-fit bounds whenever the active project or its GeoJSON changes
+  useEffect(() => {
+    if (activeSubTab !== 'mapa') return;
+    const map = mapRef.current;
+    if (!map || !mapLoadedRef.current) return;
+    syncMapParcelasAndFrame(map, true);
+  }, [activeSubTab, geojson, labelPoints, activeBounds, projectCenter, config.id, config.slug]);
 
   useEffect(() => {
+    if (activeSubTab !== 'mapa') return;
     const map = mapRef.current;
     if (!map) return;
     markersRef.current.forEach((m) => m.remove());
@@ -234,7 +429,7 @@ export function Tour360AdminTab({
         .addTo(map);
       markersRef.current.push(marker);
     });
-  }, [puntosMapa, selectedPinId]);
+  }, [activeSubTab, puntosMapa, selectedPinId]);
 
   const notify = (msg: string, isError = false) => {
     setStatusMsg(msg);
@@ -551,7 +746,61 @@ export function Tour360AdminTab({
         </div>
       )}
 
+      {/* Sub-tabs switcher: Recorridos / Colecciones vs Puntos 360° en el Mapa */}
+      <div
+        role="tablist"
+        aria-label="Secciones de Recorridos Virtuales 360°"
+        className="flex flex-wrap items-center gap-2 border-b border-stone-200 pb-3"
+      >
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeSubTab === 'recorridos'}
+          data-testid="tour360-subtab-recorridos"
+          onClick={() => setActiveSubTab('recorridos')}
+          className={`inline-flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-bold transition-colors cursor-pointer ${
+            activeSubTab === 'recorridos'
+              ? 'bg-[#2D6A4F] text-white shadow-xs'
+              : 'bg-white border border-stone-200 text-stone-700 hover:bg-stone-50'
+          }`}
+        >
+          <Layers className="h-3.5 w-3.5" aria-hidden="true" />
+          <span>Recorridos / Colecciones</span>
+          <span
+            className={`rounded-md px-1.5 py-0.5 text-[10px] font-mono-nums ${
+              activeSubTab === 'recorridos' ? 'bg-white/20 text-white' : 'bg-stone-100 text-stone-600'
+            }`}
+          >
+            {recorridos.length}
+          </span>
+        </button>
+
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeSubTab === 'mapa'}
+          data-testid="tour360-subtab-mapa"
+          onClick={() => setActiveSubTab('mapa')}
+          className={`inline-flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-bold transition-colors cursor-pointer ${
+            activeSubTab === 'mapa'
+              ? 'bg-[#2D6A4F] text-white shadow-xs'
+              : 'bg-white border border-stone-200 text-stone-700 hover:bg-stone-50'
+          }`}
+        >
+          <MapPin className="h-3.5 w-3.5" aria-hidden="true" />
+          <span>Puntos 360° en el Mapa</span>
+          <span
+            className={`rounded-md px-1.5 py-0.5 text-[10px] font-mono-nums ${
+              activeSubTab === 'mapa' ? 'bg-white/20 text-white' : 'bg-stone-100 text-stone-600'
+            }`}
+          >
+            {puntosMapa.length}
+          </span>
+        </button>
+      </div>
+
       {/* Main Split: Collections list + Active collection editor */}
+      {activeSubTab === 'recorridos' && (
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
         {/* Left: Collections CRUD */}
         <div className="lg:col-span-4 space-y-4">
@@ -995,34 +1244,56 @@ export function Tour360AdminTab({
           )}
         </div>
       </div>
+      )}
 
       {/* Satellite Map 360° Pins Manager */}
+      {activeSubTab === 'mapa' && (
       <div className="rounded-2xl border border-stone-200 bg-white p-5 sm:p-6 space-y-4 shadow-xs">
         <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-          <div>
+          <div className="space-y-0.5">
             <h3 className="font-display text-base font-bold text-stone-900 flex items-center gap-2">
               <MapPin className="h-4 w-4 text-[#2D6A4F]" aria-hidden="true" />
-              <span>Puntos 360° en Mapa Satelital</span>
+              <span>Puntos 360° en el Mapa</span>
             </h3>
             <p className="text-xs text-stone-500">
-              Haz clic en el mapa para posicionar el pin seleccionado o agregar uno nuevo. Aparecen al activar la "Capa Tour 360°" en el mapa público.
+              Proyecto activo: <strong className="text-stone-800">{config.brand_name || 'Sin nombre'}</strong> ·{' '}
+              {polygonCount > 0 ? (
+                <span>
+                  <span className="font-mono-nums font-semibold text-stone-700">{polygonCount}</span> polígonos del plano GeoJSON cargados.
+                </span>
+              ) : (
+                <span>Sin GeoJSON cargado aún (centrado en coordenadas del proyecto).</span>
+              )}
             </p>
           </div>
-          <button
-            type="button"
-            onClick={handleAddPinAtCenter}
-            className="inline-flex items-center justify-center gap-1.5 rounded-lg bg-stone-900 hover:bg-stone-800 text-white px-3.5 py-2 text-xs font-bold cursor-pointer shrink-0"
-          >
-            <Plus className="h-3.5 w-3.5" aria-hidden="true" />
-            <span>Agregar Pin al Centro</span>
-          </button>
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => {
+                if (mapRef.current) syncMapParcelasAndFrame(mapRef.current, true);
+              }}
+              className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-stone-300 bg-white hover:bg-stone-50 text-stone-800 px-3 py-2 text-xs font-semibold cursor-pointer"
+            >
+              <Maximize2 className="h-3.5 w-3.5 text-[#2D6A4F]" aria-hidden="true" />
+              <span>Encuadrar plano</span>
+            </button>
+            <button
+              type="button"
+              onClick={handleAddPinAtCenter}
+              className="inline-flex items-center justify-center gap-1.5 rounded-lg bg-stone-900 hover:bg-stone-800 text-white px-3.5 py-2 text-xs font-bold cursor-pointer"
+            >
+              <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>Agregar Pin al Centro</span>
+            </button>
+          </div>
         </div>
 
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
           <div className="lg:col-span-7">
             <div
               ref={mapContainerRef}
-              className="h-80 w-full overflow-hidden rounded-xl border border-stone-300 bg-stone-200"
+              data-testid="tour360-admin-minimap"
+              className="h-96 w-full overflow-hidden rounded-xl border border-stone-300 bg-stone-200"
             />
           </div>
 
@@ -1159,6 +1430,7 @@ export function Tour360AdminTab({
           </div>
         </div>
       </div>
+      )}
     </div>
   );
 }

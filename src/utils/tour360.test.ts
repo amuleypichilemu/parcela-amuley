@@ -1,10 +1,12 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
+  buildParcelasLabelPoints,
   buildRadarConePath,
   buildVisionConeGeoJson,
   clampPitchDeg,
   computeCompassHeading,
+  computeParcelasBounds,
   computeTarget360Dimensions,
   getCardinalLabel,
   getLote360Photos,
@@ -196,3 +198,65 @@ test('getLote360Photos prefers vista_360_fotos and falls back to vista_360_url',
   assert.equal(legacy.length, 1);
   assert.equal(legacy[0].url_360, '/legacy.jpg');
 });
+
+test('computeParcelasBounds and buildParcelasLabelPoints handle Polygon, MultiPolygon and empty input', () => {
+  assert.equal(computeParcelasBounds(null), null);
+  assert.equal(computeParcelasBounds({ type: 'FeatureCollection', features: [] }), null);
+  assert.deepEqual(buildParcelasLabelPoints(null).features, []);
+
+  const fc = {
+    type: 'FeatureCollection' as const,
+    features: [
+      {
+        type: 'Feature' as const,
+        properties: { numero_lote: ' 12 ' },
+        geometry: {
+          type: 'Polygon' as const,
+          coordinates: [
+            [
+              [-71.99, -34.42],
+              [-71.98, -34.42],
+              [-71.98, -34.41],
+              [-71.99, -34.41],
+              [-71.99, -34.42],
+            ],
+          ],
+        },
+      },
+      {
+        type: 'Feature' as const,
+        properties: { numero_lote: '15' },
+        geometry: {
+          type: 'MultiPolygon' as const,
+          coordinates: [
+            [
+              [
+                [-71.975, -34.405],
+                [-71.97, -34.405],
+                [-71.97, -34.4],
+                [-71.975, -34.4],
+                [-71.975, -34.405],
+              ],
+            ],
+          ],
+        },
+      },
+    ],
+  };
+
+  assert.deepEqual(computeParcelasBounds(fc), [
+    [-71.99, -34.42],
+    [-71.97, -34.4],
+  ]);
+
+  const labels = buildParcelasLabelPoints(fc);
+  assert.equal(labels.features.length, 2);
+  assert.equal(labels.features[0].properties.numero_lote, '12');
+  assert.equal(labels.features[0].properties.labelIcon, 'admin-lot-label-12');
+  assert.ok(Math.abs(labels.features[0].geometry.coordinates[0] - -71.985) < 1e-6);
+  assert.ok(Math.abs(labels.features[0].geometry.coordinates[1] - -34.415) < 1e-6);
+  assert.equal(labels.features[1].properties.numero_lote, '15');
+  assert.ok(Math.abs(labels.features[1].geometry.coordinates[0] - -71.9725) < 1e-6);
+  assert.ok(Math.abs(labels.features[1].geometry.coordinates[1] - -34.4025) < 1e-6);
+});
+
