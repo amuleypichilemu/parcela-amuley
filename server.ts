@@ -161,6 +161,120 @@ const DEFAULT_CONFIG: ProjectConfig = {
   puntos_interes: DEFAULT_PUNTOS_INTERES,
   compra_tranquilidad: DEFAULT_COMPRA_TRANQUILIDAD,
   videos_promocionales: [],
+  contenido_web: {
+    recorridos_360: [
+      {
+        id: 'recorrido_predio_aereo',
+        titulo: 'Vistas Aéreas del Predio',
+        categoria: 'Predio',
+        descripcion: 'Panorámicas aéreas de las lomas costeras, orientación solar y accesos interiores.',
+        portada_url: DEFAULT_360_IMAGE,
+        escenas: [
+          {
+            id: 'esc_predio_1',
+            orden: 1,
+            titulo: 'Mirador Principal 360°',
+            descripcion_escena: 'Vista abierta hacia las lomas y la costa desde la zona alta del loteo.',
+            url_360: DEFAULT_360_IMAGE,
+            north_offset: 18,
+            hotspots: [
+              {
+                id: 'hs_predio_1_2',
+                yaw: 48,
+                pitch: -6,
+                target_scene_id: 'esc_predio_2',
+                label: 'Ir a Camino y Vista Mar',
+              },
+            ],
+          },
+          {
+            id: 'esc_predio_2',
+            orden: 2,
+            titulo: 'Camino y Vista Mar',
+            descripcion_escena: 'Servidumbre interior compactada rodeada de vegetación nativa.',
+            url_360: DEFAULT_CONECTIVIDAD_IMAGE,
+            north_offset: 340,
+            hotspots: [
+              {
+                id: 'hs_predio_2_1',
+                yaw: 215,
+                pitch: 4,
+                target_scene_id: 'esc_predio_1',
+                label: 'Volver a Mirador Principal',
+              },
+            ],
+          },
+        ],
+      },
+      {
+        id: 'recorrido_entorno_costero',
+        titulo: 'Entorno Costero de Pichilemu',
+        categoria: 'Entorno',
+        descripcion: 'Cercanía real con acantilados, bordes costeros y paisaje rural del sector.',
+        portada_url: DEFAULT_HERO_IMAGE,
+        escenas: [
+          {
+            id: 'esc_entorno_1',
+            orden: 1,
+            titulo: 'Costa y Horizonte',
+            descripcion_escena: 'Entorno natural a minutos del acceso principal.',
+            url_360: DEFAULT_HERO_IMAGE,
+            north_offset: 0,
+            hotspots: [
+              {
+                id: 'hs_entorno_1_2',
+                yaw: 95,
+                pitch: -4,
+                target_scene_id: 'esc_entorno_2',
+                label: 'Ver Lomas Interiores',
+              },
+            ],
+          },
+          {
+            id: 'esc_entorno_2',
+            orden: 2,
+            titulo: 'Lomas Interiores',
+            descripcion_escena: 'Transición entre el sector costero y las parcelas con bosque nativo.',
+            url_360: DEFAULT_360_IMAGE,
+            north_offset: 90,
+            hotspots: [
+              {
+                id: 'hs_entorno_2_1',
+                yaw: 270,
+                pitch: 0,
+                target_scene_id: 'esc_entorno_1',
+                label: 'Volver a Costa y Horizonte',
+              },
+            ],
+          },
+        ],
+      },
+    ],
+    puntos_mapa_360: [
+      {
+        id: 'pin360_mirador',
+        titulo: 'Mirador Aéreo Central',
+        descripcion: 'Panorámica principal desde la parte alta del predio.',
+        lat: -34.4148,
+        lng: -71.9858,
+        url_360: DEFAULT_360_IMAGE,
+        north_offset: 18,
+        recorrido_id: 'recorrido_predio_aereo',
+        escena_id: 'esc_predio_1',
+      },
+      {
+        id: 'pin360_acceso',
+        titulo: 'Vista Camino Interior',
+        descripcion: 'Acceso estabilizado y orientación norte-poniente.',
+        lat: -34.4158,
+        lng: -71.9869,
+        url_360: DEFAULT_CONECTIVIDAD_IMAGE,
+        north_offset: 340,
+        recorrido_id: 'recorrido_predio_aereo',
+        escena_id: 'esc_predio_2',
+      },
+    ],
+  },
 };
 
 const DEFAULT_LOTES: Record<string, Omit<LoteRecord, 'numero_lote' | 'updated_at'>> = {
@@ -784,9 +898,23 @@ function readConfig(proyectoId: number): ProjectConfig {
     return { ...DEFAULT_CONFIG, id: proyectoId };
   }
   const loaded = JSON.parse(fs.readFileSync(configPath, 'utf-8')) as Partial<ProjectConfig>;
+  const loadedWeb = loaded.contenido_web || {};
+  const defaultWeb = DEFAULT_CONFIG.contenido_web || {};
   return {
     ...DEFAULT_CONFIG,
     ...loaded,
+    contenido_web: {
+      ...defaultWeb,
+      ...loadedWeb,
+      recorridos_360:
+        loadedWeb.recorridos_360 !== undefined
+          ? loadedWeb.recorridos_360
+          : defaultWeb.recorridos_360,
+      puntos_mapa_360:
+        loadedWeb.puntos_mapa_360 !== undefined
+          ? loadedWeb.puntos_mapa_360
+          : defaultWeb.puntos_mapa_360,
+    },
     id: Number(loaded.id ?? proyectoId),
   };
 }
@@ -1405,12 +1533,22 @@ async function startServer() {
           ? 'video/mp4'
           : lowerKey.endsWith('.webm')
           ? 'video/webm'
+          : lowerKey.endsWith('.webp')
+          ? 'image/webp'
+          : lowerKey.endsWith('.jpg') || lowerKey.endsWith('.jpeg')
+          ? 'image/jpeg'
           : lowerKey.endsWith('.pdf')
           ? 'application/pdf'
           : 'application/octet-stream';
         const isVideo = lowerKey.endsWith('.mp4') || lowerKey.endsWith('.webm');
+        const isImage =
+          lowerKey.endsWith('.webp') || lowerKey.endsWith('.jpg') || lowerKey.endsWith('.jpeg');
         res.setHeader('X-Content-Type-Options', 'nosniff');
         res.setHeader('Content-Type', contentType);
+        if (isImage) {
+          res.setHeader('Cache-Control', 'public, max-age=86400');
+          res.setHeader('Content-Length', String(totalSize));
+        }
 
         if (isVideo) {
           res.setHeader('Accept-Ranges', 'bytes');
@@ -2005,6 +2143,101 @@ async function startServer() {
         return;
       }
 
+      if (tipo === 'tour360_upload_media') {
+        const MAX_IMG_BYTES = 15 * 1024 * 1024;
+        let imgBytes: Uint8Array;
+        let rawName = 'panorama_360.webp';
+
+        if (uploadedVideoFile) {
+          rawName = String(uploadedVideoFile.name || 'panorama_360.webp');
+          const ft = String(uploadedVideoFile.type || '').toLowerCase();
+          if (
+            ft &&
+            ft !== 'image/webp' &&
+            ft !== 'image/jpeg' &&
+            ft !== 'image/jpg' &&
+            ft !== 'application/octet-stream'
+          ) {
+            res.status(400).json({ error: 'Formato no permitido. Sube una imagen .webp o .jpg.' });
+            return;
+          }
+          if (uploadedVideoFile.size > MAX_IMG_BYTES) {
+            res.status(413).json({ error: 'La imagen supera el máximo de 15 MB.' });
+            return;
+          }
+          imgBytes = new Uint8Array(await uploadedVideoFile.arrayBuffer());
+        } else {
+          rawName = String(body.filename || 'panorama_360.webp');
+          const b64 = String(body.base64Data || '').trim();
+          const ft = String(body.contentType || 'image/webp').toLowerCase();
+          if (ft !== 'image/webp' && ft !== 'image/jpeg' && ft !== 'image/jpg') {
+            res.status(400).json({ error: 'Formato no permitido. Sube una imagen .webp o .jpg.' });
+            return;
+          }
+          if (!b64) {
+            res.status(400).json({ error: 'Debes seleccionar una fotografía 360° válida.' });
+            return;
+          }
+          imgBytes = new Uint8Array(Buffer.from(b64, 'base64'));
+        }
+
+        if (imgBytes.byteLength === 0 || imgBytes.byteLength > MAX_IMG_BYTES) {
+          res.status(imgBytes.byteLength === 0 ? 400 : 413).json({
+            error: imgBytes.byteLength === 0 ? 'Archivo vacío.' : 'La imagen supera el máximo de 15 MB.',
+          });
+          return;
+        }
+
+        const isJpeg =
+          imgBytes.byteLength >= 3 &&
+          imgBytes[0] === 0xff &&
+          imgBytes[1] === 0xd8 &&
+          imgBytes[2] === 0xff;
+        const isWebp =
+          imgBytes.byteLength >= 12 &&
+          imgBytes[0] === 0x52 &&
+          imgBytes[1] === 0x49 &&
+          imgBytes[2] === 0x46 &&
+          imgBytes[3] === 0x46 &&
+          imgBytes[8] === 0x57 &&
+          imgBytes[9] === 0x45 &&
+          imgBytes[10] === 0x42 &&
+          imgBytes[11] === 0x50;
+
+        if (!isJpeg && !isWebp) {
+          res.status(400).json({ error: 'El archivo no es una imagen JPEG o WebP válida.' });
+          return;
+        }
+
+        const ext = isWebp ? 'webp' : 'jpg';
+        const ct = isWebp ? 'image/webp' : 'image/jpeg';
+        const safeBase =
+          (rawName.split(/[\\/]/).pop() || 'panorama_360')
+            .replace(/\.[^.]+$/, '')
+            .replace(/[^a-zA-Z0-9_-]+/g, '_')
+            .replace(/^_+|_+$/g, '')
+            .slice(0, 72) || 'panorama_360';
+        const r2Key = `proyectos/${proyectoId}/tour360/${Date.now()}_${safeBase}.${ext}`;
+        const mediaRoot = path.resolve(DATA_DIR, 'r2');
+        const targetPath = path.resolve(mediaRoot, r2Key);
+        if (!targetPath.startsWith(mediaRoot + path.sep)) {
+          res.status(400).json({ error: 'Ruta de destino inválida.' });
+          return;
+        }
+        fs.mkdirSync(path.dirname(targetPath), { recursive: true });
+        fs.writeFileSync(targetPath, imgBytes);
+
+        res.json({
+          ok: true,
+          proyecto_id: proyectoId,
+          r2_key: r2Key,
+          url: `/api/proyecto?media=${encodeURIComponent(r2Key)}`,
+          content_type: ct,
+          size: imgBytes.byteLength,
+        });
+        return;
+      }
+
       if (tipo === 'lote') {
         const numeroLote = String(body.numero_lote || '').trim();
         const lotes = readLotes(proyectoId);
@@ -2103,9 +2336,36 @@ async function startServer() {
               ? body.topografia.trim().slice(0, 120)
               : current.topografia,
           vista_360_url:
-            typeof body.vista_360_url === 'string' && body.vista_360_url.trim()
-              ? body.vista_360_url.trim().slice(0, 300)
-              : current.vista_360_url,
+            typeof body.vista_360_url === 'string'
+              ? body.vista_360_url.trim().slice(0, 400)
+              : Array.isArray(body.vista_360_fotos)
+                ? String((body.vista_360_fotos[0] as { url_360?: string } | undefined)?.url_360 || '')
+                    .trim()
+                    .slice(0, 400)
+                : current.vista_360_url,
+          vista_360_fotos: Array.isArray(body.vista_360_fotos)
+            ? body.vista_360_fotos
+                .filter(
+                  (f): f is { id?: string; titulo?: string; url_360?: string; north_offset?: number; created_at?: string } =>
+                    Boolean(f) &&
+                    typeof f === 'object' &&
+                    typeof (f as { url_360?: unknown }).url_360 === 'string'
+                )
+                .map((f, i) => ({
+                  id: String(f.id || `lote360_${Date.now()}_${i}`).slice(0, 80),
+                  titulo: String(f.titulo || `Vista 360° #${i + 1}`).slice(0, 120),
+                  url_360: String(f.url_360).trim().slice(0, 400),
+                  north_offset: Number.isFinite(Number(f.north_offset))
+                    ? ((Number(f.north_offset) % 360) + 360) % 360
+                    : 0,
+                  created_at: f.created_at ? String(f.created_at).slice(0, 40) : nowIso,
+                }))
+                .filter(
+                  (f) =>
+                    (f.url_360.startsWith('/') && !f.url_360.startsWith('//')) ||
+                    /^https?:\/\//i.test(f.url_360)
+                )
+            : current.vista_360_fotos,
           notas:
             typeof body.notas === 'string' ? body.notas.trim().slice(0, 500) : current.notas,
           fecha_reserva: nextFechaReserva,

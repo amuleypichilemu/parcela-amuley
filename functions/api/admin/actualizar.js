@@ -59,6 +59,52 @@ function hasValidMp4Signature(bytes) {
   );
 }
 
+function detectAllowed360ImageType(bytes) {
+  if (!(bytes instanceof Uint8Array) || bytes.byteLength < 12) return null;
+  // JPEG: FF D8 FF
+  if (bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) {
+    return { contentType: 'image/jpeg', ext: 'jpg' };
+  }
+  // WebP: RIFF....WEBP
+  if (
+    bytes[0] === 0x52 &&
+    bytes[1] === 0x49 &&
+    bytes[2] === 0x46 &&
+    bytes[3] === 0x46 &&
+    bytes[8] === 0x57 &&
+    bytes[9] === 0x45 &&
+    bytes[10] === 0x42 &&
+    bytes[11] === 0x50
+  ) {
+    return { contentType: 'image/webp', ext: 'webp' };
+  }
+  return null;
+}
+
+function sanitizeTour360Fotos(raw) {
+  if (!Array.isArray(raw)) return [];
+  const clean = [];
+  for (let i = 0; i < Math.min(raw.length, 30); i++) {
+    const item = raw[i];
+    if (!item || typeof item !== 'object') continue;
+    const url = String(item.url_360 || '').trim().slice(0, 400);
+    if (!url || !isSafeImageUrl(url)) continue;
+    clean.push({
+      id: String(item.id || `lote360_${Date.now()}_${i}`).trim().slice(0, 80),
+      titulo: String(item.titulo || `Vista 360° #${i + 1}`).trim().slice(0, 120),
+      url_360: url,
+      north_offset: Number.isFinite(Number(item.north_offset))
+        ? ((Number(item.north_offset) % 360) + 360) % 360
+        : 0,
+      created_at:
+        typeof item.created_at === 'string' && item.created_at.trim()
+          ? item.created_at.trim().slice(0, 40)
+          : new Date().toISOString(),
+    });
+  }
+  return clean;
+}
+
 function extractHeroVideoR2Key(url, proyectoId) {
   if (!url || typeof url !== 'string') return null;
   try {
@@ -367,6 +413,114 @@ export async function onRequestPost(context) {
     });
   }
 
+  if (tipo === 'tour360_upload_media') {
+    if (!env.MEDIA_BUCKET) {
+      return jsonResponse({ error: 'Binding MEDIA_BUCKET R2 no configurado.' }, 503);
+    }
+
+    const MAX_TOUR_IMAGE_BYTES = 15 * 1024 * 1024;
+    let imgBytes = null;
+    let rawName = 'panorama_360.webp';
+
+    if (multipartFile) {
+      rawName = String(multipartFile.name || 'panorama_360.webp');
+      const fileType = String(multipartFile.type || '').trim().toLowerCase();
+      if (
+        fileType &&
+        fileType !== 'image/webp' &&
+        fileType !== 'image/jpeg' &&
+        fileType !== 'image/jpg' &&
+        fileType !== 'application/octet-stream'
+      ) {
+        return jsonResponse(
+          { error: 'Formato no permitido. Sube una imagen equirectangular .webp o .jpg.' },
+          400
+        );
+      }
+      if (Number(multipartFile.size || 0) > MAX_TOUR_IMAGE_BYTES) {
+        return jsonResponse(
+          { error: 'La imagen supera el tamaño máximo permitido de 15 MB.' },
+          413
+        );
+      }
+      imgBytes = new Uint8Array(await multipartFile.arrayBuffer());
+    } else {
+      rawName = String(body?.filename || 'panorama_360.webp');
+      const base64Data = String(body?.base64Data || '').trim();
+      const fileType = String(body?.contentType || 'image/webp').trim().toLowerCase();
+      if (fileType !== 'image/webp' && fileType !== 'image/jpeg' && fileType !== 'image/jpg') {
+        return jsonResponse(
+          { error: 'Formato no permitido. Sube una imagen equirectangular .webp o .jpg.' },
+          400
+        );
+      }
+      if (!base64Data) {
+        return jsonResponse({ error: 'Debes seleccionar una fotografía 360° válida.' }, 400);
+      }
+      if (base64Data.length > Math.ceil((MAX_TOUR_IMAGE_BYTES * 4) / 3) + 16) {
+        return jsonResponse(
+          { error: 'La imagen supera el tamaño máximo permitido de 15 MB.' },
+          413
+        );
+      }
+      let binary;
+      try {
+        binary = atob(base64Data);
+      } catch {
+        return jsonResponse({ error: 'Datos de imagen inválidos.' }, 400);
+      }
+      imgBytes = new Uint8Array(binary.length);
+      for (let i = 0; i < binary.length; i++) {
+        imgBytes[i] = binary.charCodeAt(i);
+      }
+    }
+
+    if (!imgBytes || imgBytes.byteLength === 0) {
+      return jsonResponse({ error: 'El archivo de imagen está vacío.' }, 400);
+    }
+    if (imgBytes.byteLength > MAX_TOUR_IMAGE_BYTES) {
+      return jsonResponse(
+        { error: 'La imagen supera el tamaño máximo permitido de 15 MB.' },
+        413
+      );
+    }
+
+    const detected = detectAllowed360ImageType(imgBytes);
+    if (!detected) {
+      return jsonResponse(
+        { error: 'El archivo no parece ser una imagen JPEG o WebP válida.' },
+        400
+      );
+    }
+
+    const safeBase = rawName
+      .split(/[\\/]/)
+      .pop()
+      ?.replace(/\.[^.]+$/, '')
+      .replace(/[^a-zA-Z0-9_-]+/g, '_')
+      .replace(/^_+|_+$/g, '')
+      .slice(0, 72) || 'panorama_360';
+    const r2Key = buildProjectR2Key(
+      proyectoId,
+      'tour360',
+      `${Date.now()}_${safeBase}.${detected.ext}`
+    );
+
+    await env.MEDIA_BUCKET.put(r2Key, imgBytes, {
+      httpMetadata: { contentType: detected.contentType },
+    });
+
+    const mediaUrl = `/api/proyecto?media=${encodeURIComponent(r2Key)}`;
+    return jsonResponse({
+      ok: true,
+      proyecto_id: proyectoId,
+      r2_key: r2Key,
+      url: mediaUrl,
+      content_type: detected.contentType,
+      size: imgBytes.byteLength,
+    });
+  }
+
   if (tipo === 'lote') {
     const numeroLote = String(body?.numero_lote || '').trim();
     if (!numeroLote) {
@@ -470,10 +624,26 @@ export async function onRequestPost(context) {
       typeof body?.topografia === 'string' && body.topografia.trim()
         ? body.topografia.trim().slice(0, 120)
         : String(current.topografia);
+    const hasVista360FotosUpdate = Array.isArray(body?.vista_360_fotos);
+    const nextVista360Fotos = hasVista360FotosUpdate
+      ? sanitizeTour360Fotos(body.vista_360_fotos)
+      : (() => {
+          if (typeof current.vista_360_fotos_json === 'string' && current.vista_360_fotos_json.trim()) {
+            try {
+              const parsed = JSON.parse(current.vista_360_fotos_json);
+              if (Array.isArray(parsed)) return sanitizeTour360Fotos(parsed);
+            } catch {
+              return [];
+            }
+          }
+          return [];
+        })();
     const vista360 =
       typeof body?.vista_360_url === 'string'
-        ? body.vista_360_url.trim().slice(0, 300)
-        : String(current.vista_360_url || '');
+        ? body.vista_360_url.trim().slice(0, 400)
+        : hasVista360FotosUpdate
+          ? nextVista360Fotos[0]?.url_360 || ''
+          : String(current.vista_360_url || '');
     if (!isSafeImageUrl(vista360)) {
       return jsonResponse({ error: 'URL de vista 360 inválida.' }, 400);
     }
@@ -497,13 +667,41 @@ export async function onRequestPost(context) {
       current,
       'reservada_por_email'
     );
+    const hasVista360FotosCol = Object.prototype.hasOwnProperty.call(
+      current,
+      'vista_360_fotos_json'
+    );
     const clearReservaExtraSql =
       estado === 'Disponible' && hasReservadaPorEmail ? ', reservada_por_email = NULL' : '';
+    const vista360FotosSql = hasVista360FotosCol ? ', vista_360_fotos_json = ?' : '';
+    const vista360FotosSelectSql = hasVista360FotosCol ? ', vista_360_fotos_json' : '';
 
     const rowPk = current.id;
     const hasRowPk = rowPk !== undefined && rowPk !== null;
     const whereClause = hasRowPk ? 'WHERE id = ?' : 'WHERE TRIM(numero_lote) = TRIM(?)';
     const whereBind = hasRowPk ? rowPk : String(current.numero_lote);
+
+    const updateBinds = [
+      rolSii,
+      estado,
+      Math.round(precioClp),
+      Math.round(precioUf * 100) / 100,
+      precioModoMaster,
+      round2(superficieM2),
+      Math.max(0, round2(utilM2)),
+      Math.max(0, round2(servidumbreM2)),
+      orientacion,
+      topografia,
+      Math.round(cotaMinM),
+      Math.round(cotaMaxM),
+      Math.round(pendientePct * 10) / 10,
+      vista360,
+      ...(hasVista360FotosCol ? [JSON.stringify(nextVista360Fotos)] : []),
+      notas,
+      estado === 'Disponible' ? null : nextFechaReserva,
+      now,
+      whereBind,
+    ];
 
     let updated = null;
     try {
@@ -512,36 +710,17 @@ export async function onRequestPost(context) {
          SET rol_sii = ?, estado = ?, precio_clp = ?, precio_uf = ?, precio_modo_master = ?, superficie_m2 = ?,
              superficie_util_m2 = ?, superficie_servidumbre_m2 = ?,
              orientacion = ?, topografia = ?, cota_min_m = ?, cota_max_m = ?,
-             pendiente_pct = ?, vista_360_url = ?, notas = ?, fecha_reserva = ?${clearReservaExtraSql}, updated_at = ?
+             pendiente_pct = ?, vista_360_url = ?${vista360FotosSql}, notas = ?, fecha_reserva = ?${clearReservaExtraSql}, updated_at = ?
          ${whereClause}`
       )
-        .bind(
-          rolSii,
-          estado,
-          Math.round(precioClp),
-          Math.round(precioUf * 100) / 100,
-          precioModoMaster,
-          round2(superficieM2),
-          Math.max(0, round2(utilM2)),
-          Math.max(0, round2(servidumbreM2)),
-          orientacion,
-          topografia,
-          Math.round(cotaMinM),
-          Math.round(cotaMaxM),
-          Math.round(pendientePct * 10) / 10,
-          vista360,
-          notas,
-          estado === 'Disponible' ? null : nextFechaReserva,
-          now,
-          whereBind
-        )
+        .bind(...updateBinds)
         .run();
 
       updated = await env.DB.prepare(
         `SELECT numero_lote, rol_sii, estado, precio_clp, precio_uf, precio_modo_master, superficie_m2,
                 superficie_util_m2, superficie_servidumbre_m2,
                 orientacion, topografia, cota_min_m, cota_max_m, pendiente_pct,
-                rol_propio, vista_360_url, notas, fecha_reserva, updated_at
+                rol_propio, vista_360_url${vista360FotosSelectSql}, notas, fecha_reserva, updated_at
          FROM parcelas
          ${whereClause}
          LIMIT 1`
@@ -564,6 +743,7 @@ export async function onRequestPost(context) {
       proyecto_id: proyectoId,
       lote: {
         ...updated,
+        vista_360_fotos: nextVista360Fotos,
         precio_modo_master: updated.precio_modo_master || 'uf',
         superficie_m2: round2(Number(updated.superficie_m2 ?? superficieM2)),
         superficie_util_m2: Math.max(0, round2(Number(updated.superficie_util_m2 ?? utilM2))),

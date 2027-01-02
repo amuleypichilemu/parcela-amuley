@@ -292,6 +292,17 @@ export async function onRequestGet(context) {
         pendiente_pct: Number(row.pendiente_pct ?? 4.5),
         rol_propio: row.rol_propio === undefined ? true : Boolean(row.rol_propio),
         vista_360_url: String(row.vista_360_url ?? ''),
+        vista_360_fotos: (() => {
+          if (typeof row.vista_360_fotos_json === 'string' && row.vista_360_fotos_json.trim()) {
+            try {
+              const parsed = JSON.parse(row.vista_360_fotos_json);
+              if (Array.isArray(parsed)) return parsed;
+            } catch {
+              return [];
+            }
+          }
+          return [];
+        })(),
         notas: String(row.notas ?? ''),
         fecha_reserva: fechaReserva,
         updated_at: String(row.updated_at ?? nowIso),

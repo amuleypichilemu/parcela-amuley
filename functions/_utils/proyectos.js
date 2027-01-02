@@ -84,6 +84,9 @@ export function buildProjectR2Key(proyectoId, category, filename = '') {
   if (category === 'ia') {
     return `proyectos/${safeId}/media/ia/${safeFile}`;
   }
+  if (category === 'tour360') {
+    return `proyectos/${safeId}/tour360/${safeFile}`;
+  }
   return `proyectos/${safeId}/media/${safeFile}`;
 }
 
@@ -334,6 +337,11 @@ export async function ensureMultiProyectoSchema(db) {
         .prepare(`ALTER TABLE parcelas ADD COLUMN galeria_fotos_json TEXT NOT NULL DEFAULT '[]'`)
         .run();
     }
+    if (!pCols.has('vista_360_fotos_json')) {
+      await db
+        .prepare(`ALTER TABLE parcelas ADD COLUMN vista_360_fotos_json TEXT NOT NULL DEFAULT '[]'`)
+        .run();
+    }
 
     const parcelaMaster = await db
       .prepare(`SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'parcelas'`)
@@ -368,6 +376,7 @@ export async function ensureMultiProyectoSchema(db) {
             pendiente_pct REAL NOT NULL DEFAULT 4.5,
             rol_propio INTEGER NOT NULL DEFAULT 1,
             vista_360_url TEXT NOT NULL DEFAULT '',
+            vista_360_fotos_json TEXT NOT NULL DEFAULT '[]',
             imagen_ia_url TEXT NOT NULL DEFAULT '',
             galeria_fotos_json TEXT NOT NULL DEFAULT '[]',
             r2_media_key TEXT NOT NULL DEFAULT '',
@@ -382,15 +391,16 @@ export async function ensureMultiProyectoSchema(db) {
           `INSERT INTO parcelas_new (
             id, proyecto_id, numero_lote, rol_sii, estado, precio_clp, precio_uf, precio_modo_master,
             superficie_m2, superficie_util_m2, superficie_servidumbre_m2, orientacion, topografia,
-            cota_min_m, cota_max_m, pendiente_pct, rol_propio, vista_360_url, imagen_ia_url,
-            galeria_fotos_json, r2_media_key, notas, fecha_reserva, updated_at
+            cota_min_m, cota_max_m, pendiente_pct, rol_propio, vista_360_url, vista_360_fotos_json,
+            imagen_ia_url, galeria_fotos_json, r2_media_key, notas, fecha_reserva, updated_at
           )
           SELECT id, COALESCE(proyecto_id, 1), numero_lote, rol_sii, estado, precio_clp, precio_uf,
                  COALESCE(precio_modo_master, 'uf'), superficie_m2,
                  COALESCE(superficie_util_m2, superficie_m2),
                  COALESCE(superficie_servidumbre_m2, 0),
                  orientacion, topografia, cota_min_m, cota_max_m, pendiente_pct, rol_propio,
-                 vista_360_url, COALESCE(imagen_ia_url, ''), COALESCE(galeria_fotos_json, '[]'),
+                 vista_360_url, COALESCE(vista_360_fotos_json, '[]'),
+                 COALESCE(imagen_ia_url, ''), COALESCE(galeria_fotos_json, '[]'),
                  COALESCE(r2_media_key, ''), notas, fecha_reserva, updated_at
           FROM parcelas`
         ),

@@ -95,6 +95,7 @@ CREATE TABLE IF NOT EXISTS parcelas (
   pendiente_pct REAL NOT NULL DEFAULT 4.5,
   rol_propio INTEGER NOT NULL DEFAULT 1,
   vista_360_url TEXT NOT NULL DEFAULT '',
+  vista_360_fotos_json TEXT NOT NULL DEFAULT '[]',
   imagen_ia_url TEXT NOT NULL DEFAULT '',
   galeria_fotos_json TEXT NOT NULL DEFAULT '[]',
   r2_media_key TEXT NOT NULL DEFAULT '',
